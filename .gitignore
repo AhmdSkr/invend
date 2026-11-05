@@ -1,0 +1,43 @@
+# Build output
+/dist/
+/invend
+/invend.exe
+*.test
+*.prof
+
+# Test and coverage output
+*.out
+coverage.*
+
+# Databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+/data/
+/backups/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs
+*.log
+
+# CSS toolchain, fetched locally
+/.css-tools/
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Operating systems
+.DS_Store
+Thumbs.db
+desktop.ini

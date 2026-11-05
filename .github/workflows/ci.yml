@@ -1,0 +1,40 @@
+name: CI
+
+# main only: development branches are never pushed. They are checked locally by
+# internal/tools/checkcommits.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      # Actions are pinned to commits because a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The check compares with the previous commit to see if tooling changed.
+          fetch-depth: 2
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # Through sh, so the check doesn't depend on the file's executable bit.
+      - name: Check
+        run: sh scripts/check.sh
+
+      - name: Shellcheck
+        run: sh scripts/lint.sh
+
+      - name: Race detector
+        run: go test -race -count=1 $(go list ./... | grep -v /internal/tools/)
+
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+      - name: Image boots, answers on a published port and can write to its volume
+        run: go run ./internal/tools/imagecheck

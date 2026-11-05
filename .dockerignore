@@ -1,0 +1,34 @@
+# Hidden files: version control, secrets, editor and local tool settings
+**/.*
+
+# Build output
+dist
+invend
+invend.exe
+
+# Local data
+*.db
+*.db-wal
+*.db-shm
+data
+backups
+
+# Secrets
+*.pem
+*.key
+
+# Logs
+*.log
+
+# Not needed to build
+deploy
+scripts
+Dockerfile
+Makefile
+**/*.md
+internal/tools
+**/*_test.go
+
+# Operating systems
+Thumbs.db
+desktop.ini

@@ -1,0 +1,32 @@
+name: invend
+
+services:
+  invend:
+    build:
+      context: ..
+      args:
+        VERSION: ${VERSION:-}
+    # Loopback only: public access comes through a tunnel, so no inbound port
+    # is ever open on the host.
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/data
+    # The server writes only to /data, so anything else writing is a fault.
+    read_only: true
+    # It binds a high port and starts no processes, so it needs no privileges.
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Above the server's 28 second worst case, so a slow shutdown still finishes
+    # and is logged rather than being killed.
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  data:

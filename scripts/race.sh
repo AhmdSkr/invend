@@ -1,0 +1,29 @@
+#!/bin/sh
+# Runs the tests under the race detector inside the Go image, because the
+# detector needs cgo and so a C compiler, which a development machine may lack.
+# This is also what runs the smoke test's clean SIGTERM stop on a Windows machine.
+# Commands in sequence only: anything needing cleanup or retries belongs in Go.
+set -eu
+
+CDPATH='' cd -- "$(dirname -- "$0")/.."
+
+# Git Bash would otherwise rewrite container paths such as /src into Windows paths.
+export MSYS_NO_PATHCONV=1
+
+echo "== go test -race"
+# --pull missing fetches the image only if it isn't here yet. The named volumes
+# keep Go's module and build caches between runs, so only what changed is compiled.
+# The repository mount is read-only because tests have no business changing it.
+# --init with TINI_KILL_PROCESS_GROUP passes a Ctrl+C on to every process in the
+# container, not only the first, so it stops the tests rather than abandoning them.
+# shellcheck disable=SC2016 # expanded inside the container
+docker run --rm --init --pull missing \
+	--env TINI_KILL_PROCESS_GROUP=1 \
+	--env CGO_ENABLED=1 \
+	--volume .:/src:ro \
+	--volume invend-go-mod:/go/pkg/mod \
+	--volume invend-go-build:/root/.cache/go-build \
+	--workdir /src \
+	golang:1.27.3 sh -c 'go test -race -count=1 $(go list ./... | grep -v /internal/tools/)'
+
+echo "== race check passed"
