@@ -26,6 +26,8 @@ VOLUME /data
 EXPOSE 8080
 # A published port arrives on an interface that isn't the container's loopback.
 ENV INVEND_HOST=0.0.0.0
+# On the volume, so the data outlives the container.
+ENV INVEND_DB_PATH=/data/invend.db
 USER nonroot:nonroot
 # The image has no shell or curl, so the binary checks itself.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=1s --retries=3 \

@@ -17,47 +17,52 @@ func TestLoadUsesDefaultsAndOverrides(t *testing.T) {
 	}{
 		{
 			name: "nothing set starts on loopback port 8080 with text logs",
-			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatText},
+			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "empty values count as unset",
-			vars: map[string]string{"INVEND_HOST": "", "INVEND_PORT": "", "INVEND_LOG_FORMAT": ""},
-			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatText},
+			vars: map[string]string{"INVEND_HOST": "", "INVEND_PORT": "", "INVEND_LOG_FORMAT": "", "INVEND_DB_PATH": ""},
+			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "host can be every interface",
 			vars: map[string]string{"INVEND_HOST": "0.0.0.0"},
-			want: Config{Host: "0.0.0.0", Port: 8080, LogFormat: LogFormatText},
+			want: Config{Host: "0.0.0.0", Port: 8080, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "host can be an IPv6 address",
 			vars: map[string]string{"INVEND_HOST": "::1"},
-			want: Config{Host: "::1", Port: 8080, LogFormat: LogFormatText},
+			want: Config{Host: "::1", Port: 8080, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "port can be overridden",
 			vars: map[string]string{"INVEND_PORT": "9090"},
-			want: Config{Host: "127.0.0.1", Port: 9090, LogFormat: LogFormatText},
+			want: Config{Host: "127.0.0.1", Port: 9090, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "lowest port is accepted",
 			vars: map[string]string{"INVEND_PORT": "1"},
-			want: Config{Host: "127.0.0.1", Port: 1, LogFormat: LogFormatText},
+			want: Config{Host: "127.0.0.1", Port: 1, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "highest port is accepted",
 			vars: map[string]string{"INVEND_PORT": "65535"},
-			want: Config{Host: "127.0.0.1", Port: 65535, LogFormat: LogFormatText},
+			want: Config{Host: "127.0.0.1", Port: 65535, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "text logs can be asked for by name",
 			vars: map[string]string{"INVEND_LOG_FORMAT": "text"},
-			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatText},
+			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatText, DBPath: "invend.db"},
 		},
 		{
 			name: "json logs can be turned on",
 			vars: map[string]string{"INVEND_LOG_FORMAT": "json"},
-			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatJSON},
+			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatJSON, DBPath: "invend.db"},
+		},
+		{
+			name: "the database can live elsewhere",
+			vars: map[string]string{"INVEND_DB_PATH": "/data/inventory.db"},
+			want: Config{Host: "127.0.0.1", Port: 8080, LogFormat: LogFormatText, DBPath: "/data/inventory.db"},
 		},
 	}
 
@@ -120,5 +125,32 @@ func TestLoadAddressIgnoresUnrelatedSettings(t *testing.T) {
 	}
 	if cfg.Port != defaultPort {
 		t.Errorf("Port = %d, want %d", cfg.Port, defaultPort)
+	}
+}
+
+func TestLoadDBPathIgnoresUnrelatedSettings(t *testing.T) {
+	tests := []struct {
+		name string
+		vars map[string]string
+		want string
+	}{
+		{
+			name: "bad server settings do not matter",
+			vars: map[string]string{"INVEND_HOST": "nonsense", "INVEND_PORT": "nope", "INVEND_LOG_FORMAT": "xml"},
+			want: "invend.db",
+		},
+		{
+			name: "the configured path is used",
+			vars: map[string]string{"INVEND_DB_PATH": "backup-target.db", "INVEND_PORT": "nope"},
+			want: "backup-target.db",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := LoadDBPath(env(tt.vars)); got != tt.want {
+				t.Errorf("LoadDBPath() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

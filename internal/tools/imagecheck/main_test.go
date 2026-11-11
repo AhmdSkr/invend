@@ -32,6 +32,10 @@ type fakeDocker struct {
 	onCall func(call string)
 	// cancelledCleanup records a removal made with a context already over.
 	cancelledCleanup bool
+	// running tracks the server container, so a restore can be refused while
+	// it runs, as the real one is, unless restoreIgnoresServer.
+	running              bool
+	restoreIgnoresServer bool
 }
 
 func (d *fakeDocker) handle(ctx context.Context, args []string) (string, error) {
@@ -63,6 +67,14 @@ func (d *fakeDocker) handle(ctx context.Context, args []string) (string, error) 
 	if d.failOn != "" && strings.Contains(call, d.failOn) {
 		return "", errors.New("docker failed: " + call)
 	}
+	switch {
+	case strings.HasPrefix(call, "run --detach"), strings.HasPrefix(call, "start "):
+		d.running = true
+	case strings.HasPrefix(call, "stop "):
+		d.running = false
+	case strings.Contains(call, " restore ") && d.running && !d.restoreIgnoresServer:
+		return "", errors.New("invend: restore /data/invend.db: database is in use; stop the server first")
+	}
 	for key, answer := range d.answers {
 		if strings.Contains(call, key) {
 			return answer, nil
@@ -90,7 +102,10 @@ func workingDocker(t *testing.T) *fakeDocker {
 	return &fakeDocker{answers: map[string]string{
 		"{{.State.Health.Status}}": "healthy",
 		"port " + testName:         healthyServer(t),
-		"stat -c":                  nonrootUID,
+		"stat -c %u":               nonrootUID,
+		"stat -c %i":               "1234",
+		"stat -c %s":               "4096",
+		"ls -1 /data":              "after-restart.db\nbefore-restart.db\ninvend.db\ninvend.db.before-restore-20261111T120000Z",
 	}}
 }
 
@@ -116,7 +131,7 @@ func newCheck(d *fakeDocker, out io.Writer) imageCheck {
 func assertEverythingRemoved(t *testing.T, d *fakeDocker) {
 	t.Helper()
 	removals := []string{
-		"rm --force " + testName + " " + testName + "-volume",
+		"rm --force " + testName + " " + testName + "-volume " + testName + "-restore",
 		"volume rm --force " + testName,
 		"image rm --force " + testName,
 	}
@@ -142,7 +157,18 @@ func TestRunPassesAGoodImageAndRemovesEverything(t *testing.T) {
 	}
 
 	assertEverythingRemoved(t, d)
-	for _, want := range []string{"healthcheck passed", "/health answered ok on", "/data is owned by uid 65532", "uid 65532 can write to /data", "image check passed"} {
+	for _, want := range []string{
+		"healthcheck passed", "/health answered ok on", "/data is owned by uid 65532", "uid 65532 can write to /data",
+		"/data/invend.db is on the volume, inode 1234",
+		"/data/before-restart.db is on the volume, 4096 bytes",
+		"/data/invend.db survived the restart, inode 1234",
+		"/data/before-restart.db survived the restart",
+		"/data/after-restart.db is on the volume, 4096 bytes",
+		"restore was refused: the database is in use",
+		"restore kept the previous database as invend.db.before-restore-20261111T120000Z",
+		"healthy on the restored database",
+		"image check passed",
+	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output %q is missing %q", out.String(), want)
 		}
@@ -161,6 +187,46 @@ func TestRunPublishesThePortOnLoopbackAndLetsDockerPickTheHostPort(t *testing.T)
 	})
 	if !started {
 		t.Errorf("no container started with a published port in %q", d.calls)
+	}
+}
+
+func TestRunGivesServerAndRestoreTheComposeRestrictions(t *testing.T) {
+	d := workingDocker(t)
+
+	if err := newCheck(d, io.Discard).run(t.Context()); err != nil {
+		t.Fatalf("run() = %v", err)
+	}
+
+	want := "--read-only --tmpfs /tmp:size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true --volume " + testName + ":/data"
+	for _, prefix := range []string{"run --detach --name " + testName + " ", "run --rm --name " + testName + "-restore "} {
+		found := false
+		for _, call := range d.calls {
+			if strings.HasPrefix(call, prefix) {
+				found = true
+				if !strings.Contains(call, want) {
+					t.Errorf("%q lacks %q", call, want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no call starting %q in %q", prefix, d.calls)
+		}
+	}
+}
+
+func TestRunRestoresOnlyWithTheServerStopped(t *testing.T) {
+	d := workingDocker(t)
+
+	if err := newCheck(d, io.Discard).run(t.Context()); err != nil {
+		t.Fatalf("run() = %v", err)
+	}
+
+	refused := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasSuffix(call, "restore "+afterRestart) })
+	stopped := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "stop ") })
+	restored := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasSuffix(call, "restore "+beforeRestart) })
+	started := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "start ") })
+	if refused < 0 || !(refused < stopped && stopped < restored && restored < started) {
+		t.Errorf("want refused restore, stop, restore, start in that order, calls %q", d.calls)
 	}
 }
 
@@ -199,10 +265,12 @@ func TestRunFailsAndStillRemovesEverything(t *testing.T) {
 	closed.Close()
 
 	tests := []struct {
-		name    string
-		failOn  string
-		answers map[string]string
-		wantErr string
+		name         string
+		failOn       string
+		answers      map[string]string
+		ignoreServer bool
+		onCall       func(d *fakeDocker, call string)
+		wantErr      string
 	}{
 		{name: "the build fails", failOn: "build ", wantErr: "docker failed: build"},
 		{name: "the volume can't be created", failOn: "volume create", wantErr: "volume create"},
@@ -211,16 +279,66 @@ func TestRunFailsAndStillRemovesEverything(t *testing.T) {
 		{name: "the healthcheck command fails", failOn: "/invend healthcheck", wantErr: "healthcheck command failed"},
 		{name: "the published port has no mapping", failOn: "port " + testName, wantErr: "port " + testName},
 		{name: "nothing answers on the published port", answers: map[string]string{"port " + testName: unreachable}, wantErr: "published port"},
-		{name: "the volume has the wrong owner", answers: map[string]string{"stat -c": "0"}, wantErr: "owned by uid 0"},
+		{name: "the volume has the wrong owner", answers: map[string]string{"stat -c %u": "0"}, wantErr: "owned by uid 0"},
 		{name: "the volume can't be written", failOn: "touch /data", wantErr: "cannot write to /data"},
+		{name: "the database is not on the volume", failOn: "stat -c %i", wantErr: "no database on the volume"},
+		{name: "backup fails in the running container", failOn: "/invend backup " + beforeRestart, wantErr: "backup in the running container failed"},
+		{name: "the backup is empty", answers: map[string]string{"stat -c %s": "0"}, wantErr: "is empty"},
+		{name: "the restart fails", failOn: "restart ", wantErr: "docker failed: restart"},
+		{
+			name: "the server is not healthy after the restart",
+			onCall: func(d *fakeDocker, call string) {
+				if strings.HasPrefix(call, "restart ") {
+					d.answers["{{.State.Health.Status}}"] = "unhealthy"
+				}
+			},
+			wantErr: "after the restart",
+		},
+		{
+			name: "the restart replaces the database",
+			onCall: func(d *fakeDocker, call string) {
+				if strings.HasPrefix(call, "restart ") {
+					d.answers["stat -c %i"] = "5678"
+				}
+			},
+			wantErr: "the database was replaced",
+		},
+		{
+			name: "the backup is gone after the restart",
+			onCall: func(d *fakeDocker, call string) {
+				if strings.HasPrefix(call, "restart ") {
+					d.failOn = "stat -c %s " + beforeRestart
+				}
+			},
+			wantErr: "the backup did not survive the restart",
+		},
+		{name: "restore works while the server runs", ignoreServer: true, wantErr: "restore succeeded while the server was running"},
+		{name: "restore fails for another reason while the server runs", failOn: "restore " + afterRestart, wantErr: "not because the server was running"},
+		{name: "the server can't be stopped", failOn: "stop ", wantErr: "docker failed: stop"},
+		{name: "restore fails with the server stopped", failOn: "restore " + beforeRestart, wantErr: "restore with the server stopped failed"},
+		{name: "restore keeps no previous database", answers: map[string]string{"ls -1 /data": "invend.db\nbefore-restart.db"}, wantErr: "kept no invend.db.before-restore-"},
+		{name: "the server can't start after the restore", failOn: "start " + testName, wantErr: "docker failed: start"},
+		{
+			name: "the server is not healthy after the restore",
+			onCall: func(d *fakeDocker, call string) {
+				if strings.HasPrefix(call, "start ") {
+					d.answers["{{.State.Health.Status}}"] = "unhealthy"
+				}
+			},
+			wantErr: "after the restore",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := workingDocker(t)
 			d.failOn = tt.failOn
+			d.restoreIgnoresServer = tt.ignoreServer
 			for key, answer := range tt.answers {
 				d.answers[key] = answer
+			}
+			if tt.onCall != nil {
+				d.onCall = func(call string) { tt.onCall(d, call) }
 			}
 
 			err := newCheck(d, io.Discard).run(t.Context())
@@ -319,6 +437,90 @@ func TestFirstAddr(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("firstAddr() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    int64
+		wantErr string
+	}{
+		{name: "a size", raw: "4096", want: 4096},
+		{name: "a line ending from Windows", raw: "4096\r\n", want: 4096},
+		{name: "empty file", raw: "0", wantErr: "is empty"},
+		{name: "not a number", raw: "nonsense", wantErr: "stat printed"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseSize("/data/x.db", tt.raw)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("parseSize() error = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("parseSize() = %d, %v, want %d", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestEntryWithPrefix(t *testing.T) {
+	tests := []struct {
+		name    string
+		listing string
+		want    string
+		wantOK  bool
+	}{
+		{name: "found among others", listing: "a.db\ninvend.db\ninvend.db.before-restore-1\n", want: "invend.db.before-restore-1", wantOK: true},
+		{name: "a line ending from Windows", listing: "invend.db.before-restore-1\r\n", want: "invend.db.before-restore-1", wantOK: true},
+		{name: "only the database", listing: "invend.db\n"},
+		{name: "nothing", listing: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := entryWithPrefix(tt.listing, "invend.db.before-restore-")
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("entryWithPrefix() = %q, %v, want %q, %v", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestRefusedAsInUse(t *testing.T) {
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	tests := []struct {
+		name    string
+		ctx     context.Context
+		err     error
+		wantErr string
+	}{
+		{name: "refused as in use", ctx: t.Context(), err: errors.New("invend: restore x: database is in use; stop the server first")},
+		{name: "not refused", ctx: t.Context(), wantErr: "succeeded while the server was running"},
+		{name: "failed for another reason", ctx: t.Context(), err: errors.New("no such file"), wantErr: "not because the server was running"},
+		{name: "interrupted", ctx: cancelled, err: errors.New("killed"), wantErr: "context canceled"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := refusedAsInUse(tt.ctx, tt.err)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("refusedAsInUse() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("refusedAsInUse() = %v, want it to contain %q", err, tt.wantErr)
 			}
 		})
 	}

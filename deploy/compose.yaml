@@ -14,6 +14,10 @@ services:
       - data:/data
     # The server writes only to /data, so anything else writing is a fault.
     read_only: true
+    # SQLite spills large sorts, DISTINCT, index builds and VACUUM to temp files,
+    # and with a read-only root those fail without a writable /tmp (measured).
+    tmpfs:
+      - /tmp:size=64m,mode=1777
     # It binds a high port and starts no processes, so it needs no privileges.
     cap_drop: [ALL]
     security_opt:

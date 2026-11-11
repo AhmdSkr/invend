@@ -1,5 +1,5 @@
 # Hidden files: version control, secrets, editor and local tool settings
-**/.*
+**/.?*
 
 # Build output
 dist

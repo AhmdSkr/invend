@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/config"
+	"github.com/AhmdSkr/invend/internal/db"
 	"github.com/AhmdSkr/invend/internal/server"
 )
 
@@ -138,7 +139,8 @@ func startRealServer(t *testing.T, exe, port string) *realServer {
 	t.Cleanup(cancel)
 	logs := &lockedBuffer{}
 	cmd := exec.CommandContext(ctx, exe)
-	cmd.Env = append(os.Environ(), "INVEND_HOST=127.0.0.1", "INVEND_PORT="+port, "INVEND_LOG_FORMAT=text")
+	cmd.Env = append(os.Environ(), "INVEND_HOST=127.0.0.1", "INVEND_PORT="+port, "INVEND_LOG_FORMAT=text",
+		"INVEND_DB_PATH="+filepath.Join(t.TempDir(), "invend.db"))
 	cmd.Stdout = logs
 	cmd.Stderr = logs
 	cmd.WaitDelay = time.Second
@@ -290,9 +292,10 @@ func TestRunExitCodes(t *testing.T) {
 	}
 }
 
-func TestServeRunsOnTheConfiguredAddressUntilASignalStopsIt(t *testing.T) {
+func TestServeOpensTheDatabaseAndRunsOnTheConfiguredAddressUntilASignalStopsIt(t *testing.T) {
 	port := freePort(t)
-	vars := env(map[string]string{"INVEND_HOST": "127.0.0.1", "INVEND_PORT": port})
+	dbPath := filepath.Join(t.TempDir(), "invend.db")
+	vars := env(map[string]string{"INVEND_HOST": "127.0.0.1", "INVEND_PORT": port, "INVEND_DB_PATH": dbPath})
 	stop := make(chan os.Signal, 2)
 	var stdout, stderr bytes.Buffer
 	codes := make(chan int, 1)
@@ -319,6 +322,30 @@ func TestServeRunsOnTheConfiguredAddressUntilASignalStopsIt(t *testing.T) {
 	if strings.Contains(logs, "/health") {
 		t.Errorf("log %q mentions the health checks", logs)
 	}
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Errorf("the database was not created: %v", err)
+	}
+}
+
+func TestServeExitsWhenItCannotOpenTheDatabase(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	vars := map[string]string{
+		"INVEND_PORT":    freePort(t),
+		"INVEND_DB_PATH": filepath.Join(t.TempDir(), "missing", "invend.db"),
+	}
+
+	code := run(nil, nil, env(vars), &stdout, &stderr)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	logs := stdout.String()
+	if !strings.Contains(logs, "server failed") || !strings.Contains(logs, "missing") {
+		t.Errorf("log %q does not report the database failure", logs)
+	}
+	if strings.Contains(logs, "listening") {
+		t.Errorf("log %q claims to be listening without a database", logs)
+	}
 }
 
 func TestServeReportsAPortItCannotBind(t *testing.T) {
@@ -328,7 +355,10 @@ func TestServeReportsAPortItCannotBind(t *testing.T) {
 	}
 	defer busy.Close()
 	var stdout, stderr bytes.Buffer
-	vars := map[string]string{"INVEND_PORT": portOf(t, "http://"+busy.Addr().String())}
+	vars := map[string]string{
+		"INVEND_PORT":    portOf(t, "http://"+busy.Addr().String()),
+		"INVEND_DB_PATH": filepath.Join(t.TempDir(), "invend.db"),
+	}
 
 	code := run(nil, nil, env(vars), &stdout, &stderr)
 
@@ -349,11 +379,14 @@ func TestReportStopExitsByHowTheShutdownEnded(t *testing.T) {
 	tests := []struct {
 		name        string
 		forced      bool
+		closeErr    error
 		wantCode    int
 		wantOutcome string
 	}{
 		{name: "a clean stop exits 0", forced: false, wantCode: 0, wantOutcome: "clean"},
 		{name: "a forced stop exits 1", forced: true, wantCode: 1, wantOutcome: "forced"},
+		{name: "a failed close exits 1 and says so", closeErr: errors.New("disk gone"), wantCode: 1, wantOutcome: "failed"},
+		{name: "a failed close outranks a forced stop", forced: true, closeErr: errors.New("disk gone"), wantCode: 1, wantOutcome: "failed"},
 	}
 
 	for _, tt := range tests {
@@ -365,7 +398,7 @@ func TestReportStopExitsByHowTheShutdownEnded(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				began := time.Now()
 				time.Sleep(took)
-				code = reportStop(logger, server.Stopped{Began: began, Forced: tt.forced})
+				code = reportStop(logger, server.Stopped{Began: began, Forced: tt.forced}, tt.closeErr)
 			})
 
 			if code != tt.wantCode {
@@ -376,8 +409,12 @@ func TestReportStopExitsByHowTheShutdownEnded(t *testing.T) {
 				Duration int64  `json:"duration"`
 				Outcome  string `json:"outcome"`
 			}
-			if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+			lines := bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n"))
+			if err := json.Unmarshal(lines[len(lines)-1], &line); err != nil {
 				t.Fatalf("log line %q is not JSON: %v", out.String(), err)
+			}
+			if logged := bytes.Contains(out.Bytes(), []byte(`"msg":"database close failed"`)); logged != (tt.closeErr != nil) {
+				t.Errorf("database close failure logged = %v, want %v:\n%s", logged, tt.closeErr != nil, out.String())
 			}
 			if line.Msg != "shutdown complete" {
 				t.Errorf("msg = %q, want %q", line.Msg, "shutdown complete")
@@ -584,4 +621,197 @@ func TestVersionLinePrefersTheVersionSetAtBuildTime(t *testing.T) {
 	if got, want := versionLine(info, true), "invend abc1234 go1.27.3"; got != want {
 		t.Errorf("versionLine() = %q, want %q", got, want)
 	}
+}
+
+// closer is a database whose Close returns err once released.
+type closer struct {
+	release chan struct{}
+	err     error
+}
+
+func (c closer) Close() error {
+	<-c.release
+	return c.err
+}
+
+func TestCloseDatabaseGivesUpAfterTheLimit(t *testing.T) {
+	tests := []struct {
+		name     string
+		blocks   bool
+		err      error
+		wantErr  string
+		wantTook time.Duration
+	}{
+		{name: "a quick close succeeds"},
+		{name: "a failed close is reported", err: errors.New("disk gone"), wantErr: "disk gone"},
+		{name: "a hung close is abandoned at the limit", blocks: true, wantErr: "did not finish within 1s", wantTook: closeLimit},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var err error
+			var took time.Duration
+
+			synctest.Test(t, func(t *testing.T) {
+				c := closer{release: make(chan struct{}), err: tt.err}
+				if !tt.blocks {
+					close(c.release)
+				}
+				began := time.Now()
+				err = closeDatabase(c, closeLimit)
+				took = time.Since(began)
+				if tt.blocks {
+					close(c.release)
+				}
+			})
+
+			if took != tt.wantTook {
+				t.Errorf("took %v, want %v", took, tt.wantTook)
+			}
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("closeDatabase() = %v, want nil", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+				t.Errorf("closeDatabase() = %v, want an error containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestStorageCommandsRefuseAnythingButOnePath(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantStderr string
+	}{
+		{name: "backup without a path", args: []string{"backup"}, wantStderr: "backup needs a path"},
+		{name: "restore without a path", args: []string{"restore"}, wantStderr: "restore needs a path"},
+		{name: "backup with two paths", args: []string{"backup", "a.db", "b.db"}, wantStderr: `unexpected argument "b.db"`},
+		{name: "restore with two paths", args: []string{"restore", "a.db", "b.db"}, wantStderr: `unexpected argument "b.db"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			var stdout, stderr bytes.Buffer
+			vars := map[string]string{"INVEND_DB_PATH": filepath.Join(dir, "invend.db")}
+
+			code := run(nil, tt.args, env(vars), &stdout, &stderr)
+
+			if code != 1 {
+				t.Errorf("exit code = %d, want 1", code)
+			}
+			if !strings.Contains(stderr.String(), tt.wantStderr) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), tt.wantStderr)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q, want nothing", stdout.String())
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+				t.Errorf("a refused command left %d files behind", len(entries))
+			}
+		})
+	}
+}
+
+func TestBackupThenRestoreBringsTheDataBack(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "invend.db")
+	backup := filepath.Join(dir, "saved.db")
+	// The database setting is the only one read: a bad port must not matter.
+	vars := env(map[string]string{"INVEND_DB_PATH": dbPath, "INVEND_PORT": "nope"})
+	setNote(t, dbPath, "before")
+
+	var stdout, stderr bytes.Buffer
+	if code := run(nil, []string{"backup", backup}, vars, &stdout, &stderr); code != 0 {
+		t.Fatalf("backup exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	}
+	if want := "backed up " + dbPath + " to " + backup + "\n"; stdout.String() != want {
+		t.Errorf("backup printed %q, want %q", stdout.String(), want)
+	}
+
+	setNote(t, dbPath, "after")
+	stdout.Reset()
+	if code := run(nil, []string{"restore", backup}, vars, &stdout, &stderr); code != 0 {
+		t.Fatalf("restore exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	}
+	if want := "restored " + dbPath + " from " + backup + "\n"; stdout.String() != want {
+		t.Errorf("restore printed %q, want %q", stdout.String(), want)
+	}
+	if got := note(t, dbPath); got != "before" {
+		t.Errorf("note after restore = %q, want %q", got, "before")
+	}
+}
+
+func TestStorageCommandFailuresGoToStderr(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "invend.db")
+	setNote(t, dbPath, "kept")
+	taken := filepath.Join(dir, "taken.db")
+	if err := os.WriteFile(taken, nil, 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	tests := []struct {
+		name       string
+		args       []string
+		wantStderr string
+	}{
+		{name: "backup onto an existing file", args: []string{"backup", taken}, wantStderr: "already exists"},
+		{name: "restore from a missing backup", args: []string{"restore", filepath.Join(dir, "absent.db")}, wantStderr: "absent.db"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+
+			code := run(nil, tt.args, env(map[string]string{"INVEND_DB_PATH": dbPath}), &stdout, &stderr)
+
+			if code != 1 {
+				t.Errorf("exit code = %d, want 1", code)
+			}
+			if !strings.HasPrefix(stderr.String(), "invend: ") || !strings.Contains(stderr.String(), tt.wantStderr) {
+				t.Errorf("stderr = %q, want an invend error containing %q", stderr.String(), tt.wantStderr)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q, want nothing", stdout.String())
+			}
+		})
+	}
+	if got := note(t, dbPath); got != "kept" {
+		t.Errorf("note = %q, want %q", got, "kept")
+	}
+}
+
+// setNote stores text as the database's only note, creating the database if
+// needed, and closes it again so a restore can replace it.
+func setNote(t *testing.T, dbPath, text string) {
+	t.Helper()
+	database, err := db.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer database.Close()
+	for _, stmt := range []string{"CREATE TABLE IF NOT EXISTS note (text TEXT)", "DELETE FROM note"} {
+		if _, err := database.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if _, err := database.ExecContext(t.Context(), "INSERT INTO note VALUES (?)", text); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+}
+
+func note(t *testing.T, dbPath string) string {
+	t.Helper()
+	database, err := db.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer database.Close()
+	var text string
+	if err := database.QueryRowContext(t.Context(), "SELECT text FROM note").Scan(&text); err != nil {
+		t.Fatalf("read note: %v", err)
+	}
+	return text
 }

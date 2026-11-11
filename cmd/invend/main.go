@@ -1,10 +1,11 @@
 // Command invend runs the Invend inventory server. With no arguments it
-// serves; the subcommands are version and healthcheck.
+// serves; the subcommands are version, healthcheck, backup and restore.
 package main
 
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/config"
+	"github.com/AhmdSkr/invend/internal/db"
 	"github.com/AhmdSkr/invend/internal/server"
 	"github.com/AhmdSkr/invend/internal/web"
 )
@@ -29,6 +31,11 @@ var buildVersion string
 // healthcheckTimeout is short because the container runtime is waiting on the
 // answer, and a server that takes longer than this is not healthy anyway.
 const healthcheckTimeout = 3 * time.Second
+
+// closeLimit bounds closing the database on the way out. The shutdown has
+// already used most of what the supervisor allows before it kills the process,
+// and a close that hangs must not cost the final log lines.
+const closeLimit = time.Second
 
 func main() {
 	// This channel stays registered until the process exits, so a repeated
@@ -50,24 +57,19 @@ func run(stop <-chan os.Signal, args []string, getenv func(string) string, stdou
 
 	var err error
 	switch {
+	case args[0] == "backup" || args[0] == "restore":
+		err = storage(stop, args, getenv, stdout)
 	case len(args) > 1:
 		err = fmt.Errorf("unexpected argument %q", args[1])
 	case args[0] == "version":
 		info, ok := debug.ReadBuildInfo()
 		_, err = fmt.Fprintln(stdout, versionLine(info, ok))
 	case args[0] == "healthcheck":
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := untilStopped(stop)
 		defer cancel()
-		go func() {
-			select {
-			case <-stop:
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
 		err = healthcheck(ctx, getenv, healthcheckTimeout)
 	default:
-		err = fmt.Errorf("unknown command %q: run invend with no arguments to serve, or use version or healthcheck", args[0])
+		err = fmt.Errorf("unknown command %q: run invend with no arguments to serve, or use version, healthcheck, backup or restore", args[0])
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "invend: %v\n", err)
@@ -76,39 +78,125 @@ func run(stop <-chan os.Signal, args []string, getenv func(string) string, stdou
 	return 0
 }
 
-// serve binds the configured address and runs the server until stop ends it. A
-// bad setting goes to stderr because no logger exists yet; after that, failures
-// go through the logger so they land in the same stream, and format, as every
-// other line.
+// untilStopped returns a context that a signal on stop cancels, so a command
+// waiting on something slow can still be interrupted.
+func untilStopped(stop <-chan os.Signal) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
+}
+
+// storage runs backup or restore on the configured database. args is the
+// command followed by exactly one path.
+func storage(stop <-chan os.Signal, args []string, getenv func(string) string, stdout io.Writer) error {
+	switch {
+	case len(args) < 2:
+		return fmt.Errorf("%s needs a path", args[0])
+	case len(args) > 2:
+		return fmt.Errorf("unexpected argument %q", args[2])
+	}
+	ctx, cancel := untilStopped(stop)
+	defer cancel()
+	dbPath, path := config.LoadDBPath(getenv), args[1]
+
+	if args[0] == "backup" {
+		if err := db.Backup(ctx, dbPath, path); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(stdout, "backed up", dbPath, "to", path)
+		return err
+	}
+	if err := db.Restore(ctx, dbPath, path, db.Migrations()); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(stdout, "restored", dbPath, "from", path)
+	return err
+}
+
+// serve runs the server with the environment's settings and turns how it ended
+// into an exit code. A bad setting goes to stderr because no logger exists yet;
+// after that, everything goes through the logger so it lands in the same
+// stream, and format, as every other line.
 func serve(stop <-chan os.Signal, getenv func(string) string, stdout, stderr io.Writer) int {
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		fmt.Fprintf(stderr, "invend: %v\n", err)
 		return 1
 	}
-
 	logger := newLogger(cfg.LogFormat, stdout)
-	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
-	if err != nil {
-		logger.Error("server failed", "error", fmt.Errorf("start server: %w", err))
-		return 1
-	}
 
-	stopped, err := server.New(web.Routes(), logger).Run(listener, stop)
-	if err != nil {
+	stopped, err := runServer(cfg, logger, stop)
+	if stopped == nil {
 		logger.Error("server failed", "error", err)
 		return 1
 	}
-	return reportStop(logger, stopped)
+	return reportStop(logger, *stopped, err)
+}
+
+// runServer opens the database, serves until stop ends it, and closes the
+// database. It returns no Stopped if it never got as far as a shutdown; once
+// it has, the error can only be from closing the database.
+//
+// The database opens first so that a server which cannot reach its data never
+// listens and looks healthy for a moment.
+func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (stopped *server.Stopped, err error) {
+	database, err := db.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, closeDatabase(database, closeLimit)) }()
+
+	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
+	if err != nil {
+		return nil, fmt.Errorf("start server: %w", err)
+	}
+
+	srv := server.New(web.Routes(database.Check, logger), logger)
+	s, err := srv.Run(listener, stop)
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// closeDatabase closes the database within limit. Close takes no context, so
+// it runs on its own goroutine and is abandoned after limit; the process is
+// about to exit anyway.
+func closeDatabase(database io.Closer, limit time.Duration) error {
+	done := make(chan error, 1)
+	go func() { done <- database.Close() }()
+
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Errorf("close database: %w", err)
+		}
+		return nil
+	case <-timer.C:
+		return fmt.Errorf("close database: did not finish within %v", limit)
+	}
 }
 
 // reportStop logs the end of a shutdown and returns the exit code. It runs
-// after Run returns, so its total includes anything closed on the way out.
-// A forced stop exits 1 because requests were cut off, and supervisors should
-// see that.
-func reportStop(logger *slog.Logger, stopped server.Stopped) int {
+// after the database is closed, so its total includes everything done on the
+// way out. A forced stop exits 1 because requests were cut off, and a failed
+// close exits 1 because the last writes may not be safe; supervisors should
+// see both.
+func reportStop(logger *slog.Logger, stopped server.Stopped, closeErr error) int {
 	outcome, code := "clean", 0
-	if stopped.Forced {
+	switch {
+	case closeErr != nil:
+		logger.Error("database close failed", "error", closeErr)
+		outcome, code = "failed", 1
+	case stopped.Forced:
 		outcome, code = "forced", 1
 	}
 	logger.Info("shutdown complete", "duration", time.Since(stopped.Began), "outcome", outcome)

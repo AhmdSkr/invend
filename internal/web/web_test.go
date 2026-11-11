@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -12,9 +14,14 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AhmdSkr/invend/internal/server"
 )
+
+func healthy(context.Context) error { return nil }
+
+var discard = slog.New(slog.DiscardHandler)
 
 func TestHealthAnswers(t *testing.T) {
 	tests := []struct {
@@ -28,7 +35,7 @@ func TestHealthAnswers(t *testing.T) {
 		{name: "POST is refused", method: http.MethodPost, wantStatus: http.StatusMethodNotAllowed, wantBody: "Method Not Allowed\n"},
 	}
 
-	ts := httptest.NewServer(Routes())
+	ts := httptest.NewServer(Routes(healthy, discard))
 	defer ts.Close()
 
 	for _, tt := range tests {
@@ -58,7 +65,7 @@ func TestHealthAnswers(t *testing.T) {
 }
 
 func TestHealthDoesNotRevealTheVersion(t *testing.T) {
-	ts := httptest.NewServer(Routes())
+	ts := httptest.NewServer(Routes(healthy, discard))
 	defer ts.Close()
 
 	resp, err := ts.Client().Get(ts.URL + "/health")
@@ -119,7 +126,7 @@ func TestOnlyRequestsOutsideHealthReachTheLog(t *testing.T) {
 			signals := make(chan os.Signal, 1)
 			stopped := make(chan error, 1)
 			go func() {
-				_, err := server.New(Routes(), logger).Run(listener, signals)
+				_, err := server.New(Routes(healthy, logger), logger).Run(listener, signals)
 				stopped <- err
 			}()
 
@@ -141,5 +148,67 @@ func TestOnlyRequestsOutsideHealthReachTheLog(t *testing.T) {
 				t.Errorf("logged = %v, want %v, in %q", got, tt.wantLogged, out.String())
 			}
 		})
+	}
+}
+
+func TestHealthReportsAFailedCheckWithoutTheCause(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	var out bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&out, nil))
+	broken := func(context.Context) error { return errors.New("disk on fire") }
+	signals := make(chan os.Signal, 1)
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := server.New(Routes(broken, logger), logger).Run(listener, signals)
+		stopped <- err
+	}()
+
+	resp, err := http.Get("http://" + listener.Addr().String() + "/health")
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	signals <- os.Interrupt
+	if err := <-stopped; err != nil {
+		t.Fatalf("Run() = %v, want nil", err)
+	}
+
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusServiceUnavailable)
+	}
+	if string(body) != "unavailable" {
+		t.Errorf("body = %q, want %q", body, "unavailable")
+	}
+	logs := out.String()
+	for _, want := range []string{`level=ERROR msg="health check failed" error="disk on fire"`, "msg=request", "status=503"} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("log %q is missing %q", logs, want)
+		}
+	}
+}
+
+func TestHealthGivesTheCheckADeadline(t *testing.T) {
+	var deadline time.Time
+	var ok bool
+	check := func(ctx context.Context) error {
+		deadline, ok = ctx.Deadline()
+		return nil
+	}
+	rec := httptest.NewRecorder()
+
+	Routes(check, discard).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+
+	if !ok {
+		t.Fatal("the check ran without a deadline")
+	}
+	if left := time.Until(deadline); left > healthCheckTimeout {
+		t.Errorf("the check had %v left, want at most %v", left, healthCheckTimeout)
 	}
 }

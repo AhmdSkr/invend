@@ -1,6 +1,9 @@
-// Command imagecheck proves the image runs as built: it boots, reports healthy,
-// answers on a published port, and its non-root user owns and can write a fresh
-// named volume on /data. It removes everything it creates, however it ends.
+// Command imagecheck proves the image runs as built, under the compose file's
+// restrictions: it boots, reports healthy, answers on a published port, its
+// non-root user owns and can write a fresh named volume on /data, its database
+// lives on that volume and survives a restart, backup works in the running
+// container, and restore is refused while the server runs and works once it is
+// stopped. It removes everything it creates, however it ends.
 //
 // Usage: go run ./internal/tools/imagecheck
 package main
@@ -13,6 +16,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +31,14 @@ const (
 
 	// The port the server listens on inside the container, its default.
 	containerPort = "8080"
+
+	// Where the image puts the database, and two backups taken beside it.
+	dbFile        = "/data/invend.db"
+	beforeRestart = "/data/before-restart.db"
+	afterRestart  = "/data/after-restart.db"
+
+	// Seconds a stop may take, the compose file's stop_grace_period.
+	stopGrace = "30"
 )
 
 // cleanupLimit bounds the removals, which can't use the run's context because a
@@ -78,6 +91,21 @@ func (c imageCheck) helper() string {
 	return c.name + "-volume"
 }
 
+// restorer names the one-off containers that run restore, as compose run does.
+func (c imageCheck) restorer() string {
+	return c.name + "-restore"
+}
+
+// deployed is what the compose file asks of every container, so the checks see
+// the read-only root and the writable /tmp a deployment gets.
+func (c imageCheck) deployed() []string {
+	return []string{
+		"--read-only", "--tmpfs", "/tmp:size=64m,mode=1777",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+		"--volume", c.name + ":/data",
+	}
+}
+
 func (c imageCheck) step(text string) {
 	fmt.Fprintln(c.out, "==", text)
 }
@@ -110,8 +138,8 @@ func (c imageCheck) run(ctx context.Context) (err error) {
 	}
 	// The host port is left to Docker, so the check can't collide with whatever
 	// else the machine is running.
-	if _, err := c.query(ctx, "run", "--detach", "--name", c.name, "--volume", c.name+":/data",
-		"--publish", "127.0.0.1::"+containerPort, c.name); err != nil {
+	args := append([]string{"run", "--detach", "--name", c.name}, c.deployed()...)
+	if _, err := c.query(ctx, append(args, "--publish", "127.0.0.1::"+containerPort, c.name)...); err != nil {
 		return err
 	}
 
@@ -137,7 +165,17 @@ func (c imageCheck) run(ctx context.Context) (err error) {
 	}
 	fmt.Fprintln(c.out, "/health answered ok on", addr)
 
-	return c.checkVolume(ctx)
+	if err := c.checkVolume(ctx); err != nil {
+		return err
+	}
+	if err := c.checkRestart(ctx); err != nil {
+		return err
+	}
+	if err := c.checkRestore(ctx); err != nil {
+		return err
+	}
+	c.step("image check passed")
+	return nil
 }
 
 func (c imageCheck) waitHealthy(ctx context.Context) error {
@@ -248,9 +286,161 @@ func (c imageCheck) checkVolume(ctx context.Context) error {
 		return fmt.Errorf("uid %s cannot write to /data: %w", nonrootUID, err)
 	}
 	fmt.Fprintf(c.out, "uid %s can write to /data\n", nonrootUID)
-
-	c.step("image check passed")
 	return nil
+}
+
+// checkRestart proves the database is the volume's file, not one in the
+// container's own layer, which a new container would not have.
+func (c imageCheck) checkRestart(ctx context.Context) error {
+	c.step("checking the database is on the volume")
+	before, err := c.inode(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(c.out, dbFile, "is on the volume, inode", before)
+
+	c.step("backing up inside the running container")
+	if err := c.backup(ctx, beforeRestart); err != nil {
+		return err
+	}
+
+	c.step("restarting the container")
+	if err := c.stream(ctx, "restart", "--timeout", stopGrace, c.name); err != nil {
+		return err
+	}
+	if err := c.waitHealthy(ctx); err != nil {
+		return fmt.Errorf("after the restart: %w", err)
+	}
+	after, err := c.inode(ctx)
+	if err != nil {
+		return err
+	}
+	if after != before {
+		return fmt.Errorf("%s is inode %s after the restart, was %s: the database was replaced", dbFile, after, before)
+	}
+	fmt.Fprintln(c.out, dbFile, "survived the restart, inode", after)
+	if _, err := c.size(ctx, beforeRestart); err != nil {
+		return fmt.Errorf("the backup did not survive the restart: %w", err)
+	}
+	fmt.Fprintln(c.out, beforeRestart, "survived the restart")
+
+	c.step("backing up again after the restart")
+	return c.backup(ctx, afterRestart)
+}
+
+// checkRestore runs restore the way the compose instructions do, in a fresh
+// container on the same volume.
+func (c imageCheck) checkRestore(ctx context.Context) error {
+	c.step("restore must be refused while the server runs")
+	_, err := c.query(ctx, c.restoreArgs(afterRestart)...)
+	if err := refusedAsInUse(ctx, err); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.out, "restore was refused: the database is in use")
+
+	c.step("restoring with the server stopped")
+	if err := c.stream(ctx, "stop", "--timeout", stopGrace, c.name); err != nil {
+		return err
+	}
+	if err := c.stream(ctx, c.restoreArgs(beforeRestart)...); err != nil {
+		return fmt.Errorf("restore with the server stopped failed: %w", err)
+	}
+	listing, err := c.query(ctx, "run", "--rm", "--name", c.helper(), "--volume", c.name+":/data", busybox, "ls", "-1", "/data")
+	if err != nil {
+		return err
+	}
+	prefix := path.Base(dbFile) + ".before-restore-"
+	kept, ok := entryWithPrefix(listing, prefix)
+	if !ok {
+		return fmt.Errorf("restore kept no %s* in /data, which holds %q", prefix, listing)
+	}
+	fmt.Fprintln(c.out, "restore kept the previous database as", kept)
+
+	c.step("starting on the restored database")
+	if err := c.stream(ctx, "start", c.name); err != nil {
+		return err
+	}
+	if err := c.waitHealthy(ctx); err != nil {
+		return fmt.Errorf("after the restore: %w", err)
+	}
+	fmt.Fprintln(c.out, "healthy on the restored database")
+	return nil
+}
+
+func (c imageCheck) restoreArgs(backup string) []string {
+	args := append([]string{"run", "--rm", "--name", c.restorer()}, c.deployed()...)
+	return append(args, c.name, "restore", backup)
+}
+
+// refusedAsInUse wants a restore to have failed because the database is in
+// use: failing for any other reason would hide that nothing refused it.
+func refusedAsInUse(ctx context.Context, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return context.Cause(ctx)
+	case err == nil:
+		return errors.New("restore succeeded while the server was running")
+	case !strings.Contains(err.Error(), "database is in use"):
+		return fmt.Errorf("restore failed, but not because the server was running: %w", err)
+	}
+	return nil
+}
+
+// backup runs backup in the running container, then looks for the result from
+// outside it, on the volume.
+func (c imageCheck) backup(ctx context.Context, target string) error {
+	if err := c.stream(ctx, "exec", c.name, "/invend", "backup", target); err != nil {
+		return fmt.Errorf("backup in the running container failed: %w", err)
+	}
+	size, err := c.size(ctx, target)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.out, "%s is on the volume, %d bytes\n", target, size)
+	return nil
+}
+
+// inode identifies the database file, so a restart that recreated it shows.
+func (c imageCheck) inode(ctx context.Context) (string, error) {
+	inode, err := c.stat(ctx, "%i", dbFile)
+	if err != nil {
+		return "", fmt.Errorf("no database on the volume: %w", err)
+	}
+	return inode, nil
+}
+
+func (c imageCheck) size(ctx context.Context, file string) (int64, error) {
+	raw, err := c.stat(ctx, "%s", file)
+	if err != nil {
+		return 0, err
+	}
+	return parseSize(file, raw)
+}
+
+func (c imageCheck) stat(ctx context.Context, format, file string) (string, error) {
+	return c.query(ctx, "run", "--rm", "--name", c.helper(), "--volume", c.name+":/data", busybox, "stat", "-c", format, file)
+}
+
+// parseSize wants a size above zero: SQLite never writes an empty database.
+func parseSize(file, raw string) (int64, error) {
+	size, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("stat printed %q for %s: %w", raw, file, err)
+	}
+	if size <= 0 {
+		return 0, fmt.Errorf("%s is empty", file)
+	}
+	return size, nil
+}
+
+// entryWithPrefix finds the first line of an ls listing that starts with prefix.
+func entryWithPrefix(listing, prefix string) (string, bool) {
+	for line := range strings.Lines(listing) {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, prefix) {
+			return line, true
+		}
+	}
+	return "", false
 }
 
 // cleanup removes everything the run may have created, containers first because
@@ -260,14 +450,15 @@ func (c imageCheck) cleanup() error {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupLimit)
 	defer cancel()
 
-	c.step("removing the container, volume and image")
-	_, _ = c.query(ctx, "rm", "--force", c.name, c.helper())
+	c.step("removing the containers, volume and image")
+	_, _ = c.query(ctx, "rm", "--force", c.name, c.helper(), c.restorer())
 	_, _ = c.query(ctx, "volume", "rm", "--force", c.name)
 	_, _ = c.query(ctx, "image", "rm", "--force", c.name)
 
 	return errors.Join(
 		c.assertGone(ctx, "container", c.name),
 		c.assertGone(ctx, "container", c.helper()),
+		c.assertGone(ctx, "container", c.restorer()),
 		c.assertGone(ctx, "volume", c.name),
 		c.assertGone(ctx, "image", c.name),
 	)

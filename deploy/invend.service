@@ -1,0 +1,36 @@
+[Unit]
+Description=Invend inventory server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/invend
+Restart=on-failure
+User=invend
+Group=invend
+
+Environment=INVEND_PORT=8080
+Environment=INVEND_DB_PATH=/var/lib/invend/invend.db
+
+# A clean stop lets SQLite checkpoint its WAL back into the main file.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# The database holds every record, so only the service user may read it.
+UMask=0077
+
+# The process needs nothing but its own database directory.
+StateDirectory=invend
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/invend
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

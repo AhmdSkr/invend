@@ -20,11 +20,16 @@ const (
 	defaultPort = 8080
 )
 
+// defaultDBPath is relative so that a server started by hand keeps its data
+// beside where it was started, rather than somewhere it has to be told about.
+const defaultDBPath = "invend.db"
+
 // Config is everything the server reads from the environment.
 type Config struct {
 	Host      string
 	Port      int
 	LogFormat string
+	DBPath    string
 }
 
 // Load reads and validates the environment. Every variable is optional, so
@@ -48,6 +53,7 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("INVEND_LOG_FORMAT must be %s or %s, got %q", LogFormatText, LogFormatJSON, raw)
 	}
 
+	cfg.DBPath = LoadDBPath(getenv)
 	return cfg, nil
 }
 
@@ -72,4 +78,13 @@ func LoadAddress(getenv func(string) string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// LoadDBPath reads only where the database lives, for backup and restore: they
+// must not fail over a setting the server needs and they do not.
+func LoadDBPath(getenv func(string) string) string {
+	if raw := getenv("INVEND_DB_PATH"); raw != "" {
+		return raw
+	}
+	return defaultDBPath
 }

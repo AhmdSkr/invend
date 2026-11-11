@@ -26,6 +26,7 @@ Everything is optional and set through the environment. A bad value stops startu
 | `INVEND_HOST` | `127.0.0.1` | IP address to listen on. The container image sets `0.0.0.0` |
 | `INVEND_PORT` | `8080` | Port to listen on, 1 to 65535 |
 | `INVEND_LOG_FORMAT` | `text` | Log format on stdout, `text` or `json` |
+| `INVEND_DB_PATH` | `invend.db` | SQLite database file. The container image sets `/data/invend.db` |
 
 ## Build
 
@@ -45,7 +46,7 @@ Logic lives in Go under `internal/tools`, which never ships in the binary. `scri
 | `sh scripts/check.sh` | `make check` | gofmt, vet, tests, `go mod tidy`, then Linux builds for amd64, arm64, armv7 and armv6. The tests include a smoke test that builds the real binary, boots it and asks `/health` |
 | `go run ./internal/tools/checkcommits [base]` | `make check-commits [BASE=commit]` | Runs each commit's own check on every commit from `base` to `HEAD`, stopping at the first failure. Without `base`, every commit not yet on `main`. Commits with no `scripts/check.sh` get build, vet and test |
 | `sh scripts/race.sh` | `make race` | Runs the tests under the race detector in Docker, so no local C compiler is needed |
-| `go run ./internal/tools/imagecheck` | `make image-check` | Builds the image and proves it boots, reports healthy, answers `/health` on a published port and can write to a new volume on `/data`, then removes everything it created |
+| `go run ./internal/tools/imagecheck` | `make image-check` | Builds the image and, with the compose file's read-only root and `/tmp`, proves it boots, reports healthy, answers `/health` on a published port, can write to a new volume on `/data`, keeps its database there across a restart, backs up while running, and restores only once stopped. Then removes everything it created |
 | `sh scripts/lint.sh` | `make lint` | Runs a pinned shellcheck on `scripts/` in Docker |
 
 `checkcommits` and `imagecheck` log to `dist/check-commits.log` and `dist/image-check.log`. `make check` and `make race` log to `dist/check.log` and `dist/race.log`; the scripts run directly only print.
@@ -63,6 +64,80 @@ docker compose -f deploy/compose.yaml stop
 ```
 
 It listens on `127.0.0.1:8080` only and keeps its data in a named volume on `/data`.
+
+## Storage
+
+The database is one SQLite file:
+
+| Run as | Database |
+|---|---|
+| Binary | `invend.db` in the working directory, or `INVEND_DB_PATH` |
+| Container | `/data/invend.db`, on the `data` volume |
+| systemd (`deploy/invend.service`) | `/var/lib/invend/invend.db` |
+
+### Back up
+
+`invend backup <file>` copies the database while the server runs. It refuses to overwrite a file and checks the copy before finishing.
+
+```sh
+docker compose -f deploy/compose.yaml exec invend /invend backup /data/invend-2026-11-11.db
+docker compose -f deploy/compose.yaml cp invend:/data/invend-2026-11-11.db .
+```
+
+A backup left on the server's disk is lost with that disk. Copy every backup off the machine.
+
+A daily backup under systemd, in `/etc/systemd/system/invend-backup.service`:
+
+```ini
+[Unit]
+Description=Back up the Invend database
+
+[Service]
+Type=oneshot
+User=invend
+Group=invend
+UMask=0077
+StateDirectory=invend/backups
+Environment=INVEND_DB_PATH=/var/lib/invend/invend.db
+ExecStart=/bin/sh -c 'exec /usr/local/bin/invend backup /var/lib/invend/backups/invend-$$(date -u +%%Y-%%m-%%dT%%H%%M%%SZ).db'
+```
+
+and `/etc/systemd/system/invend-backup.timer`:
+
+```ini
+[Unit]
+Description=Back up the Invend database daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable it with `systemctl enable --now invend-backup.timer`. Nothing deletes old backups.
+
+### Restore
+
+Restore refuses while anything has the database open, so stop the server first. A backup from an older version migrates when the server next starts. The database being replaced is kept beside it as `<db>.before-restore-<UTC time>`.
+
+systemd:
+
+```sh
+systemctl stop invend
+sudo -u invend INVEND_DB_PATH=/var/lib/invend/invend.db /usr/local/bin/invend restore /var/lib/invend/backups/<file>
+systemctl start invend
+```
+
+Compose:
+
+```sh
+docker compose -f deploy/compose.yaml stop invend
+docker compose -f deploy/compose.yaml cp ./<file> invend:/data/<file>
+docker compose -f deploy/compose.yaml run --rm invend restore /data/<file>
+docker compose -f deploy/compose.yaml start invend
+```
 
 ## Licence
 
