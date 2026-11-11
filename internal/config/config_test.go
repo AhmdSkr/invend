@@ -1,6 +1,8 @@
 package config
 
 import (
+	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -72,7 +74,7 @@ func TestLoadUsesDefaultsAndOverrides(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load() error = %v", err)
 			}
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Load() = %+v, want %+v", got, tt.want)
 			}
 		})
@@ -98,6 +100,13 @@ func TestLoadRejectsBadValuesAndNamesTheVariable(t *testing.T) {
 		{name: "port above the range", variable: "INVEND_PORT", value: "65536"},
 		{name: "unknown log format", variable: "INVEND_LOG_FORMAT", value: "xml"},
 		{name: "log format in the wrong case", variable: "INVEND_LOG_FORMAT", value: "JSON"},
+		{name: "trusted proxy that is a name", variable: "INVEND_TRUSTED_PROXIES", value: "proxy.local"},
+		{name: "trusted proxy with a port", variable: "INVEND_TRUSTED_PROXIES", value: "10.0.0.1:443"},
+		{name: "trusted prefix too long", variable: "INVEND_TRUSTED_PROXIES", value: "10.0.0.0/33"},
+		{name: "trusted proxy with a zone", variable: "INVEND_TRUSTED_PROXIES", value: "fe80::1%eth0"},
+		{name: "one bad trusted proxy among good ones", variable: "INVEND_TRUSTED_PROXIES", value: "127.0.0.1, nope"},
+		{name: "empty trusted proxy entry", variable: "INVEND_TRUSTED_PROXIES", value: "127.0.0.1,"},
+		{name: "trusted proxies that are only spaces", variable: "INVEND_TRUSTED_PROXIES", value: "  "},
 	}
 
 	for _, tt := range tests {
@@ -108,6 +117,42 @@ func TestLoadRejectsBadValuesAndNamesTheVariable(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.variable) {
 				t.Errorf("error %q does not name %s", err, tt.variable)
+			}
+		})
+	}
+}
+
+func TestLoadTrustedProxies(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{name: "unset trusts nobody", raw: "", want: nil},
+		{name: "an address is trusted as itself", raw: "127.0.0.1", want: []string{"127.0.0.1/32"}},
+		{name: "an IPv6 address is trusted as itself", raw: "::1", want: []string{"::1/128"}},
+		{name: "a mapped IPv4 address is unmapped", raw: "::ffff:10.0.0.1", want: []string{"10.0.0.1/32"}},
+		{name: "a prefix is kept", raw: "10.0.0.0/8", want: []string{"10.0.0.0/8"}},
+		{name: "a prefix with host bits is masked", raw: "192.168.1.7/24", want: []string{"192.168.1.0/24"}},
+		{
+			name: "a list with spaces",
+			raw:  " 127.0.0.1 , 10.0.0.0/8,\tfd00::/8 ",
+			want: []string{"127.0.0.1/32", "10.0.0.0/8", "fd00::/8"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(env(map[string]string{"INVEND_TRUSTED_PROXIES": tt.raw}))
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			var want []netip.Prefix
+			for _, p := range tt.want {
+				want = append(want, netip.MustParsePrefix(p))
+			}
+			if !reflect.DeepEqual(cfg.TrustedProxies, want) {
+				t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
 			}
 		})
 	}

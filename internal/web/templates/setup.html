@@ -1,0 +1,16 @@
+{{define "page"}}{{template "card" .}}{{end}}
+{{define "content"}}
+      {{if .Error}}<div role="alert" class="alert alert-error mb-2"><span>{{.Error}}</span></div>{{end}}
+      <p class="text-sm text-base-content/70">Create the root account. The setup code is in the server's log.</p>
+      <form method="post" action="/setup" class="fieldset">
+        <label class="fieldset-legend" for="code">Setup code</label>
+        <input type="text" id="code" name="code" placeholder="From the server's log"
+               autocomplete="off" autocapitalize="none" spellcheck="false"
+               class="input input-bordered w-full font-mono" autofocus required>
+        <label class="fieldset-legend" for="username">Username</label>
+        <input type="text" id="username" name="username" value="{{.Username}}" placeholder="Choose a username"
+               autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32"
+               class="input input-bordered w-full" required>
+        <button type="submit" class="btn btn-primary w-full mt-4">Create account</button>
+      </form>
+{{end}}

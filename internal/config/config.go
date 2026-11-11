@@ -4,7 +4,9 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
+	"strings"
 )
 
 // The log formats INVEND_LOG_FORMAT accepts.
@@ -30,6 +32,10 @@ type Config struct {
 	Port      int
 	LogFormat string
 	DBPath    string
+
+	// TrustedProxies are the peers whose X-Forwarded-For is believed. Empty by
+	// default, because a header anyone can send must not pick the client.
+	TrustedProxies []netip.Prefix
 }
 
 // Load reads and validates the environment. Every variable is optional, so
@@ -54,7 +60,43 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	cfg.DBPath = LoadDBPath(getenv)
+
+	if raw := getenv("INVEND_TRUSTED_PROXIES"); raw != "" {
+		if cfg.TrustedProxies, err = parseTrustedProxies(raw); err != nil {
+			return Config{}, err
+		}
+	}
 	return cfg, nil
+}
+
+// parseTrustedProxies reads a comma-separated list of addresses and CIDR
+// prefixes. An empty entry is an error rather than skipped, like any other
+// value that isn't what was asked for.
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	var prefixes []netip.Prefix
+	for entry := range strings.SplitSeq(raw, ",") {
+		prefix, ok := parseProxy(strings.TrimSpace(entry))
+		if !ok {
+			return nil, fmt.Errorf("INVEND_TRUSTED_PROXIES must be comma-separated IP addresses or CIDR prefixes, got %q", entry)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
+}
+
+// parseProxy trusts a lone address as itself. Mapped IPv4 is unmapped because
+// clients are compared unmapped. A zone is refused: it never matches a prefix.
+func parseProxy(entry string) (netip.Prefix, bool) {
+	if strings.Contains(entry, "/") {
+		prefix, err := netip.ParsePrefix(entry)
+		return prefix.Masked(), err == nil
+	}
+	addr, err := netip.ParseAddr(entry)
+	if err != nil || addr.Zone() != "" {
+		return netip.Prefix{}, false
+	}
+	addr = addr.Unmap()
+	return netip.PrefixFrom(addr, addr.BitLen()), true
 }
 
 // LoadAddress reads only where the server listens, for callers that need

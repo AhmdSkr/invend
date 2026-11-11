@@ -13,6 +13,44 @@ import (
 	"time"
 )
 
+func TestLogUserNamesTheUserByIDOnly(t *testing.T) {
+	tests := []struct {
+		name   string
+		userID int64
+		want   bool
+	}{
+		{name: "a signed-in request", userID: 42, want: true},
+		{name: "a request with no user", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			handler := logRequests(slog.New(slog.NewJSONHandler(&out, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.userID != 0 {
+					LogUser(r.Context(), tt.userID)
+				}
+			}))
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/account", nil))
+
+			var line map[string]any
+			if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+				t.Fatalf("log line %q is not JSON: %v", out.String(), err)
+			}
+			got, ok := line["user_id"]
+			if ok != tt.want {
+				t.Fatalf("user_id present = %v, want %v, in %q", ok, tt.want, out.String())
+			}
+			if ok && got != float64(tt.userID) {
+				t.Errorf("user_id = %v, want %d", got, tt.userID)
+			}
+		})
+	}
+}
+
+func TestLogUserOutsideARequestDoesNothing(t *testing.T) {
+	LogUser(t.Context(), 1) // must not panic
+}
+
 func TestLogRequestsRecordsWhatTheClientReceived(t *testing.T) {
 	const took = 250 * time.Millisecond
 

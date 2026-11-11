@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/config"
 	"github.com/AhmdSkr/invend/internal/db"
 	"github.com/AhmdSkr/invend/internal/server"
@@ -252,6 +254,12 @@ func TestRunExitCodes(t *testing.T) {
 			args:       []string{"frobnicate"},
 			wantCode:   1,
 			wantStderr: "frobnicate",
+		},
+		{
+			name:       "an unknown command lists reset-key",
+			args:       []string{"frobnicate"},
+			wantCode:   1,
+			wantStderr: "reset-key",
 		},
 		{
 			name:       "an extra argument fails and names itself",
@@ -780,6 +788,87 @@ func TestStorageCommandFailuresGoToStderr(t *testing.T) {
 	}
 	if got := note(t, dbPath); got != "kept" {
 		t.Errorf("note = %q, want %q", got, "kept")
+	}
+}
+
+func TestResetKeyPrintsOnlyANewRootKeyWhileTheDatabaseIsOpen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "invend.db")
+	// Held open throughout, as a running server would.
+	database, err := db.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer database.Close()
+	users := auth.NewUsers(database)
+	root, oldKey, err := users.CreateRoot(t.Context(), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := auth.NewSessions(database).Create(t.Context(), root.ID, "Firefox on Linux"); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run(nil, []string{"reset-key"}, env(map[string]string{"INVEND_DB_PATH": dbPath, "INVEND_PORT": "nope"}), &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	}
+	if !regexp.MustCompile(`^inu_[0-9a-f]{64}
+$`).MatchString(stdout.String()) {
+		t.Errorf("stdout = %q, want only a key", stdout.String())
+	}
+	key := strings.TrimSpace(stdout.String())
+	if _, err := users.Authenticate(t.Context(), "root", key); err != nil {
+		t.Errorf("printed key: %v", err)
+	}
+	if _, err := users.Authenticate(t.Context(), "root", oldKey); !errors.Is(err, auth.ErrBadCredentials) {
+		t.Errorf("old key: %v, want ErrBadCredentials", err)
+	}
+	var sessions int
+	if err := database.QueryRowContext(t.Context(), "SELECT count(*) FROM sessions").Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if sessions != 0 {
+		t.Errorf("%d root sessions left, want 0", sessions)
+	}
+}
+
+func TestResetKeyFailures(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.db")
+	setNote(t, empty, "no root here")
+	missing := filepath.Join(dir, "missing.db")
+
+	tests := []struct {
+		name       string
+		args       []string
+		dbPath     string
+		wantStderr string
+	}{
+		{name: "no root yet", args: []string{"reset-key"}, dbPath: empty, wantStderr: "no root account"},
+		{name: "no database", args: []string{"reset-key"}, dbPath: missing, wantStderr: "missing.db"},
+		{name: "an extra argument", args: []string{"reset-key", "root"}, dbPath: empty, wantStderr: `unexpected argument "root"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+
+			code := run(nil, tt.args, env(map[string]string{"INVEND_DB_PATH": tt.dbPath}), &stdout, &stderr)
+
+			if code != 1 {
+				t.Errorf("exit code = %d, want 1", code)
+			}
+			if !strings.HasPrefix(stderr.String(), "invend: ") || !strings.Contains(stderr.String(), tt.wantStderr) {
+				t.Errorf("stderr = %q, want an invend error containing %q", stderr.String(), tt.wantStderr)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q, want nothing", stdout.String())
+			}
+		})
+	}
+	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("reset-key created the missing database: %v", err)
 	}
 }
 

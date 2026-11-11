@@ -1,0 +1,83 @@
+{{/* layout wraps the pages inside the app. A page with no .Username gets
+     the signed-out shell: no navbar or sidebar, nothing to navigate to. */}}
+{{define "layout"}}<!doctype html>
+{{/* The page colour lives on <html>, not <body>: the floating blobs are fixed at
+     z-index -1, and a background on <body> would paint over them. */}}
+<html lang="en" data-theme="invend" class="bg-base-200">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Invend</title>
+  <link rel="icon" type="image/png" href="{{asset "logo-mark.png"}}">
+  <link rel="stylesheet" href="{{asset "app.css"}}">
+</head>
+<body class="min-h-screen text-base-content">
+  <div class="bg-blobs" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+  {{if .Username}}
+  <div class="drawer lg:drawer-open">
+    <input id="nav-drawer" type="checkbox" class="drawer-toggle">
+    <div class="drawer-content flex flex-col min-h-screen">
+      <div class="navbar sticky top-0 z-10 bg-base-100/80 backdrop-blur border-b border-base-300 mb-6 px-4 print:hidden">
+        <div class="navbar-start gap-2 min-w-0 flex-1">
+          <label for="nav-drawer" class="btn btn-ghost btn-sm btn-square lg:hidden" aria-label="Open menu">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-5" aria-hidden="true"><path d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+          </label>
+          <div class="flex items-center gap-2 min-w-0">
+            {{if .Section}}<span class="size-7 shrink-0">{{template "icon" .Section}}</span>{{end}}
+            <h1 class="text-xl font-bold truncate">{{.Title}}</h1>
+          </div>
+        </div>
+        <div class="navbar-end gap-3 w-auto shrink-0">
+          <span class="text-sm">{{.Username}}</span>
+          <form method="post" action="/sign-out">
+            <button type="submit" class="btn btn-ghost btn-sm">Sign out</button>
+          </form>
+        </div>
+      </div>
+      <main class="container mx-auto max-w-5xl px-4 pb-10 flex-1">
+        {{template "content" .}}
+      </main>
+      <footer class="py-4 px-4 text-center text-xs text-base-content/60">&copy; {{year}} Invend. All rights reserved.</footer>
+    </div>
+    <div class="drawer-side is-drawer-close:overflow-visible z-20 print:hidden">
+      <label for="nav-drawer" aria-label="Close menu" class="drawer-overlay"></label>
+      <div class="is-drawer-close:w-16 is-drawer-open:w-64 transition-[width] duration-300 ease-out bg-base-100 border-r border-base-300 flex flex-col items-start min-h-full">
+        {{/* One image, clipped. The mascot is the leftmost ~260px of logo.png,
+             pinned at the left edge of the clip, so folding the sidebar just
+             narrows the clip window (44px shows the mascot and stops short of
+             the "i"). Width and padding share the sidebar's 300ms ease-out so
+             all three land together. If logo.png is ever redrawn, re-check the
+             44px folded width. */}}
+        <a href="/" class="block w-full py-4 px-4 is-drawer-close:px-[11px] transition-[padding] duration-300 ease-out" aria-label="Invend">
+          <span class="block mx-auto h-12 overflow-hidden transition-[width] duration-300 ease-out is-drawer-open:w-36 is-drawer-close:w-11">
+            <img src="{{asset "logo.png"}}" alt="Invend" width="143" height="48" fetchpriority="low" class="block h-12 w-auto max-w-none">
+          </span>
+        </a>
+        <ul class="menu w-full grow gap-1 whitespace-nowrap">
+          <li><a href="/" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "home"}} menu-active{{end}}" data-tip="Home">
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "home"}}</span>
+            <span class="is-drawer-close:hidden">Home</span>
+          </a></li>
+          <li class="menu-title text-base-content/70 is-drawer-close:hidden mt-2">Settings</li>
+          <li><a href="/account" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "account"}} menu-active{{end}}" data-tip="Account">
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "account"}}</span>
+            <span class="is-drawer-close:hidden">Account</span>
+          </a></li>
+        </ul>
+        <div class="m-2 is-drawer-close:tooltip is-drawer-close:tooltip-right" data-tip="Expand menu">
+          <label for="nav-drawer" class="btn btn-ghost btn-circle drawer-button is-drawer-open:rotate-y-180" aria-label="Fold or unfold menu">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-5" aria-hidden="true"><path d="m5.25 4.5 7.5 7.5-7.5 7.5m6-15 7.5 7.5-7.5 7.5"/></svg>
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+  {{else}}
+  <main class="container mx-auto max-w-5xl px-4 pb-10">
+    {{template "content" .}}
+  </main>
+  <footer class="py-4 px-4 text-center text-xs text-base-content/60">&copy; {{year}} Invend. All rights reserved.</footer>
+  {{end}}
+</body>
+</html>
+{{end}}

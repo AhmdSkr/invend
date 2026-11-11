@@ -1,5 +1,6 @@
 // Command invend runs the Invend inventory server. With no arguments it
-// serves; the subcommands are version, healthcheck, backup and restore.
+// serves; the subcommands are version, healthcheck, backup, restore and
+// reset-key.
 package main
 
 import (
@@ -18,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/config"
 	"github.com/AhmdSkr/invend/internal/db"
 	"github.com/AhmdSkr/invend/internal/server"
@@ -68,8 +70,12 @@ func run(stop <-chan os.Signal, args []string, getenv func(string) string, stdou
 		ctx, cancel := untilStopped(stop)
 		defer cancel()
 		err = healthcheck(ctx, getenv, healthcheckTimeout)
+	case args[0] == "reset-key":
+		ctx, cancel := untilStopped(stop)
+		defer cancel()
+		err = resetKey(ctx, getenv, stdout)
 	default:
-		err = fmt.Errorf("unknown command %q: run invend with no arguments to serve, or use version, healthcheck, backup or restore", args[0])
+		err = fmt.Errorf("unknown command %q: run invend with no arguments to serve, or use version, healthcheck, backup, restore or reset-key", args[0])
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "invend: %v\n", err)
@@ -119,6 +125,33 @@ func storage(stop <-chan os.Signal, args []string, getenv func(string) string, s
 	return err
 }
 
+// resetKey gives root a new key, ending every root session, and prints only
+// the key, so it can be piped. It is safe beside a running server: the
+// database is in WAL mode and nothing here takes it exclusively.
+func resetKey(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
+	dbPath := config.LoadDBPath(getenv)
+	// Opening creates a missing database, so a mistyped path would otherwise
+	// report a missing root rather than a missing database.
+	if _, err := os.Stat(dbPath); err != nil {
+		return fmt.Errorf("reset key: %w", err)
+	}
+	database, err := db.Open(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
+	key, err := auth.NewUsers(database).ResetRootKey(ctx)
+	if errors.Is(err, auth.ErrNoRoot) {
+		return errors.New("reset key: there is no root account yet; open Invend in a browser to set one up")
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, key)
+	return err
+}
+
 // serve runs the server with the environment's settings and turns how it ended
 // into an exit code. A bad setting goes to stderr because no logger exists yet;
 // after that, everything goes through the logger so it lands in the same
@@ -152,12 +185,23 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 	}
 	defer func() { err = errors.Join(err, closeDatabase(database, closeLimit)) }()
 
+	routes, err := web.Routes(context.Background(), web.Options{
+		Check:          database.Check,
+		Users:          auth.NewUsers(database),
+		Sessions:       auth.NewSessions(database),
+		TrustedProxies: cfg.TrustedProxies,
+		Logger:         logger,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
 	if err != nil {
 		return nil, fmt.Errorf("start server: %w", err)
 	}
 
-	srv := server.New(web.Routes(database.Check, logger), logger)
+	srv := server.New(routes, logger)
 	s, err := srv.Run(listener, stop)
 	if err != nil {
 		return nil, err

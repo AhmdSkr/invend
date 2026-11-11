@@ -27,6 +27,10 @@ jobs:
       - name: Check
         run: sh scripts/check.sh
 
+      # The committed stylesheet must be what its source compiles to today.
+      - name: Stylesheet up to date
+        run: go run ./internal/tools/css check
+
       - name: Shellcheck
         run: sh scripts/lint.sh
 

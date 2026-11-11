@@ -17,9 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// The directory holds a placeholder that is not a .sql file, because embed
-// refuses a pattern matching nothing and the Docker build drops hidden and
-// Markdown files. The runner reads only *.sql.
+// The runner reads only the *.sql files at the directory's root.
 //
 //go:embed migrations
 var embedded embed.FS

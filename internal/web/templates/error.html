@@ -1,0 +1,8 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "content"}}
+<div class="text-center py-16">
+  <h1 class="text-3xl font-bold mb-4">Error {{.Status}}</h1>
+  <div role="alert" class="alert alert-error inline-flex max-w-md mx-auto mb-4"><span>{{.Message}}</span></div>
+  <p><a href="/" class="link link-primary">Back to home</a></p>
+</div>
+{{end}}

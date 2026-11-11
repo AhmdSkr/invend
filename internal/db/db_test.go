@@ -11,7 +11,7 @@ import (
 	"testing/fstest"
 )
 
-// noMigrations is what production ships today.
+// noMigrations leaves a database holding only the migration record.
 var noMigrations = fstest.MapFS{}
 
 func openT(t *testing.T, path string, migrations fstest.MapFS) *DB {
@@ -210,13 +210,13 @@ func TestCheckPassesOnAnOpenDatabaseAndFailsOnAClosedOne(t *testing.T) {
 	}
 }
 
-func TestOpenWithTheBuiltInMigrationsCreatesOnlyTheMigrationTable(t *testing.T) {
+func TestOpenAppliesEveryBuiltInMigration(t *testing.T) {
 	known, err := readMigrations(Migrations())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(known) != 0 {
-		t.Errorf("binary ships %d migrations, want none", len(known))
+	if len(known) == 0 {
+		t.Fatal("binary ships no migrations")
 	}
 
 	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
@@ -225,7 +225,7 @@ func TestOpenWithTheBuiltInMigrationsCreatesOnlyTheMigrationTable(t *testing.T) 
 	}
 	defer db.Close()
 	var tables []string
-	rows, err := db.QueryContext(t.Context(), "SELECT name FROM sqlite_schema WHERE type = 'table'")
+	rows, err := db.QueryContext(t.Context(), "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,14 @@ func TestOpenWithTheBuiltInMigrationsCreatesOnlyTheMigrationTable(t *testing.T) 
 		}
 		tables = append(tables, name)
 	}
-	if !slices.Equal(tables, []string{"schema_migrations"}) {
-		t.Errorf("tables %v, want [schema_migrations]", tables)
+	if want := []string{"schema_migrations", "sessions", "users"}; !slices.Equal(tables, want) {
+		t.Errorf("tables %v, want %v", tables, want)
+	}
+	applied, err := appliedMigrations(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != len(known) {
+		t.Errorf("applied %d migrations, want %d", len(applied), len(known))
 	}
 }

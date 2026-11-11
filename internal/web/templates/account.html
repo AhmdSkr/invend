@@ -1,0 +1,70 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "content"}}
+{{if .Error}}<div role="alert" class="alert alert-error mb-4"><span>{{.Error}}</span></div>{{end}}
+
+<div class="card bg-base-100 border border-base-300 shadow-sm mb-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-base-300">
+    <div>
+      <h2 class="font-semibold">Sessions</h2>
+      <p class="text-sm text-base-content/70">The devices signed in to your account.</p>
+    </div>
+    {{if .HasOtherSessions}}
+    <form method="post" action="/account/sessions/end-others">
+      <button type="submit" class="btn btn-sm">End all other sessions</button>
+    </form>
+    {{end}}
+  </div>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th>Device</th>
+        <th class="hidden sm:table-cell text-right whitespace-nowrap">Signed in</th>
+        <th class="hidden sm:table-cell text-right whitespace-nowrap">Last used</th>
+        <th class="w-px"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Sessions}}
+      <tr class="hover">
+        <td>
+          <div class="flex items-center gap-2">
+            <span class="max-w-64 truncate" title="{{.Device}}">{{.Device}}</span>
+            {{if .Current}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">This device</span>{{end}}
+          </div>
+          {{/* On a phone the time columns are hidden and their values stack here. */}}
+          <div class="sm:hidden mt-1 text-xs tabular-nums text-base-content/70">
+            <div>Signed in <time datetime="{{rfc3339 .SignedIn}}">{{when .SignedIn}}</time></div>
+            <div>Last used <time datetime="{{rfc3339 .LastUsed}}">{{when .LastUsed}}</time></div>
+          </div>
+        </td>
+        <td class="hidden sm:table-cell text-right whitespace-nowrap tabular-nums text-base-content/70"><time datetime="{{rfc3339 .SignedIn}}">{{when .SignedIn}}</time></td>
+        <td class="hidden sm:table-cell text-right whitespace-nowrap tabular-nums text-base-content/70"><time datetime="{{rfc3339 .LastUsed}}">{{when .LastUsed}}</time></td>
+        <td class="text-right">
+          {{if not .Current}}
+          <form method="post" action="/account/sessions/{{.ID}}/end">
+            {{/* Light red fill, deep red label: the error colour mixed toward black so
+                 the text clears contrast on the pink. */}}
+            <button type="submit" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">End</button>
+          </form>
+          {{end}}
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+    <div>
+      <h2 class="font-semibold">Access key</h2>
+      <p class="text-sm text-base-content/70">A new key is shown once, and every other session ends.</p>
+    </div>
+    <form method="post" action="/account/key">
+      <button type="submit" class="btn btn-primary btn-sm">Replace key</button>
+    </form>
+  </div>
+</div>
+{{end}}

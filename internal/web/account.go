@@ -1,0 +1,76 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/AhmdSkr/invend/internal/auth"
+)
+
+func (s *site) home(w http.ResponseWriter, r *http.Request) {
+	s.show(w, r, http.StatusOK, homePage{Username: username(r.Context())})
+}
+
+func (s *site) account(w http.ResponseWriter, r *http.Request) {
+	who, _ := userFrom(r.Context())
+	sessions, err := s.sessions.List(r.Context(), who.user.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rows := make([]sessionRow, 0, len(sessions))
+	for _, sess := range sessions {
+		rows = append(rows, sessionRow{
+			ID:       sess.ID,
+			Device:   sess.Device,
+			SignedIn: sess.CreatedAt,
+			LastUsed: sess.LastUsedAt,
+			Current:  sess.ID == who.session.ID,
+		})
+	}
+	s.show(w, r, http.StatusOK, accountPage{Username: who.user.Name, Sessions: rows})
+}
+
+// endSession ends one of the user's sessions. One that has already ended, or
+// isn't theirs, is answered the same as success: either way it is not
+// signed in, and the answer says nothing about other users' sessions.
+func (s *site) endSession(w http.ResponseWriter, r *http.Request) {
+	who, _ := userFrom(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "There is no such page.")
+		return
+	}
+	if err := s.sessions.End(r.Context(), id, who.user.ID); err != nil && !errors.Is(err, auth.ErrNoSession) {
+		s.fail(w, r, err)
+		return
+	}
+	if id == who.session.ID {
+		clearSessionCookie(w)
+		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/account", http.StatusSeeOther)
+}
+
+func (s *site) endOtherSessions(w http.ResponseWriter, r *http.Request) {
+	who, _ := userFrom(r.Context())
+	if err := s.sessions.EndOthers(r.Context(), who.user.ID, who.session.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/account", http.StatusSeeOther)
+}
+
+// replaceKey issues a new key and ends every other session, so whoever held
+// the old key is signed out everywhere but here.
+func (s *site) replaceKey(w http.ResponseWriter, r *http.Request) {
+	who, _ := userFrom(r.Context())
+	key, err := s.users.ReplaceKey(r.Context(), who.user.ID, who.session.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.show(w, r, http.StatusOK, keyPage{Username: who.user.Name, Key: key, Next: "/account"})
+}

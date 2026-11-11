@@ -1,0 +1,139 @@
+/* Source of the committed internal/web/static/app.css; never served itself.
+   Build with `make css`, which fetches the pinned Tailwind and daisyUI into
+   .css-tools/ first.
+
+   Tailwind scans only the templates, so a stray file in the tree cannot change
+   the output. daisyUI emits only what is listed in `include`: its base layers,
+   and the components the templates use. A template that starts using another
+   component has to add it here. */
+
+@import "tailwindcss" source(none);
+@source "../templates";
+
+@plugin "../../../.css-tools/daisyui" {
+  themes: false;
+  include: rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
+    alert, badge, button, card, drawer, fieldset, input, link, menu, navbar, table, tooltip;
+}
+
+/* The one theme. A soft slate page (base-200) carrying white surfaces
+   (base-100), rounder corners and a touch of depth, in place of daisyUI's
+   flat, square "corporate". info and success are corporate's values unchanged:
+   charts that pair them were checked for colour-blind separation against
+   exactly those, so re-check before changing either. */
+@plugin "../../../.css-tools/daisyui/theme" {
+  name: "invend";
+  default: true;
+  color-scheme: light;
+  --color-base-100: oklch(100% 0 0);
+  --color-base-200: oklch(97.3% 0.006 264);
+  --color-base-300: oklch(92.6% 0.011 264);
+  --color-base-content: oklch(26% 0.03 264);
+  --color-primary: oklch(56% 0.1 243);
+  --color-primary-content: oklch(100% 0 0);
+  --color-secondary: oklch(55% 0.046 257.417);
+  --color-secondary-content: oklch(100% 0 0);
+  --color-accent: oklch(60% 0.118 184.704);
+  --color-accent-content: oklch(100% 0 0);
+  --color-neutral: oklch(30% 0.03 264);
+  --color-neutral-content: oklch(98% 0 0);
+  --color-info: oklch(60% 0.126 221.723);
+  --color-info-content: oklch(100% 0 0);
+  --color-success: oklch(62% 0.194 149.214);
+  --color-success-content: oklch(100% 0 0);
+  --color-warning: oklch(85% 0.199 91.936);
+  --color-warning-content: oklch(0% 0 0);
+  --color-error: oklch(70% 0.191 22.216);
+  --color-error-content: oklch(0% 0 0);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Two daisyUI defaults changed. These are deliberately outside any @layer:
+   daisyUI's own rules are not in one Tailwind's layer order can put ours
+   after, and an unlayered rule outranks a layered one. `ul` and `html` add
+   specificity on top of that. */
+
+/* The active sidebar entry: a soft primary wash, not daisyUI's solid dark pill. */
+ul.menu {
+  --menu-active-bg: color-mix(in oklab, var(--color-primary) 12%, transparent);
+  --menu-active-fg: var(--color-primary);
+}
+ul.menu li > a.menu-active {
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* Fields focus in the brand colour rather than near-black. */
+html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
+  --input-color: var(--color-primary);
+}
+
+/* Table cells never wrap. A cell that can run long opts into an ellipsis with
+   `max-w-* truncate` and a title="" carrying the full text; everything else
+   (headers, dates, badges) just stays on one line. */
+@layer components {
+  .table :is(th, td) { white-space: nowrap; }
+}
+
+/* Floating background blobs behind every page. Soft, blurred discs in the
+   theme's primary/secondary/accent tokens that drift slowly behind the
+   content. Fixed and z-index -1, so they never take part in layout or clicks.
+
+   The animation translates and nothing else. A `scale` in here would change
+   the size of the box being blurred, so the browser has to re-run a 70px blur
+   over a ~500px element every frame; translating a layer whose blur is already
+   painted is just a compositor move. */
+.bg-blobs {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bg-blobs span {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(70px);
+  opacity: 0.16;
+  will-change: transform;
+  animation: blob-float var(--blob-dur, 30s) ease-in-out infinite alternate;
+}
+.bg-blobs span:nth-child(1) {
+  --blob-dur: 32s;
+  width: 32rem; height: 32rem; top: -10rem; left: -8rem;
+  background: var(--color-primary);
+}
+.bg-blobs span:nth-child(2) {
+  --blob-dur: 38s;
+  width: 26rem; height: 26rem; top: 30%; right: -9rem;
+  background: var(--color-secondary);
+  animation-delay: -12s;
+}
+.bg-blobs span:nth-child(3) {
+  --blob-dur: 44s;
+  width: 30rem; height: 30rem; bottom: -12rem; right: -10rem;
+  background: var(--color-accent);
+  animation-delay: -20s;
+}
+.bg-blobs span:nth-child(4) {
+  --blob-dur: 36s;
+  width: 18rem; height: 18rem; top: 55%; left: -5rem;
+  background: var(--color-primary);
+  opacity: 0.1;
+  animation-delay: -6s;
+}
+@keyframes blob-float {
+  0%   { transform: translate3d(0, 0, 0); }
+  50%  { transform: translate3d(8vw, -6vh, 0); }
+  100% { transform: translate3d(-6vw, 9vh, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bg-blobs span { animation: none; }
+}

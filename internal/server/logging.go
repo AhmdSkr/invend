@@ -10,7 +10,8 @@ import (
 // logControl is how a handler speaks to the request log. It travels in the
 // request's context, so middleware wrapping the response can't get in the way.
 type logControl struct {
-	skip bool
+	skip   bool
+	userID int64 // 0 while no one is signed in; IDs start at 1
 }
 
 type logControlKey struct{}
@@ -20,6 +21,14 @@ type logControlKey struct{}
 func SkipRequestLog(ctx context.Context) {
 	if control, ok := ctx.Value(logControlKey{}).(*logControl); ok {
 		control.skip = true
+	}
+}
+
+// LogUser names the signed-in user in the current request's log line, by ID
+// only: a name can change, and nothing secret belongs in the log.
+func LogUser(ctx context.Context, userID int64) {
+	if control, ok := ctx.Value(logControlKey{}).(*logControl); ok {
+		control.userID = userID
 	}
 }
 
@@ -44,15 +53,20 @@ func logRequests(logger *slog.Logger) Middleware {
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(rec, r)
 
-			if !control.skip {
-				logger.InfoContext(r.Context(), "request",
-					"method", method,
-					"path", path,
-					"status", rec.status,
-					"size", rec.size,
-					"duration", time.Since(started),
-				)
+			if control.skip {
+				return
 			}
+			attrs := []any{
+				"method", method,
+				"path", path,
+				"status", rec.status,
+				"size", rec.size,
+				"duration", time.Since(started),
+			}
+			if control.userID != 0 {
+				attrs = append(attrs, "user_id", control.userID)
+			}
+			logger.InfoContext(r.Context(), "request", attrs...)
 		})
 	}
 }

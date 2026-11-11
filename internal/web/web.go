@@ -3,25 +3,159 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"strings"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/server"
+	"github.com/AhmdSkr/invend/internal/throttle"
 )
 
 // healthCheckTimeout stays under the healthcheck command's own timeout, so a
 // slow database is answered as unavailable instead of as no answer at all.
 const healthCheckTimeout = 2 * time.Second
 
-// Routes returns every route. check reports whether the database is usable; it
-// is a function rather than the database itself so the routes can be tested
-// without one.
-func Routes(check func(context.Context) error, logger *slog.Logger) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("GET /health", health(check, logger))
-	return mux
+// The static files and templates are embedded, so loading them can only fail
+// on a defect in the build. They load as the program starts, which stops it
+// at once, before it listens, instead of failing requests.
+var (
+	siteStatic = must(loadStatic(must(fs.Sub(embeddedStatic, "static"))))
+	sitePages  = must(newRenderer(embeddedTemplates, siteStatic))
+)
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// Options is what the routes need. Check reports whether the database is
+// usable; it is a function rather than the database itself so /health can be
+// tested failing.
+type Options struct {
+	Check    func(context.Context) error
+	Users    *auth.Users
+	Sessions *auth.Sessions
+	// TrustedProxies are the peers whose X-Forwarded-For names the client.
+	TrustedProxies []netip.Prefix
+	Logger         *slog.Logger
+}
+
+// site is the state the page handlers share.
+type site struct {
+	users    *auth.Users
+	sessions *auth.Sessions
+	limiter  *throttle.Limiter
+	trusted  []netip.Prefix
+	log      *slog.Logger
+	mux      *http.ServeMux
+	setup    *setupState
+}
+
+// Routes returns every route, wrapped in the protections every response gets.
+// While no root account exists it makes a setup code and logs it, the only
+// place the code is ever shown.
+func Routes(ctx context.Context, o Options) (http.Handler, error) {
+	done, err := o.Users.RootExists(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("routes: %w", err)
+	}
+	s := &site{
+		users:    o.Users,
+		sessions: o.Sessions,
+		limiter:  throttle.New(o.Logger),
+		trusted:  o.TrustedProxies,
+		log:      o.Logger,
+		mux:      http.NewServeMux(),
+		setup:    newSetupState(done),
+	}
+	if !done {
+		o.Logger.Info("no root account yet: open /setup in a browser and enter the setup code", "setup_code", s.setup.code)
+	}
+
+	m := s.mux
+	m.Handle("GET /health", health(o.Check, o.Logger))
+	m.Handle("GET "+staticPrefix, siteStatic)
+	m.HandleFunc("GET /setup", s.setupForm)
+	m.HandleFunc("POST /setup", s.setupSubmit)
+	m.HandleFunc("GET /sign-in", s.signInForm)
+	m.HandleFunc("POST /sign-in", s.signInSubmit)
+	m.Handle("POST /sign-out", s.requireSession(s.signOut))
+	m.Handle("GET /{$}", s.requireSession(s.home))
+	m.Handle("GET /account", s.requireSession(s.account))
+	m.Handle("POST /account/sessions/{id}/end", s.requireSession(s.endSession))
+	m.Handle("POST /account/sessions/end-others", s.requireSession(s.endOtherSessions))
+	m.Handle("POST /account/key", s.requireSession(s.replaceKey))
+
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, http.StatusForbidden, "This request came from another site and was refused.")
+	}))
+	return server.Chain(s, securityHeaders, limitBody, cop.Handler), nil
+}
+
+// ServeHTTP routes a request. Before setup every page but /health and the
+// static files leads to /setup. A path no route has, under any method, gets
+// the error page; a known path with the wrong method keeps the mux's 405.
+func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !s.setup.done.Load() && !servedBeforeSetup(r.URL.Path) {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	if _, pattern := s.mux.Handler(r); pattern == "" && !s.pathRouted(r) {
+		s.notFound(w, r)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+func servedBeforeSetup(path string) bool {
+	return path == "/health" || path == "/setup" || strings.HasPrefix(path, staticPrefix)
+}
+
+// pathRouted reports whether any route serves r's path under another method.
+// Every route is GET or POST, so asking for those two covers them all.
+func (s *site) pathRouted(r *http.Request) bool {
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		probe := r.WithContext(r.Context())
+		probe.Method = method
+		if _, pattern := s.mux.Handler(probe); pattern != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// The CSP allows no inline script or style. img-src takes data: because the
+// compiled daisyUI stylesheet draws its tooltip arrow with a data: SVG mask.
+const contentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// maxBodyBytes bounds a request body. Forms here are a few hundred bytes.
+const maxBodyBytes = 1 << 20
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // health answers the container's liveness probe. It says only "ok" or

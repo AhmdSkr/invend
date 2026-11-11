@@ -1,0 +1,10 @@
+{{define "page"}}{{template "card" .}}{{end}}
+{{define "content"}}
+      <div class="fieldset">
+        <label class="fieldset-legend" for="key">Access key for {{.Username}}</label>
+        <input type="text" id="key" value="{{.Key}}" readonly autocomplete="off" spellcheck="false"
+               class="input input-bordered w-full font-mono text-sm" autofocus>
+        <p class="text-sm text-base-content/70 mt-2">Copy it now. It will not be shown again.</p>
+        <a href="{{.Next}}" class="btn btn-primary w-full mt-4">Continue</a>
+      </div>
+{{end}}

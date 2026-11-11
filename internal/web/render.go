@@ -1,0 +1,83 @@
+package web
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+)
+
+//go:embed templates
+var embeddedTemplates embed.FS
+
+// renderer holds every page's template, each parsed once together with the
+// shared shells under templates/shell.
+type renderer struct {
+	pages map[string]*template.Template
+}
+
+// newRenderer parses every template in fsys, so a broken one stops the
+// program at start rather than failing a request later.
+func newRenderer(fsys fs.FS, static *staticFiles) (*renderer, error) {
+	funcs := template.FuncMap{
+		"asset": static.url,
+		// Times show in UTC and say so: without script the browser cannot turn
+		// them into the reader's zone, and an unlabelled time would mislead.
+		"when":    func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04") + " UTC" },
+		"rfc3339": func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+		"year":    func() int { return time.Now().Year() },
+	}
+	shells, err := template.New("").Funcs(funcs).ParseFS(fsys, "templates/shell/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("templates: %w", err)
+	}
+	files, err := fs.Glob(fsys, "templates/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("templates: %w", err)
+	}
+	r := &renderer{pages: make(map[string]*template.Template, len(files))}
+	for _, file := range files {
+		t, err := shells.Clone()
+		if err == nil {
+			t, err = t.ParseFS(fsys, file)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("templates: %w", err)
+		}
+		if t.Lookup("page") == nil {
+			return nil, fmt.Errorf("templates: %s defines no \"page\"", file)
+		}
+		r.pages[strings.TrimSuffix(path.Base(file), ".html")] = t
+	}
+	return r, nil
+}
+
+// render writes p with status. The page is rendered into a buffer first, so a
+// template error sends a plain 500 rather than half a page. The error is
+// returned for the caller to log.
+func (r *renderer) render(w http.ResponseWriter, status int, p page) error {
+	t, ok := r.pages[p.templateName()]
+	if !ok {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return fmt.Errorf("render: no template %q", p.templateName())
+	}
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, "page", p); err != nil {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return fmt.Errorf("render %s: %w", p.templateName(), err)
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	// Pages are per user and one of them carries a fresh key, so none may be
+	// kept by a browser or proxy.
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	// A failed write means the client has gone; there is nobody to tell.
+	_, _ = buf.WriteTo(w)
+	return nil
+}

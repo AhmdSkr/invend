@@ -1,0 +1,24 @@
+{{/* card is a standalone page holding one centred card, for the pages a
+     visitor sees before there is anything to navigate to. */}}
+{{define "card"}}<!doctype html>
+{{/* Page colour on <html>, not <body>: the fixed z-index -1 blobs would be
+     painted over by a body background (same as layout). */}}
+<html lang="en" data-theme="invend" class="bg-base-200">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invend — {{.Title}}</title>
+  <link rel="icon" type="image/png" href="{{asset "logo-mark.png"}}">
+  <link rel="stylesheet" href="{{asset "app.css"}}">
+</head>
+<body class="min-h-screen text-base-content flex items-center justify-center p-4">
+  <div class="bg-blobs" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+  <div class="card w-full max-w-sm bg-base-100 shadow-xl">
+    <div class="card-body">
+      <h1 class="mb-2"><img src="{{asset "logo.png"}}" alt="Invend" width="224" height="48" class="mx-auto h-16 w-full object-contain"></h1>
+      {{template "content" .}}
+    </div>
+  </div>
+</body>
+</html>
+{{end}}

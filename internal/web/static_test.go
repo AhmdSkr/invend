@@ -1,0 +1,212 @@
+package web
+
+import (
+	"bytes"
+	"compress/gzip"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// serveStatic sends one request through the routes, with a recorder rather
+// than a client: Go's client would add and undo gzip on its own.
+func serveStatic(t *testing.T, target, acceptEncoding string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	if acceptEncoding != "" {
+		req.Header.Set("Accept-Encoding", acceptEncoding)
+	}
+	rec := httptest.NewRecorder()
+	newRoutes(t, nil, healthy, discard).ServeHTTP(rec, req)
+	return rec
+}
+
+func embeddedFile(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := fs.ReadFile(embeddedStatic, "static/"+name)
+	if err != nil {
+		t.Fatalf("read embedded %s: %v", name, err)
+	}
+	return b
+}
+
+func TestLoadStatic(t *testing.T) {
+	tests := []struct {
+		name    string
+		fsys    fstest.MapFS
+		wantErr bool
+	}{
+		{name: "known types load", fsys: fstest.MapFS{"a.css": {Data: []byte("a{}")}, "b.png": {Data: []byte("png")}}},
+		{name: "an unknown type is refused", fsys: fstest.MapFS{"a.js": {Data: []byte("x")}}, wantErr: true},
+		{name: "a directory is refused", fsys: fstest.MapFS{"sub/a.css": {Data: []byte("a{}")}}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := loadStatic(tt.fsys)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("loadStatic() error = %v, want error %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestStaticURLsNameTheContent(t *testing.T) {
+	a, err := loadStatic(fstest.MapFS{"app.css": {Data: []byte("a{}")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := loadStatic(fstest.MapFS{"app.css": {Data: []byte("b{}")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	urlA, _ := a.url("app.css")
+	urlB, _ := b.url("app.css")
+	if urlA == urlB {
+		t.Errorf("different content got the same URL %q", urlA)
+	}
+	if !strings.HasPrefix(urlA, "/static/app.") || !strings.HasSuffix(urlA, ".css") {
+		t.Errorf("url = %q, want /static/app.<hash>.css", urlA)
+	}
+	if _, err := a.url("missing.css"); err == nil {
+		t.Error("url(missing.css) succeeded, want an error")
+	}
+}
+
+func TestStaticServesEveryFile(t *testing.T) {
+	if len(siteStatic.urls) < 3 {
+		t.Fatalf("embedded %d static files, want app.css and both logos", len(siteStatic.urls))
+	}
+	for name, url := range siteStatic.urls {
+		t.Run(name, func(t *testing.T) {
+			rec := serveStatic(t, url, "")
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if !bytes.Equal(rec.Body.Bytes(), embeddedFile(t, name)) {
+				t.Error("body differs from the embedded file")
+			}
+			for header, want := range map[string]string{
+				"Cache-Control":          "public, max-age=31536000, immutable",
+				"X-Content-Type-Options": "nosniff",
+				"Content-Encoding":       "",
+			} {
+				if got := rec.Header().Get(header); got != want {
+					t.Errorf("%s = %q, want %q", header, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestStaticRefusesWrongNames(t *testing.T) {
+	css, err := siteStatic.url("app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		target string
+	}{
+		{name: "the plain name", target: "/static/app.css"},
+		{name: "a stale hash", target: "/static/app.000000000000.css"},
+		{name: "a hash with another extension", target: strings.TrimSuffix(css, ".css") + ".png"},
+		{name: "an unknown file", target: "/static/nothing.css"},
+		{name: "a path below a file", target: css + "/x"},
+		{name: "the directory", target: "/static/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if rec := serveStatic(t, tt.target, "gzip"); rec.Code != http.StatusNotFound {
+				t.Errorf("GET %s = %d, want 404", tt.target, rec.Code)
+			}
+		})
+	}
+}
+
+func TestStaticCompression(t *testing.T) {
+	css, _ := siteStatic.url("app.css")
+	logo, _ := siteStatic.url("logo.png")
+	tests := []struct {
+		name           string
+		target         string
+		acceptEncoding string
+		wantGzip       bool
+		wantVary       bool
+	}{
+		{name: "css to a gzip client", target: css, acceptEncoding: "gzip, deflate, br", wantGzip: true, wantVary: true},
+		{name: "css to a client without gzip", target: css, acceptEncoding: "br", wantVary: true},
+		{name: "css to a client refusing gzip", target: css, acceptEncoding: "gzip;q=0, br", wantVary: true},
+		{name: "css to a client naming nothing", target: css, wantVary: true},
+		{name: "an image to a gzip client", target: logo, acceptEncoding: "gzip"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := serveStatic(t, tt.target, tt.acceptEncoding)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if gotGzip := rec.Header().Get("Content-Encoding") == "gzip"; gotGzip != tt.wantGzip {
+				t.Errorf("gzipped = %v, want %v", gotGzip, tt.wantGzip)
+			}
+			if gotVary := rec.Header().Get("Vary") == "Accept-Encoding"; gotVary != tt.wantVary {
+				t.Errorf("Vary = %q, want Accept-Encoding: %v", rec.Header().Get("Vary"), tt.wantVary)
+			}
+			if got, want := rec.Header().Get("Content-Length"), len(rec.Body.Bytes()); got != strconv.Itoa(want) {
+				t.Errorf("Content-Length = %s, body is %d bytes", got, want)
+			}
+		})
+	}
+}
+
+func TestStaticGzipDecodesToTheOriginal(t *testing.T) {
+	css, _ := siteStatic.url("app.css")
+	rec := serveStatic(t, css, "gzip")
+
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	got, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	original := embeddedFile(t, "app.css")
+	if !bytes.Equal(got, original) {
+		t.Errorf("decoded %d bytes differ from the original %d", len(got), len(original))
+	}
+	if rec.Body.Len() >= len(original) {
+		t.Errorf("gzipped %d bytes is not smaller than %d", rec.Body.Len(), len(original))
+	}
+}
+
+func TestAcceptsGzip(t *testing.T) {
+	tests := []struct {
+		name    string
+		headers []string
+		want    bool
+	}{
+		{name: "none", want: false},
+		{name: "gzip", headers: []string{"gzip"}, want: true},
+		{name: "among others", headers: []string{"deflate, GZIP , br"}, want: true},
+		{name: "with a quality", headers: []string{"gzip;q=0.5"}, want: true},
+		{name: "refused", headers: []string{"gzip; q=0"}, want: false},
+		{name: "refused with decimals", headers: []string{"gzip;q=0.000"}, want: false},
+		{name: "in a second header", headers: []string{"br", "gzip"}, want: true},
+		{name: "a lookalike", headers: []string{"x-gzip2"}, want: false},
+		{name: "a wildcard", headers: []string{"*"}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := acceptsGzip(tt.headers); got != tt.want {
+				t.Errorf("acceptsGzip(%q) = %v, want %v", tt.headers, got, tt.want)
+			}
+		})
+	}
+}
