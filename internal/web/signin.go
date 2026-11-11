@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/server"
@@ -10,6 +11,12 @@ import (
 
 // badCredentials is the one answer to a wrong username and a wrong key alike.
 const badCredentials = "Wrong username or key."
+
+// invalidUsernameAccount is the name attempts with a username no account
+// could have are throttled under. Such text is often a key pasted into the
+// wrong field, so it must never reach the limiter, which logs account names.
+// It can't clash with a real account: usernames have no spaces.
+const invalidUsernameAccount = "invalid username"
 
 // startSession signs user in on this device: a new session, always a new
 // token, sent as the cookie.
@@ -37,30 +44,39 @@ func (s *site) signInForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // signInSubmit checks the throttle before the key, so a refused attempt
-// learns nothing about it.
+// learns nothing about it. The throttle counts the attempt as failed until
+// Success, so one that ends in an error stays counted too.
 func (s *site) signInSubmit(w http.ResponseWriter, r *http.Request) {
 	if !s.parseForm(w, r) {
 		return
 	}
-	name, key := r.PostFormValue("username"), r.PostFormValue("key")
+	// Space around the name is dropped as setup drops it, so a name pasted
+	// with a trailing space still signs in.
+	name, key := strings.TrimSpace(r.PostFormValue("username")), r.PostFormValue("key")
+	// An invalid username still goes through Authenticate, which matches no
+	// one, so it gets the same answer in the same time as a wrong one.
+	// It isn't refilled either: what was typed may be a pasted key.
+	account, shown := name, name
+	if auth.CheckUsername(name) != nil {
+		account, shown = invalidUsernameAccount, ""
+	}
 	client := s.clientKey(r)
-	if wait, ok := s.limiter.Allow(name, client); !ok {
+	if wait, ok := s.limiter.Allow(account, client); !ok {
 		setRetryAfter(w, wait)
-		s.show(w, r, http.StatusTooManyRequests, signInPage{Username: name, Error: tooManyAttempts})
+		s.show(w, r, http.StatusTooManyRequests, signInPage{Username: shown, Error: tooManyAttempts})
 		return
 	}
 
 	user, err := s.users.Authenticate(r.Context(), name, key)
 	if errors.Is(err, auth.ErrBadCredentials) {
-		s.limiter.Failure(name, client)
-		s.show(w, r, http.StatusUnauthorized, signInPage{Username: name, Error: badCredentials})
+		s.show(w, r, http.StatusUnauthorized, signInPage{Username: shown, Error: badCredentials})
 		return
 	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.limiter.Success(name, client)
+	s.limiter.Success(account, client)
 	if err := s.startSession(w, r, user); err != nil {
 		s.fail(w, r, err)
 		return

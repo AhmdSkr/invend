@@ -60,6 +60,9 @@ func TestEveryTemplateHasASample(t *testing.T) {
 	}
 }
 
+// eventHandler finds an on*= attribute, such as onclick, inside a tag.
+var eventHandler = regexp.MustCompile(`(?i)<[^>]*\son[a-z]+\s*=`)
+
 func TestPagesRender(t *testing.T) {
 	for _, tt := range samplePages {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,10 +76,13 @@ func TestPagesRender(t *testing.T) {
 				t.Errorf("Cache-Control = %q, want no-store", got)
 			}
 			// The pages must work under a CSP that allows no inline script or style.
-			for _, banned := range []string{"<script", "style=", "<style"} {
+			for _, banned := range []string{"<script", "style=", "<style", "javascript:"} {
 				if strings.Contains(strings.ToLower(body), banned) {
 					t.Errorf("page contains %q", banned)
 				}
+			}
+			if m := eventHandler.FindString(body); m != "" {
+				t.Errorf("page has an event handler attribute: %q", m)
 			}
 			for _, want := range tt.want {
 				if !strings.Contains(body, want) {

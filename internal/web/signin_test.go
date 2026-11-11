@@ -31,6 +31,12 @@ func TestSignInWithTheKeyStartsANewSession(t *testing.T) {
 	}
 }
 
+func TestSignInIgnoresSpaceAroundTheUsername(t *testing.T) {
+	s := newSite(t)
+	key, _ := s.setUp(t)
+	s.signIn(t, " \t"+rootName+" ", key)
+}
+
 func TestSignInFailuresAllLookTheSame(t *testing.T) {
 	s := newSite(t)
 	key, _ := s.setUp(t)
@@ -53,8 +59,34 @@ func TestSignInFailuresAllLookTheSame(t *testing.T) {
 			bodies = append(bodies, strings.ReplaceAll(rec.Body.String(), tt.username, ""))
 		})
 	}
-	if len(bodies) == 2 && bodies[0] != bodies[1] {
-		t.Errorf("the two failures differ:\n%s\n---\n%s", bodies[0], bodies[1])
+	for i := 1; i < len(bodies); i++ {
+		if bodies[i] != bodies[0] {
+			t.Errorf("failures differ:\n%s\n---\n%s", bodies[0], bodies[i])
+		}
+	}
+}
+
+func TestAKeyTypedAsTheUsernameIsNeverLoggedOrEchoed(t *testing.T) {
+	s := newSite(t)
+	key, _ := s.setUp(t)
+	for range 5 {
+		rec := s.do(t, http.MethodPost, "/sign-in", url.Values{"username": {key}, "key": {key}}, "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt = %d, want 401", rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), key) {
+			t.Fatal("the key typed as the username was sent back in the page")
+		}
+	}
+
+	logs := s.logs.String()
+	// The attempts reached a limit, so the throttle did log, under the
+	// placeholder rather than what was typed.
+	if !strings.Contains(logs, `account="`+invalidUsernameAccount+`"`) {
+		t.Errorf("no limit logged for the placeholder account in %q", logs)
+	}
+	if strings.Contains(logs, key) {
+		t.Errorf("the key is in the log %q", logs)
 	}
 }
 

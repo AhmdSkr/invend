@@ -24,9 +24,10 @@ const (
 
 // How a shutdown is paced, measured from the first signal. A request gets
 // until shutdownForceAfter to finish on its own, and cancelled handlers get
-// handlerExitWait after that. Together they stay under the 30 seconds that the
-// container runtime and service manager allow before killing the process,
-// which would lose the final log lines.
+// handlerExitWait after that. With the 1 second main allows for closing the
+// database, the worst case is 29 seconds, under the 30 that the container
+// runtime and service manager allow before killing the process, which would
+// lose the final log lines.
 const (
 	shutdownWarnAfter  = 10 * time.Second
 	shutdownForceAfter = 25 * time.Second

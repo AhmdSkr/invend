@@ -28,11 +28,11 @@ const (
 	clientWindow = 15 * time.Minute
 )
 
-// Many clients guessing one account. The count is kept for a day after the
-// last failure, so guessing slower than the pause still adds up.
+// Many clients guessing one account. Reaching the limit is only logged, never
+// a pause: anyone could otherwise lock the owner out by guessing. The count is
+// kept for a day after the last failure, so slow guessing still adds up.
 const (
 	accountLimit = 100
-	accountPause = time.Hour
 	accountTTL   = 24 * time.Hour
 )
 
@@ -89,7 +89,10 @@ func New(log *slog.Logger) *Limiter {
 }
 
 // Allow reports whether an attempt may go ahead, and if not, how long until
-// one might. It is called before the credentials are checked.
+// one might. It is called before the credentials are checked, and counts an
+// attempt it lets through as a failure at once, so attempts made side by side
+// can't all pass a limit only one more failure would reach. Success takes the
+// failure back.
 func (l *Limiter) Allow(account, client string) (retryAfter time.Duration, ok bool) {
 	account = normalize(account)
 	l.mu.Lock()
@@ -98,9 +101,6 @@ func (l *Limiter) Allow(account, client string) (retryAfter time.Duration, ok bo
 	l.sweep(now)
 
 	var wait time.Duration
-	if s := l.accounts[account]; s != nil {
-		wait = max(wait, s.pausedUntil.Sub(now))
-	}
 	if s := l.clients[client]; s != nil && s.trim(now) >= clientLimit {
 		wait = max(wait, s.failures[0].Add(clientWindow).Sub(now))
 	}
@@ -123,17 +123,13 @@ func (l *Limiter) Allow(account, client string) (retryAfter time.Duration, ok bo
 	}
 	l.tokens--
 	l.rateLimited = false
+	l.record(account, client, now)
 	return 0, true
 }
 
-// Failure records a wrong key or code.
-func (l *Limiter) Failure(account, client string) {
-	account = normalize(account)
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	l.sweep(now)
-
+// record counts one failure against the pair, the client and the account,
+// logging each limit it reaches. l.mu must be held.
+func (l *Limiter) record(account, client string, now time.Time) {
 	p := entry(l.pairs, pair{account, client}, l.maxEntries, now)
 	p.failures++
 	p.last = now
@@ -154,23 +150,30 @@ func (l *Limiter) Failure(account, client string) {
 	a := entry(l.accounts, account, l.maxEntries, now)
 	a.failures++
 	a.last = now
+	// The count starts over, so a guesser who keeps going is logged again
+	// every accountLimit failures rather than on each one.
 	if a.failures >= accountLimit {
 		a.failures = 0
-		a.pausedUntil = now.Add(accountPause)
 		l.logLimit(limitAccount, account, client)
 	}
 }
 
-// Success clears the account's count and the delay between the two. Delays
-// other clients built up on the account stay, so the owner signing in doesn't
-// let a guesser start over. The client's count stays too, so a guesser can't
-// clear it by signing in to an account of their own.
+// Success follows an attempt Allow let through that turned out right. It
+// clears the account's count and the delay between the two. Delays other
+// clients built up on the account stay, so the owner signing in doesn't let a
+// guesser start over. The client's count stays too, so a guesser can't clear
+// it by signing in to an account of their own; only the failure Allow counted
+// for this attempt is taken back. The newest is taken, which may be a later
+// attempt's; that only lets the window free up slightly sooner.
 func (l *Limiter) Success(account, client string) {
 	account = normalize(account)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.accounts, account)
 	delete(l.pairs, pair{account, client})
+	if c := l.clients[client]; c != nil && len(c.failures) > 0 {
+		c.failures = c.failures[:len(c.failures)-1]
+	}
 }
 
 // logLimit names the client and account only; keys and codes never reach the
@@ -256,15 +259,12 @@ func (s *clientState) lastFailure() time.Time {
 }
 
 type accountState struct {
-	failures    int
-	last        time.Time
-	pausedUntil time.Time
+	failures int
+	last     time.Time
 }
 
-func (s *accountState) expired(now time.Time) bool {
-	return !now.Before(s.pausedUntil) && now.Sub(s.last) >= accountTTL
-}
-func (s *accountState) lastFailure() time.Time { return s.last }
+func (s *accountState) expired(now time.Time) bool { return now.Sub(s.last) >= accountTTL }
+func (s *accountState) lastFailure() time.Time     { return s.last }
 
 // entry returns the live state for k, making it if needed. When the map is
 // full, expired entries go first; if none have, the entry whose last failure

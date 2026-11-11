@@ -20,6 +20,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -509,12 +510,15 @@ func TestHealthcheckExitCodes(t *testing.T) {
 	tests := []struct {
 		name       string
 		status     int
+		body       string
 		wantCode   int
 		wantStderr string
 	}{
-		{name: "a healthy server exits 0", status: http.StatusOK, wantCode: 0},
+		{name: "a healthy server exits 0", status: http.StatusOK, body: "ok", wantCode: 0},
 		{name: "an unhealthy server exits 1", status: http.StatusServiceUnavailable, wantCode: 1, wantStderr: "503"},
 		{name: "a missing route exits 1", status: http.StatusNotFound, wantCode: 1, wantStderr: "404"},
+		{name: "a 200 without ok exits 1", status: http.StatusOK, body: "okay", wantCode: 1, wantStderr: `"okay"`},
+		{name: "a 200 with nothing exits 1", status: http.StatusOK, wantCode: 1, wantStderr: `""`},
 	}
 
 	for _, tt := range tests {
@@ -524,6 +528,7 @@ func TestHealthcheckExitCodes(t *testing.T) {
 					t.Errorf("asked for %q, want /health", r.URL.Path)
 				}
 				w.WriteHeader(tt.status)
+				io.WriteString(w, tt.body)
 			}))
 			defer ts.Close()
 			var stdout, stderr bytes.Buffer
@@ -569,6 +574,43 @@ func TestHealthcheckFailsWhenItGetsNoAnswer(t *testing.T) {
 				t.Errorf("healthcheck() = %q, want it to contain %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// The check runs in a child process because net/http reads the proxy settings
+// once per process.
+func TestHealthcheckIgnoresProxySettings(t *testing.T) {
+	if os.Getenv("INVEND_TEST_HEALTHCHECK_CHILD") == "1" {
+		if err := healthcheck(context.Background(), os.Getenv, 300*time.Millisecond); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	var asked atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		io.WriteString(w, "ok")
+	}))
+	defer proxy.Close()
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHealthcheckIgnoresProxySettings$")
+	for _, kv := range os.Environ() {
+		if !strings.Contains(strings.ToLower(strings.SplitN(kv, "=", 2)[0]), "proxy") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	// Loopback is never proxied, so the server is a documentation address
+	// nothing answers on.
+	cmd.Env = append(cmd.Env, "INVEND_TEST_HEALTHCHECK_CHILD=1", "HTTP_PROXY="+proxy.URL,
+		"INVEND_HOST=192.0.2.7", "INVEND_PORT=8080")
+	out, err := cmd.CombinedOutput()
+
+	if err == nil {
+		t.Errorf("healthcheck passed through the proxy; output %s", out)
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the proxy was asked %d times, want 0", n)
 	}
 }
 
@@ -869,6 +911,40 @@ func TestResetKeyFailures(t *testing.T) {
 	}
 	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("reset-key created the missing database: %v", err)
+	}
+}
+
+func TestResetKeyRefusesADatabaseThatNeedsMigrating(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "invend.db")
+	database, err := db.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, _, err := auth.NewUsers(database).CreateRoot(t.Context(), "root"); err != nil {
+		t.Fatal(err)
+	}
+	// Forgetting the record makes every built-in migration pending again.
+	if _, err := database.ExecContext(t.Context(), "DELETE FROM schema_migrations"); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run(nil, []string{"reset-key"}, env(map[string]string{"INVEND_DB_PATH": dbPath}), &stdout, &stderr)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "start the server once first") {
+		t.Errorf("stderr = %q, want it to say the database needs migrating", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing", stdout.String())
+	}
+	if snaps, _ := filepath.Glob(dbPath + ".before-*"); len(snaps) != 0 {
+		t.Errorf("reset-key snapshotted the database to migrate it: %v", snaps)
 	}
 }
 

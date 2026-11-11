@@ -2,6 +2,8 @@ package db
 
 import (
 	"database/sql"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -199,6 +201,128 @@ func TestOpenTransactionsTakeTheWriteLockAtBegin(t *testing.T) {
 	}
 }
 
+func TestOpenCurrentOpensOnlyAFullyMigratedDatabase(t *testing.T) {
+	older := migrations(map[string]string{"0001_a.sql": createT})
+	newer := migrations(map[string]string{"0001_a.sql": createT, "0002_b.sql": insertB})
+
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, path string)
+		wantErr error
+		want    string
+	}{
+		{
+			name:  "a current database opens",
+			setup: func(t *testing.T, path string) { openT(t, path, newer).Close() },
+		},
+		{
+			name:    "a pending migration is refused",
+			setup:   func(t *testing.T, path string) { openT(t, path, older).Close() },
+			wantErr: ErrNeedsMigration,
+		},
+		{
+			name: "a database never opened by Invend is refused",
+			setup: func(t *testing.T, path string) {
+				other, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer other.Close()
+				exec(t, other, "CREATE TABLE t (v TEXT)")
+			},
+			wantErr: ErrNeedsMigration,
+		},
+		{
+			name: "a database from a newer binary is refused",
+			setup: func(t *testing.T, path string) {
+				openT(t, path, migrations(map[string]string{"0001_a.sql": createT, "0002_b.sql": insertB, "0003_c.sql": "SELECT 1;"})).Close()
+			},
+			want: "0003_c.sql",
+		},
+		{
+			name:  "a missing database is not created",
+			setup: func(t *testing.T, path string) {},
+			want:  "invend.db",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "invend.db")
+			tt.setup(t, path)
+			before := snapshots(t, path)
+			var schema []string
+			if _, err := os.Stat(path); err == nil {
+				schema = schemaOf(t, path)
+			}
+
+			db, err := openCurrent(t.Context(), path, newer)
+			if err == nil {
+				db.Close()
+			}
+
+			switch {
+			case tt.wantErr == nil && tt.want == "":
+				if err != nil {
+					t.Fatalf("got %v, want it to open", err)
+				}
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("got %v, want %v", err, tt.wantErr)
+				}
+			default:
+				if err == nil || !strings.Contains(err.Error(), tt.want) {
+					t.Fatalf("got %v, want an error containing %q", err, tt.want)
+				}
+			}
+			if _, err := os.Stat(path); schema == nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("a missing database was created: %v", err)
+				}
+				return
+			}
+			if got := schemaOf(t, path); !slices.Equal(got, schema) {
+				t.Errorf("schema went from %v to %v; it must not migrate", schema, got)
+			}
+			if got := snapshots(t, path); !slices.Equal(got, before) {
+				t.Errorf("snapshots went from %v to %v; it must not migrate", before, got)
+			}
+		})
+	}
+}
+
+// schemaOf lists the tables in the database at path, then the migrations it
+// records, read-only.
+func schemaOf(t *testing.T, path string) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite", dsn(path, readOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	out := []string{}
+	for _, query := range []string{
+		"SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name",
+		"SELECT 'migration ' || name FROM schema_migrations ORDER BY name",
+	} {
+		rows, err := db.QueryContext(t.Context(), query)
+		if err != nil {
+			continue // no migration record
+		}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, name)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		rows.Close()
+	}
+	return out
+}
+
 func TestCheckPassesOnAnOpenDatabaseAndFailsOnAClosedOne(t *testing.T) {
 	db := openT(t, filepath.Join(t.TempDir(), "invend.db"), noMigrations)
 	if err := db.Check(t.Context()); err != nil {
@@ -225,7 +349,9 @@ func TestOpenAppliesEveryBuiltInMigration(t *testing.T) {
 	}
 	defer db.Close()
 	var tables []string
-	rows, err := db.QueryContext(t.Context(), "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+	// SQLite's own tables, such as sqlite_sequence for AUTOINCREMENT, aren't
+	// the schema's.
+	rows, err := db.QueryContext(t.Context(), `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -59,7 +60,19 @@ var tailwindAssets = map[string]asset{
 	"darwin/amd64":  {"tailwindcss-macos-x64", "7922e0953f2110c05976e3bf58f14e643d90427575e766b7d433f5f80cbee7e1"},
 }
 
-var errChecksum = errors.New("checksum mismatch")
+// Limits on a download's waits. A slow link is fine and the whole download has
+// no limit; a link that stops sending is not, so a stalled download fails after
+// idleTimeout without a byte rather than hanging the run.
+const (
+	connectTimeout = 30 * time.Second
+	headerTimeout  = 30 * time.Second
+	idleTimeout    = 60 * time.Second
+)
+
+var (
+	errChecksum = errors.New("checksum mismatch")
+	errStalled  = errors.New("stalled")
+)
 
 func tailwindFor(goos, goarch string) (asset, error) {
 	a, ok := tailwindAssets[goos+"/"+goarch]
@@ -73,12 +86,21 @@ type toolchain struct {
 	dir    string
 	out    io.Writer
 	client *http.Client
+	// idle is how long a download may go without receiving a byte.
+	idle time.Duration
 }
 
 func newToolchain(dir string, out io.Writer) toolchain {
 	// GitHub redirects release downloads to its storage host; following that is
 	// expected, a downgrade to plain http is not.
-	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: connectTimeout}).DialContext,
+		TLSHandshakeTimeout:   connectTimeout,
+		ResponseHeaderTimeout: headerTimeout,
+		ForceAttemptHTTP2:     true,
+	}
+	client := &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" {
 			return fmt.Errorf("redirect to %s refused: not https", req.URL)
 		}
@@ -87,7 +109,7 @@ func newToolchain(dir string, out io.Writer) toolchain {
 		}
 		return nil
 	}}
-	return toolchain{dir: dir, out: out, client: client}
+	return toolchain{dir: dir, out: out, client: client, idle: idleTimeout}
 }
 
 // fetch makes sure the verified toolchain is in place and returns the Tailwind
@@ -176,7 +198,17 @@ func (t toolchain) installDaisy(ctx context.Context, dst string) error {
 
 // download fetches url into a new file in the toolchain directory and returns
 // its path only once its SHA-256 is want.
+//
+// The idle timer runs from the request on, so it also covers a connection that
+// never answers, and every byte received rearms it.
 func (t toolchain) download(ctx context.Context, url, name, want string) (string, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stall := time.AfterFunc(t.idle, func() {
+		cancel(fmt.Errorf("%w: nothing received for %v", errStalled, t.idle))
+	})
+	defer stall.Stop()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
@@ -184,19 +216,44 @@ func (t toolchain) download(ctx context.Context, url, name, want string) (string
 	fmt.Fprintln(t.out, "downloading", url)
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("download %s: %w", name, err)
+		return "", fmt.Errorf("download %s: %w", name, stalledCause(ctx, err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download %s: %s", name, resp.Status)
 	}
 	p := &progress{out: t.out, name: name, total: resp.ContentLength}
-	file, err := saveVerified(t.dir, io.TeeReader(resp.Body, p), want, maxDownload)
+	body := idleReader{r: resp.Body, timer: stall, idle: t.idle}
+	file, err := saveVerified(t.dir, io.TeeReader(body, p), want, maxDownload)
 	if err != nil {
-		return "", fmt.Errorf("download %s: %w", name, err)
+		return "", fmt.Errorf("download %s: %w", name, stalledCause(ctx, err))
 	}
 	fmt.Fprintf(t.out, "%s: done, %s, checksum verified\n", name, mib(p.done))
 	return file, nil
+}
+
+// stalledCause names the stall when that is why err happened: the transport
+// reports only that the request's context was cancelled.
+func stalledCause(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); errors.Is(cause, errStalled) {
+		return cause
+	}
+	return err
+}
+
+// idleReader rearms timer each time a read brings bytes.
+type idleReader struct {
+	r     io.Reader
+	timer *time.Timer
+	idle  time.Duration
+}
+
+func (r idleReader) Read(b []byte) (int, error) {
+	n, err := r.r.Read(b)
+	if n > 0 {
+		r.timer.Reset(r.idle)
+	}
+	return n, err
 }
 
 // saveVerified writes r to a new file in dir and returns its path if its

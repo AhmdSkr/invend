@@ -82,7 +82,6 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		s.limiter.Failure(setupAccount, client)
 		s.show(w, r, http.StatusUnauthorized, setupPage{Username: name, Error: "Wrong setup code."})
 		return
 	}

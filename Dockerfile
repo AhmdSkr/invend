@@ -1,5 +1,7 @@
+# Base images are pinned by digest because a tag can be moved; the tag stays to name the version.
+
 # Build stage: cgo stays off so the binary is static and the run stage needs no libc.
-FROM golang:1.27.3-alpine AS build
+FROM golang:1.27.3-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18 AS build
 WORKDIR /src
 # The wildcard lets this work before the module has dependencies, and so a go.sum.
 COPY go.mod go.sum* ./
@@ -15,7 +17,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 RUN mkdir /data
 
 # Run stage: holds only the binary and its data directory.
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /invend /invend
 # The licence requires the text to travel with the binary.
 COPY LICENSE /LICENSE

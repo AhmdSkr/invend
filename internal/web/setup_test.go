@@ -1,9 +1,12 @@
 package web
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -77,6 +80,72 @@ func TestSetupCreatesRootOnceAndSignsIn(t *testing.T) {
 			t.Errorf("%d users, want 1", n)
 		}
 	})
+}
+
+func TestAUsedSetupCodeIsRefusedByTheCodeCheck(t *testing.T) {
+	s := newSite(t)
+	code := s.setupCode(t)
+	s.setUp(t)
+
+	// Get past the shortcut that sends everyone home once setup is done,
+	// as a request that passed it just before would be.
+	s.site.setup.done.Store(false)
+	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {"second"}}, "")
+
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Wrong setup code.") {
+		t.Errorf("got %d, want 401 for a wrong code", rec.Code)
+	}
+	if n := countUsers(t, s); n != 1 {
+		t.Errorf("%d users, want 1", n)
+	}
+}
+
+// gatedBody holds a request in its handler: the first read closes reached,
+// then waits for release.
+type gatedBody struct {
+	io.Reader
+	once             sync.Once
+	reached, release chan struct{}
+}
+
+func (g *gatedBody) Read(p []byte) (int, error) {
+	g.once.Do(func() {
+		close(g.reached)
+		<-g.release
+	})
+	return g.Reader.Read(p)
+}
+
+func TestSetupLosingTheRaceCreatesNothing(t *testing.T) {
+	s := newSite(t)
+	code := s.setupCode(t)
+	form := url.Values{"code": {code}, "username": {"second"}}
+	body := &gatedBody{Reader: strings.NewReader(form.Encode()), reached: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(body.release) })
+	defer release()
+	req := httptest.NewRequest(http.MethodPost, "/setup", body)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loser := httptest.NewRecorder()
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		s.h.ServeHTTP(loser, req)
+	}()
+
+	// The loser is past the check for a finished setup, reading its form,
+	// when the winner finishes; it then finds the code cleared.
+	<-body.reached
+	s.setUp(t)
+	release()
+	<-served
+
+	wantRedirect(t, loser, "/")
+	if sessionCookieIn(loser) != nil {
+		t.Error("the loser was signed in")
+	}
+	if n := countUsers(t, s); n != 1 {
+		t.Errorf("%d users, want 1", n)
+	}
 }
 
 func countUsers(t *testing.T, s *testSite) int {

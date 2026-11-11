@@ -99,9 +99,14 @@ func (s *site) requireSession(next http.HandlerFunc) http.Handler {
 	})
 }
 
-// clientKey is who an attempt is counted against when throttling.
+// clientKey is who an attempt is counted against when throttling. The header
+// itself is never logged: a client wrote at least part of it.
 func (s *site) clientKey(r *http.Request) string {
-	return clientip.Key(clientip.Resolve(r, s.trusted))
+	addr, unreadable := clientip.Resolve(r, s.trusted)
+	if unreadable {
+		s.log.WarnContext(r.Context(), "unreadable X-Forwarded-For from trusted proxy", "proxy", addr.String())
+	}
+	return clientip.Key(addr)
 }
 
 // setRetryAfter tells a throttled client when to try again, in whole seconds

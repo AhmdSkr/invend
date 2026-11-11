@@ -89,6 +89,59 @@ func open(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
 	return &DB{db}, nil
 }
 
+// ErrNeedsMigration means the database lacks migrations this binary has.
+var ErrNeedsMigration = errors.New("database needs migrating; start the server once first")
+
+// OpenCurrent opens the existing database at path without creating,
+// initializing or migrating it, so a command run beside a server never
+// changes the schema under it. It fails with ErrNeedsMigration unless every
+// built-in migration is applied, and refuses a database from a newer binary.
+func OpenCurrent(ctx context.Context, path string) (*DB, error) {
+	return openCurrent(ctx, path, Migrations())
+}
+
+func openCurrent(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
+	known, err := readMigrations(migrations)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn(path, readWrite))
+	if err != nil {
+		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
+
+	if err := upToDate(ctx, db, known); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	return &DB{db}, nil
+}
+
+// upToDate fails unless db has had exactly the known migrations.
+func upToDate(ctx context.Context, db *sql.DB, known []migration) error {
+	ok, err := initialized(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNeedsMigration
+	}
+	applied, err := appliedMigrations(ctx, db)
+	if err != nil {
+		return err
+	}
+	todo, err := pending(known, applied)
+	if err != nil {
+		return err
+	}
+	if len(todo) > 0 {
+		return ErrNeedsMigration
+	}
+	return nil
+}
+
 // Check reads the schema, so it fails when the file is unreadable, locked
 // beyond the busy timeout, or not a database. The caller sets the deadline.
 func (d *DB) Check(ctx context.Context) error {
@@ -120,6 +173,9 @@ func dsn(path string, a access) string {
 	}
 	switch a {
 	case readWrite:
+		// Open creates the file itself, owner-only; SQLite must never
+		// create one.
+		q.Set("mode", "rw")
 		q.Add("_pragma", "foreign_keys(1)")
 		q.Add("_pragma", "journal_mode(WAL)")
 		q.Add("_pragma", "synchronous(FULL)")
@@ -166,11 +222,11 @@ func vacuumInto(ctx context.Context, conn execer, target string) (err error) {
 		return fmt.Errorf("copy database to %s: %w", target, err)
 	}
 	// VACUUM INTO does not sync its output, and a copy that vanishes in a
-	// power cut is no copy.
+	// power cut is no copy. Nor is one whose directory entry does.
 	if err := syncFile(target); err != nil {
 		return err
 	}
-	return nil
+	return syncDir(filepath.Dir(target))
 }
 
 func syncFile(path string) error {

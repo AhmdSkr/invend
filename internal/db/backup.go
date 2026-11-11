@@ -45,7 +45,7 @@ func Backup(ctx context.Context, dbPath, target string) error {
 }
 
 // Restore replaces the database at dbPath with the backup, keeping a snapshot
-// of the current one. Nothing may have the database open: a running server
+// of the current one and moving its -wal and -shm beside it. Nothing may have the database open: a running server
 // would go on using the replaced file. The backup is copied, never moved, and
 // only renamed into place once complete, so any failure leaves the current
 // database as it was.
@@ -62,15 +62,11 @@ func Restore(ctx context.Context, dbPath, backup string, migrations fs.FS) error
 		return fmt.Errorf("restore %s: %w", dbPath, err)
 	}
 
-	switch _, err := os.Stat(dbPath); {
+	snapshot := dbPath + ".before-restore-" + stamp()
+	old, err := os.Stat(dbPath)
+	switch {
 	case err == nil:
-		err := snapshotForRestore(ctx, dbPath)
-		// A database too damaged to read is when a restore is needed most. No
-		// server can be running on it, so keep its files exactly as they are.
-		if isUnreadable(err) {
-			err = copyAside(dbPath, dbPath+".before-restore-"+stamp())
-		}
-		if err != nil {
+		if err := snapshotForRestore(ctx, dbPath, snapshot); err != nil {
 			return fmt.Errorf("restore %s: %w", dbPath, err)
 		}
 	case !errors.Is(err, fs.ErrNotExist):
@@ -82,16 +78,20 @@ func Restore(ctx context.Context, dbPath, backup string, migrations fs.FS) error
 		return fmt.Errorf("restore %s: %w", dbPath, err)
 	}
 	defer os.Remove(tmp) // a no-op once renamed
-
-	// Left beside the new file, the old WAL would be replayed into it. The
-	// snapshot step checkpointed and truncated it, so nothing is lost.
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.Remove(dbPath + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if old != nil {
+		if err := chownLike(tmp, old); err != nil {
 			return fmt.Errorf("restore %s: %w", dbPath, err)
 		}
 	}
-	if err := os.Rename(tmp, dbPath); err != nil {
+
+	// Left beside the new file, the old WAL would be replayed into it. Moved
+	// rather than deleted, it can be put back if the rename fails.
+	undo, err := moveAside(dbPath, snapshot+".replaced")
+	if err != nil {
 		return fmt.Errorf("restore %s: %w", dbPath, err)
+	}
+	if err := os.Rename(tmp, dbPath); err != nil {
+		return fmt.Errorf("restore %s: %w", dbPath, errors.Join(err, undo()))
 	}
 	if err := syncDir(dir); err != nil {
 		return fmt.Errorf("restore %s: restored, but a power cut now could undo it: %w", dbPath, err)
@@ -100,10 +100,18 @@ func Restore(ctx context.Context, dbPath, backup string, migrations fs.FS) error
 }
 
 // checkBackup refuses a backup that is damaged, not from Invend, written by a
-// newer binary, or holding an edited migration.
+// newer binary, holding an edited migration, or with a -wal or -shm beside it.
 func checkBackup(ctx context.Context, backup string, migrations fs.FS) error {
 	if _, err := os.Stat(backup); err != nil {
 		return fmt.Errorf("backup: %w", err)
+	}
+	// Only the main file is copied, so whatever the WAL holds would be lost.
+	// Checked first: opening the backup would read through the WAL and pass.
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Lstat(backup + suffix); !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("backup %s has %s beside it, and restore copies only the main file; "+
+				"use a backup made by invend backup, or one copied while nothing had it open", backup, backup+suffix)
+		}
 	}
 	if err := integrityCheck(ctx, backup); err != nil {
 		return err
@@ -119,15 +127,11 @@ func checkBackup(ctx context.Context, backup string, migrations fs.FS) error {
 	}
 	defer db.Close()
 
-	// Every database Invend opens is initialized, so a file without the
-	// migration record came from somewhere else.
-	var initialized bool
-	err = db.QueryRowContext(ctx,
-		"SELECT count(*) > 0 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'").Scan(&initialized)
+	ok, err := initialized(ctx, db)
 	if err != nil {
 		return fmt.Errorf("backup %s: %w", backup, err)
 	}
-	if !initialized {
+	if !ok {
 		return fmt.Errorf("backup %s is not an Invend database: it has no migration record", backup)
 	}
 
@@ -142,9 +146,9 @@ func checkBackup(ctx context.Context, backup string, migrations fs.FS) error {
 }
 
 // snapshotForRestore proves nothing else has the database open, then copies
-// it aside. The lock is released before the swap: on Windows an open file
-// cannot be replaced.
-func snapshotForRestore(ctx context.Context, dbPath string) error {
+// it to snapshot. The lock is released before the swap: on Windows an open
+// file cannot be replaced.
+func snapshotForRestore(ctx context.Context, dbPath, snapshot string) error {
 	db, err := sql.Open("sqlite", dsn(dbPath, exclusive))
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -158,8 +162,30 @@ func snapshotForRestore(ctx context.Context, dbPath string) error {
 	}
 	defer conn.Close()
 
+	err = lockAndCopy(ctx, conn, snapshot)
+	// A database too damaged to read is when a restore is needed most. Closing
+	// the connection would checkpoint the WAL into it and delete the WAL, so
+	// its files are copied as they are first. No server can be running on it.
+	if isUnreadable(err) {
+		err = copyAside(dbPath, snapshot)
+	}
+	if err != nil {
+		return err
+	}
+	if err := conn.Close(); err != nil {
+		return fmt.Errorf("release database: %w", err)
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("release database: %w", err)
+	}
+	return nil
+}
+
+// lockAndCopy takes the database for conn alone and copies it to target.
+// VACUUM INTO reads through the WAL, so nothing needs checkpointing first.
+func lockAndCopy(ctx context.Context, conn *sql.Conn, target string) error {
 	// In exclusive locking mode the lock outlives the transaction, so it is
-	// held for the checkpoint and snapshot that follow.
+	// held for the copy that follows.
 	if _, err := conn.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
 		if isBusy(err) {
 			return fmt.Errorf("database is in use; stop the server first: %w", err)
@@ -169,17 +195,8 @@ func snapshotForRestore(ctx context.Context, dbPath string) error {
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return fmt.Errorf("lock database: %w", err)
 	}
-	if _, err := conn.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		return fmt.Errorf("checkpoint database: %w", err)
-	}
-	if err := vacuumInto(ctx, conn, dbPath+".before-restore-"+stamp()); err != nil {
+	if err := vacuumInto(ctx, conn, target); err != nil {
 		return fmt.Errorf("snapshot before restoring: %w", err)
-	}
-	if err := conn.Close(); err != nil {
-		return fmt.Errorf("release database: %w", err)
-	}
-	if err := db.Close(); err != nil {
-		return fmt.Errorf("release database: %w", err)
 	}
 	return nil
 }
@@ -287,6 +304,47 @@ func copyAside(path, target string) error {
 		}
 	}
 	return syncDir(filepath.Dir(target))
+}
+
+// moveAside renames the -wal and -shm beside dbPath, if present, to aside
+// with the same suffixes, and returns a function that moves them back.
+func moveAside(dbPath, aside string) (undo func() error, err error) {
+	var moved []string
+	undo = func() error {
+		var errs []error
+		for _, suffix := range moved {
+			if err := os.Rename(aside+suffix, dbPath+suffix); err != nil {
+				errs = append(errs, fmt.Errorf("put back %s: %w", dbPath+suffix, err))
+			}
+		}
+		return errors.Join(errs...)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		err := moveFile(dbPath+suffix, aside+suffix)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("move %s aside: %w", dbPath+suffix, err), undo())
+		}
+		moved = append(moved, suffix)
+	}
+	return undo, nil
+}
+
+func moveFile(from, to string) error {
+	info, err := os.Lstat(from)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("not a regular file")
+	}
+	// Rename would replace an existing file on Unix.
+	if _, err := os.Lstat(to); err == nil {
+		return fmt.Errorf("%s already exists", to)
+	}
+	return os.Rename(from, to)
 }
 
 func copyFile(src io.Reader, target string) (err error) {

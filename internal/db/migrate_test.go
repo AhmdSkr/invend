@@ -29,7 +29,10 @@ func snapshots(t *testing.T, path string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return found
+	// A snapshot's -wal and -shm are part of it, not snapshots of their own.
+	return slices.DeleteFunc(found, func(name string) bool {
+		return strings.HasSuffix(name, "-wal") || strings.HasSuffix(name, "-shm")
+	})
 }
 
 func TestMigrateAppliesSQLFilesInNameOrderAndRecordsThem(t *testing.T) {

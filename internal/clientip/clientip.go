@@ -14,35 +14,38 @@ import (
 // untrusted address is the client. If every entry is trusted, the leftmost is.
 //
 // An entry that isn't a bare address stops the walk and the connection's
-// address is used: text a client wrote must never become its identity. It
-// returns the zero Addr if RemoteAddr isn't an address and port.
-func Resolve(r *http.Request, trusted []netip.Prefix) netip.Addr {
+// address is used: text a client wrote must never become its identity.
+// unreadable then reports it, since a trusted proxy sending such a header is
+// misconfigured; the caller logs only the proxy's address, never the header,
+// which may hold anything. It returns the zero Addr if RemoteAddr isn't an
+// address and port.
+func Resolve(r *http.Request, trusted []netip.Prefix) (client netip.Addr, unreadable bool) {
 	peer, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
-		return netip.Addr{}
+		return netip.Addr{}, false
 	}
 	conn := normalize(peer.Addr())
 	if !isTrusted(conn, trusted) {
-		return conn
+		return conn, false
 	}
 
 	lines := r.Header.Values("X-Forwarded-For")
 	if len(lines) == 0 {
-		return conn
+		return conn, false
 	}
 	entries := strings.Split(strings.Join(lines, ","), ",")
-	client := conn
+	client = conn
 	for i := len(entries) - 1; i >= 0; i-- {
 		addr, err := netip.ParseAddr(strings.TrimSpace(entries[i]))
 		if err != nil {
-			return conn
+			return conn, true
 		}
 		client = normalize(addr)
 		if !isTrusted(client, trusted) {
-			return client
+			return client, false
 		}
 	}
-	return client
+	return client, false
 }
 
 // Key groups an address for throttling. IPv6 is grouped by /64 because one

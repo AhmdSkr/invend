@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -75,28 +76,43 @@ func Load(getenv func(string) string) (Config, error) {
 func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
 	var prefixes []netip.Prefix
 	for entry := range strings.SplitSeq(raw, ",") {
-		prefix, ok := parseProxy(strings.TrimSpace(entry))
-		if !ok {
-			return nil, fmt.Errorf("INVEND_TRUSTED_PROXIES must be comma-separated IP addresses or CIDR prefixes, got %q", entry)
+		prefix, err := parseProxy(strings.TrimSpace(entry))
+		if err != nil {
+			return nil, fmt.Errorf("INVEND_TRUSTED_PROXIES %w, got %q", err, entry)
 		}
 		prefixes = append(prefixes, prefix)
 	}
 	return prefixes, nil
 }
 
-// parseProxy trusts a lone address as itself. Mapped IPv4 is unmapped because
-// clients are compared unmapped. A zone is refused: it never matches a prefix.
-func parseProxy(entry string) (netip.Prefix, bool) {
+var (
+	errNotProxy    = errors.New("must be comma-separated IP addresses or CIDR prefixes")
+	errShortMapped = errors.New("must not hold an IPv4-mapped prefix shorter than /96")
+)
+
+// parseProxy trusts a lone address as itself. Mapped IPv4, as an address or a
+// prefix, is unmapped because clients are compared unmapped. A mapped prefix
+// shorter than /96 reaches past the IPv4 range, so it has no IPv4 form and is
+// refused. A zone is refused: it never matches a prefix.
+func parseProxy(entry string) (netip.Prefix, error) {
 	if strings.Contains(entry, "/") {
 		prefix, err := netip.ParsePrefix(entry)
-		return prefix.Masked(), err == nil
+		switch {
+		case err != nil:
+			return netip.Prefix{}, errNotProxy
+		case !prefix.Addr().Is4In6():
+			return prefix.Masked(), nil
+		case prefix.Bits() < 96:
+			return netip.Prefix{}, errShortMapped
+		}
+		return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96).Masked(), nil
 	}
 	addr, err := netip.ParseAddr(entry)
 	if err != nil || addr.Zone() != "" {
-		return netip.Prefix{}, false
+		return netip.Prefix{}, errNotProxy
 	}
 	addr = addr.Unmap()
-	return netip.PrefixFrom(addr, addr.BitLen()), true
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }
 
 // LoadAddress reads only where the server listens, for callers that need

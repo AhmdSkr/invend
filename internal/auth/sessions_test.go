@@ -32,6 +32,22 @@ func TestCreateIssuesANewTokenAndStoresOnlyItsHash(t *testing.T) {
 	}
 }
 
+func TestCreateNeverReusesAnID(t *testing.T) {
+	d := openDB(t)
+	root, _ := newRoot(t, d)
+	newSession(t, d, root.ID)
+	newest, ended := newSession(t, d, root.ID)
+	if err := NewSessions(d).EndToken(t.Context(), newest); err != nil {
+		t.Fatal(err)
+	}
+
+	_, next := newSession(t, d, root.ID)
+
+	if next.ID <= ended.ID {
+		t.Errorf("new session ID %d, want above the ended %d", next.ID, ended.ID)
+	}
+}
+
 func TestLookupFindsTheSessionAndItsUser(t *testing.T) {
 	d := openDB(t)
 	sessions := NewSessions(d)

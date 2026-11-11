@@ -55,6 +55,18 @@ func readMigrations(fsys fs.FS) ([]migration, error) {
 	return out, nil
 }
 
+// initialized reports whether db holds the migration record, which every
+// database Invend has opened does.
+func initialized(ctx context.Context, db *sql.DB) (bool, error) {
+	var ok bool
+	err := db.QueryRowContext(ctx,
+		"SELECT count(*) > 0 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'").Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("read migration record: %w", err)
+	}
+	return ok, nil
+}
+
 type querier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }

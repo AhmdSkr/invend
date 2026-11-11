@@ -34,9 +34,9 @@ var buildVersion string
 // answer, and a server that takes longer than this is not healthy anyway.
 const healthcheckTimeout = 3 * time.Second
 
-// closeLimit bounds closing the database on the way out. The shutdown has
-// already used most of what the supervisor allows before it kills the process,
-// and a close that hangs must not cost the final log lines.
+// closeLimit bounds closing the database on the way out. The shutdown may
+// already have taken 28 of the 30 seconds the supervisor allows before it
+// kills the process, and a close that hangs must not cost the final log lines.
 const closeLimit = time.Second
 
 func main() {
@@ -126,18 +126,19 @@ func storage(stop <-chan os.Signal, args []string, getenv func(string) string, s
 }
 
 // resetKey gives root a new key, ending every root session, and prints only
-// the key, so it can be piped. It is safe beside a running server: the
-// database is in WAL mode and nothing here takes it exclusively.
+// the key, so it can be piped. It can run beside a server of the same version:
+// the database is in WAL mode, nothing here takes it exclusively, and it never
+// migrates, so a schema the running server does not know cannot appear under it.
 func resetKey(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
 	dbPath := config.LoadDBPath(getenv)
-	// Opening creates a missing database, so a mistyped path would otherwise
-	// report a missing root rather than a missing database.
+	// Named here so a mistyped path reports a missing file, not SQLite's
+	// "unable to open".
 	if _, err := os.Stat(dbPath); err != nil {
 		return fmt.Errorf("reset key: %w", err)
 	}
-	database, err := db.Open(ctx, dbPath)
+	database, err := db.OpenCurrent(ctx, dbPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("reset key: %w", err)
 	}
 	defer database.Close()
 
@@ -279,7 +280,11 @@ func healthcheck(ctx context.Context, getenv func(string) string, timeout time.D
 	if err != nil {
 		return fmt.Errorf("healthcheck: %w", err)
 	}
-	client := http.Client{Timeout: timeout}
+	// A proxy from the environment could answer in the server's place.
+	client := http.Client{
+		Timeout:   timeout,
+		Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("healthcheck: %w", err)
@@ -288,6 +293,14 @@ func healthcheck(ctx context.Context, getenv func(string) string, timeout time.D
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("healthcheck: server answered %s", resp.Status)
+	}
+	// Anything else answering 200 on the port is not this server.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64))
+	if err != nil {
+		return fmt.Errorf("healthcheck: %w", err)
+	}
+	if string(body) != "ok" {
+		return fmt.Errorf("healthcheck: server answered %q, want \"ok\"", body)
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,7 +17,10 @@ import (
 	"time"
 )
 
-const testName = "invend-image-check-test"
+const (
+	testName    = "invend-image-check-test"
+	testHostDir = "host"
+)
 
 // fakeDocker stands in for the docker command. It behaves like a Docker where
 // everything works, apart from the calls matched by failOn, or answered by
@@ -101,6 +105,7 @@ func workingDocker(t *testing.T) *fakeDocker {
 	t.Helper()
 	return &fakeDocker{answers: map[string]string{
 		"{{.State.Health.Status}}": "healthy",
+		"{{.State.ExitCode}}":      "0",
 		"port " + testName:         healthyServer(t),
 		"stat -c %u":               nonrootUID,
 		"stat -c %i":               "1234",
@@ -111,8 +116,9 @@ func workingDocker(t *testing.T) *fakeDocker {
 
 func newCheck(d *fakeDocker, out io.Writer) imageCheck {
 	return imageCheck{
-		name: testName,
-		out:  out,
+		name:    testName,
+		out:     out,
+		hostDir: testHostDir,
 		stream: func(ctx context.Context, args ...string) error {
 			_, err := d.handle(ctx, args)
 			return err
@@ -161,10 +167,12 @@ func TestRunPassesAGoodImageAndRemovesEverything(t *testing.T) {
 		"healthcheck passed", "/health answered ok on", "/data is owned by uid 65532", "uid 65532 can write to /data",
 		"/data/invend.db is on the volume, inode 1234",
 		"/data/before-restart.db is on the volume, 4096 bytes",
+		"the server stopped with exit code 0",
 		"/data/invend.db survived the restart, inode 1234",
 		"/data/before-restart.db survived the restart",
 		"/data/after-restart.db is on the volume, 4096 bytes",
 		"restore was refused: the database is in use",
+		"/data/from-host.db copied in from the host is owned by uid 65532",
 		"restore kept the previous database as invend.db.before-restore-20261111T120000Z",
 		"healthy on the restored database",
 		"image check passed",
@@ -221,12 +229,66 @@ func TestRunRestoresOnlyWithTheServerStopped(t *testing.T) {
 		t.Fatalf("run() = %v", err)
 	}
 
+	// The restart stops and starts the server too, earlier, so the last of each.
 	refused := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasSuffix(call, "restore "+afterRestart) })
-	stopped := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "stop ") })
-	restored := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasSuffix(call, "restore "+beforeRestart) })
-	started := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "start ") })
-	if refused < 0 || !(refused < stopped && stopped < restored && restored < started) {
-		t.Errorf("want refused restore, stop, restore, start in that order, calls %q", d.calls)
+	stopped := lastIndexFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "stop ") })
+	copiedOut := slices.Index(d.calls, "cp "+testName+":"+beforeRestart+" "+filepath.Join(testHostDir, "from-host.db"))
+	copiedIn := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "cp --archive ") })
+	restored := slices.IndexFunc(d.calls, func(call string) bool { return strings.HasSuffix(call, "restore "+fromHost) })
+	started := lastIndexFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "start ") })
+	if refused < 0 || !(refused < stopped && stopped < copiedOut && copiedOut < copiedIn && copiedIn < restored && restored < started) {
+		t.Errorf("want refused restore, stop, copy out, copy in, restore, start in that order, calls %q", d.calls)
+	}
+}
+
+func lastIndexFunc(s []string, f func(string) bool) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if f(s[i]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// docker restart would leave the exit code of the stop unreadable, so the
+// restart is a stop, a look at the exit code, and a start.
+func TestRunChecksTheExitCodeAfterEveryStop(t *testing.T) {
+	d := workingDocker(t)
+
+	if err := newCheck(d, io.Discard).run(t.Context()); err != nil {
+		t.Fatalf("run() = %v", err)
+	}
+
+	if slices.ContainsFunc(d.calls, func(call string) bool { return strings.HasPrefix(call, "restart ") }) {
+		t.Fatalf("docker restart used, calls %q", d.calls)
+	}
+	stops := 0
+	for i, call := range d.calls {
+		if !strings.HasPrefix(call, "stop ") {
+			continue
+		}
+		stops++
+		if i+1 >= len(d.calls) || !strings.Contains(d.calls[i+1], "{{.State.ExitCode}}") {
+			t.Errorf("stop at %d not followed by an exit code check, calls %q", i, d.calls)
+		}
+	}
+	if stops != 2 {
+		t.Errorf("%d stops, want 2: the restart and the restore, calls %q", stops, d.calls)
+	}
+}
+
+// Without --archive, docker cp leaves the copy root's and an owner-only backup
+// unreadable to the server, so the copy back in must keep it.
+func TestRunCopiesTheBackupInForTheImagesUser(t *testing.T) {
+	d := workingDocker(t)
+
+	if err := newCheck(d, io.Discard).run(t.Context()); err != nil {
+		t.Fatalf("run() = %v", err)
+	}
+
+	want := "cp --archive " + filepath.Join(testHostDir, "from-host.db") + " " + testName + ":" + fromHost
+	if !slices.Contains(d.calls, want) {
+		t.Errorf("no %q in calls %q", want, d.calls)
 	}
 }
 
@@ -284,11 +346,12 @@ func TestRunFailsAndStillRemovesEverything(t *testing.T) {
 		{name: "the database is not on the volume", failOn: "stat -c %i", wantErr: "no database on the volume"},
 		{name: "backup fails in the running container", failOn: "/invend backup " + beforeRestart, wantErr: "backup in the running container failed"},
 		{name: "the backup is empty", answers: map[string]string{"stat -c %s": "0"}, wantErr: "is empty"},
-		{name: "the restart fails", failOn: "restart ", wantErr: "docker failed: restart"},
+		{name: "the server is killed on the restart's stop", answers: map[string]string{"{{.State.ExitCode}}": "137"}, wantErr: "exited 137 when stopped"},
+		{name: "the server can't start again on the restart", failOn: "start " + testName, wantErr: "docker failed: start"},
 		{
 			name: "the server is not healthy after the restart",
 			onCall: func(d *fakeDocker, call string) {
-				if strings.HasPrefix(call, "restart ") {
+				if strings.HasPrefix(call, "start ") {
 					d.answers["{{.State.Health.Status}}"] = "unhealthy"
 				}
 			},
@@ -297,7 +360,7 @@ func TestRunFailsAndStillRemovesEverything(t *testing.T) {
 		{
 			name: "the restart replaces the database",
 			onCall: func(d *fakeDocker, call string) {
-				if strings.HasPrefix(call, "restart ") {
+				if strings.HasPrefix(call, "start ") {
 					d.answers["stat -c %i"] = "5678"
 				}
 			},
@@ -306,7 +369,7 @@ func TestRunFailsAndStillRemovesEverything(t *testing.T) {
 		{
 			name: "the backup is gone after the restart",
 			onCall: func(d *fakeDocker, call string) {
-				if strings.HasPrefix(call, "restart ") {
+				if strings.HasPrefix(call, "start ") {
 					d.failOn = "stat -c %s " + beforeRestart
 				}
 			},
@@ -315,13 +378,41 @@ func TestRunFailsAndStillRemovesEverything(t *testing.T) {
 		{name: "restore works while the server runs", ignoreServer: true, wantErr: "restore succeeded while the server was running"},
 		{name: "restore fails for another reason while the server runs", failOn: "restore " + afterRestart, wantErr: "not because the server was running"},
 		{name: "the server can't be stopped", failOn: "stop ", wantErr: "docker failed: stop"},
-		{name: "restore fails with the server stopped", failOn: "restore " + beforeRestart, wantErr: "restore with the server stopped failed"},
+		{
+			name: "the server is killed on the stop before the restore",
+			onCall: func(d *fakeDocker, call string) {
+				if strings.HasSuffix(call, "restore "+afterRestart) {
+					d.answers["{{.State.ExitCode}}"] = "137"
+				}
+			},
+			wantErr: "exited 137 when stopped",
+		},
+		{name: "the backup can't be copied out to the host", failOn: "cp " + testName + ":", wantErr: "copying the backup out to the host failed"},
+		{name: "the backup can't be copied back in", failOn: "cp --archive", wantErr: "copying the backup back into /data failed"},
+		{
+			name: "the backup copied back in is root's",
+			onCall: func(d *fakeDocker, call string) {
+				if strings.HasPrefix(call, "cp --archive ") {
+					d.answers["stat -c %u"] = "0"
+				}
+			},
+			wantErr: "copied in from the host is owned by uid 0",
+		},
+		{name: "restore fails with the server stopped", failOn: "restore " + fromHost, wantErr: "restore with the server stopped failed"},
 		{name: "restore keeps no previous database", answers: map[string]string{"ls -1 /data": "invend.db\nbefore-restart.db"}, wantErr: "kept no invend.db.before-restore-"},
-		{name: "the server can't start after the restore", failOn: "start " + testName, wantErr: "docker failed: start"},
+		{
+			name: "the server can't start after the restore",
+			onCall: func(d *fakeDocker, call string) {
+				if strings.HasSuffix(call, "restore "+fromHost) {
+					d.failOn = "start " + testName
+				}
+			},
+			wantErr: "docker failed: start",
+		},
 		{
 			name: "the server is not healthy after the restore",
 			onCall: func(d *fakeDocker, call string) {
-				if strings.HasPrefix(call, "start ") {
+				if strings.HasSuffix(call, "restore "+fromHost) {
 					d.answers["{{.State.Health.Status}}"] = "unhealthy"
 				}
 			},

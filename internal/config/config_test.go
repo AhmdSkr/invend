@@ -104,6 +104,7 @@ func TestLoadRejectsBadValuesAndNamesTheVariable(t *testing.T) {
 		{name: "trusted proxy with a port", variable: "INVEND_TRUSTED_PROXIES", value: "10.0.0.1:443"},
 		{name: "trusted prefix too long", variable: "INVEND_TRUSTED_PROXIES", value: "10.0.0.0/33"},
 		{name: "trusted proxy with a zone", variable: "INVEND_TRUSTED_PROXIES", value: "fe80::1%eth0"},
+		{name: "mapped trusted prefix shorter than /96", variable: "INVEND_TRUSTED_PROXIES", value: "::ffff:0:0/95"},
 		{name: "one bad trusted proxy among good ones", variable: "INVEND_TRUSTED_PROXIES", value: "127.0.0.1, nope"},
 		{name: "empty trusted proxy entry", variable: "INVEND_TRUSTED_PROXIES", value: "127.0.0.1,"},
 		{name: "trusted proxies that are only spaces", variable: "INVEND_TRUSTED_PROXIES", value: "  "},
@@ -134,6 +135,9 @@ func TestLoadTrustedProxies(t *testing.T) {
 		{name: "a mapped IPv4 address is unmapped", raw: "::ffff:10.0.0.1", want: []string{"10.0.0.1/32"}},
 		{name: "a prefix is kept", raw: "10.0.0.0/8", want: []string{"10.0.0.0/8"}},
 		{name: "a prefix with host bits is masked", raw: "192.168.1.7/24", want: []string{"192.168.1.0/24"}},
+		{name: "a mapped prefix is unmapped", raw: "::ffff:10.0.0.0/104", want: []string{"10.0.0.0/8"}},
+		{name: "a mapped prefix with host bits is unmapped and masked", raw: "::ffff:192.168.1.7/120", want: []string{"192.168.1.0/24"}},
+		{name: "the whole mapped range is all of IPv4", raw: "::ffff:0:0/96", want: []string{"0.0.0.0/0"}},
 		{
 			name: "a list with spaces",
 			raw:  " 127.0.0.1 , 10.0.0.0/8,\tfd00::/8 ",
@@ -159,17 +163,17 @@ func TestLoadTrustedProxies(t *testing.T) {
 }
 
 func TestLoadAddressIgnoresUnrelatedSettings(t *testing.T) {
-	cfg, err := LoadAddress(func(name string) string {
-		if name == "INVEND_LOG_FORMAT" {
-			return "nonsense"
-		}
-		return ""
-	})
+	cfg, err := LoadAddress(env(map[string]string{
+		"INVEND_LOG_FORMAT":      "nonsense",
+		"INVEND_DB_PATH":         "\x00not a path",
+		"INVEND_TRUSTED_PROXIES": "not-a-proxy, ::ffff:0:0/8",
+	}))
 	if err != nil {
 		t.Fatalf("LoadAddress() = %v, want nil", err)
 	}
-	if cfg.Port != defaultPort {
-		t.Errorf("Port = %d, want %d", cfg.Port, defaultPort)
+	want := Config{Host: defaultHost, Port: defaultPort, LogFormat: LogFormatText}
+	if !reflect.DeepEqual(cfg, want) {
+		t.Errorf("LoadAddress() = %+v, want %+v", cfg, want)
 	}
 }
 

@@ -7,10 +7,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTailwindFor(t *testing.T) {
@@ -41,6 +45,97 @@ func TestTailwindFor(t *testing.T) {
 			}
 			if got.name != tt.want || len(got.sha256) != 64 {
 				t.Errorf("got %+v, want %s with a SHA-256", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestToolchain_Download(t *testing.T) {
+	const chunks = 15
+	chunk := []byte("toolchain bytes ")
+	data := bytes.Repeat(chunk, chunks)
+	sum := sha256.Sum256(data)
+	want := hex.EncodeToString(sum[:])
+	const idle = 200 * time.Millisecond
+
+	tests := []struct {
+		name string
+		// serve answers the request; it must return once stop is closed.
+		serve   func(w http.ResponseWriter, stop <-chan struct{})
+		wantErr error
+	}{
+		{
+			// The gaps add up to more than idle, so only an idle limit lets it
+			// finish: one on the whole download would cut it off.
+			name: "a slow but steady download finishes",
+			serve: func(w http.ResponseWriter, stop <-chan struct{}) {
+				for range chunks {
+					w.Write(chunk)
+					w.(http.Flusher).Flush()
+					time.Sleep(idle / 10)
+				}
+			},
+		},
+		{
+			name: "no answer to the request",
+			serve: func(w http.ResponseWriter, stop <-chan struct{}) {
+				<-stop
+			},
+			wantErr: errStalled,
+		},
+		{
+			name: "the body stops partway",
+			serve: func(w http.ResponseWriter, stop <-chan struct{}) {
+				w.Write(chunk)
+				w.(http.Flusher).Flush()
+				<-stop
+			},
+			wantErr: errStalled,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			release := make(chan struct{})
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				stop := make(chan struct{})
+				go func() {
+					select {
+					case <-r.Context().Done():
+					case <-release:
+					}
+					close(stop)
+				}()
+				tt.serve(w, stop)
+			}))
+			// Cleanups run last first: the handlers are released, then the
+			// server waits for them.
+			t.Cleanup(ts.Close)
+			t.Cleanup(func() { close(release) })
+
+			dir := t.TempDir()
+			tc := newToolchain(dir, io.Discard)
+			tc.idle = idle
+
+			start := time.Now()
+			got, err := tc.download(t.Context(), ts.URL, "tool", want)
+
+			if tt.wantErr == nil {
+				if err != nil {
+					t.Fatalf("download() = %v", err)
+				}
+				if saved, _ := os.ReadFile(got); !bytes.Equal(saved, data) {
+					t.Errorf("saved %q, want %q", saved, data)
+				}
+				return
+			}
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("download() = %v, want %v", err, tt.wantErr)
+			}
+			if took := time.Since(start); took > 10*idle {
+				t.Errorf("a stall took %v to fail, want about %v", took, idle)
+			}
+			if left, _ := os.ReadDir(dir); len(left) != 0 {
+				t.Errorf("left %d files behind after a stalled download", len(left))
 			}
 		})
 	}

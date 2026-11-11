@@ -32,5 +32,28 @@ ProtectControlGroups=true
 ReadWritePaths=/var/lib/invend
 RestrictAddressFamilies=AF_INET AF_INET6
 
+# It binds a high port, so it needs no capabilities at all.
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+# Only its own process is visible in /proc, and nothing of the kernel's there.
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+# Go compiles nothing at run time and SQLite maps nothing executable.
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# A refused call fails with an error rather than killing the server.
+SystemCallErrorNumber=EPERM
+RemoveIPC=true
+
 [Install]
 WantedBy=multi-user.target

@@ -23,6 +23,9 @@ func TestResolve(t *testing.T) {
 		xff     []string
 		trusted []netip.Prefix
 		want    string
+		// unreadable is set when a trusted peer sent an entry that
+		// isn't an address.
+		unreadable bool
 	}{
 		{name: "no proxies trusted uses the connection", remote: "203.0.113.7:4000", want: "203.0.113.7"},
 		{
@@ -68,12 +71,12 @@ func TestResolve(t *testing.T) {
 		{
 			name:   "garbage on the right falls back to the connection",
 			remote: "10.0.0.2:4000", xff: []string{"203.0.113.7, not-an-ip"}, trusted: proxies,
-			want: "10.0.0.2",
+			want: "10.0.0.2", unreadable: true,
 		},
 		{
 			name:   "garbage between trusted hops falls back to the connection",
 			remote: "10.0.0.2:4000", xff: []string{"203.0.113.7, unknown, 10.0.0.9"}, trusted: proxies,
-			want: "10.0.0.2",
+			want: "10.0.0.2", unreadable: true,
 		},
 		{
 			name:   "garbage left of the client is never reached",
@@ -83,17 +86,17 @@ func TestResolve(t *testing.T) {
 		{
 			name:   "an empty entry falls back to the connection",
 			remote: "10.0.0.2:4000", xff: []string{"203.0.113.7, "}, trusted: proxies,
-			want: "10.0.0.2",
+			want: "10.0.0.2", unreadable: true,
 		},
 		{
 			name:   "an empty header falls back to the connection",
 			remote: "10.0.0.2:4000", xff: []string{""}, trusted: proxies,
-			want: "10.0.0.2",
+			want: "10.0.0.2", unreadable: true,
 		},
 		{
 			name:   "an entry with a port is not a bare address",
 			remote: "10.0.0.2:4000", xff: []string{"203.0.113.7:5555"}, trusted: proxies,
-			want: "10.0.0.2",
+			want: "10.0.0.2", unreadable: true,
 		},
 		{
 			name:   "a mapped trusted peer and a mapped client are unmapped",
@@ -120,8 +123,9 @@ func TestResolve(t *testing.T) {
 			for _, v := range tt.xff {
 				r.Header.Add("X-Forwarded-For", v)
 			}
-			if got := Resolve(r, tt.trusted).String(); got != tt.want {
-				t.Errorf("Resolve() = %s, want %s", got, tt.want)
+			got, unreadable := Resolve(r, tt.trusted)
+			if got.String() != tt.want || unreadable != tt.unreadable {
+				t.Errorf("Resolve() = %s, %v; want %s, %v", got, unreadable, tt.want, tt.unreadable)
 			}
 		})
 	}

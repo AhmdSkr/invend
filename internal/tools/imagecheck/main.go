@@ -1,9 +1,11 @@
 // Command imagecheck proves the image runs as built, under the compose file's
 // restrictions: it boots, reports healthy, answers on a published port, its
 // non-root user owns and can write a fresh named volume on /data, its database
-// lives on that volume and survives a restart, backup works in the running
-// container, and restore is refused while the server runs and works once it is
-// stopped. It removes everything it creates, however it ends.
+// lives on that volume and survives a restart, every stop ends in exit code 0
+// rather than a kill, backup works in the running container, restore is
+// refused while the server runs, and a backup copied out to the host and back
+// into /data the way the README says restores once the server is stopped. It
+// removes everything it creates, however it ends.
 //
 // Usage: go run ./internal/tools/imagecheck
 package main
@@ -17,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -25,17 +28,20 @@ import (
 )
 
 const (
-	logPath    = "dist/image-check.log"
-	busybox    = "busybox:1.37.0"
+	logPath = "dist/image-check.log"
+	// By digest, because a tag can be moved.
+	busybox    = "busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
 	nonrootUID = "65532"
 
 	// The port the server listens on inside the container, its default.
 	containerPort = "8080"
 
-	// Where the image puts the database, and two backups taken beside it.
+	// Where the image puts the database, two backups taken beside it, and
+	// where one of them lands when copied back in from the host.
 	dbFile        = "/data/invend.db"
 	beforeRestart = "/data/before-restart.db"
 	afterRestart  = "/data/after-restart.db"
+	fromHost      = "/data/from-host.db"
 
 	// Seconds a stop may take, the compose file's stop_grace_period.
 	stopGrace = "30"
@@ -51,9 +57,15 @@ const requestLimit = 3 * time.Second
 
 func main() {
 	os.Exit(runner.Main(logPath, func(ctx context.Context, root string, out io.Writer) error {
+		hostDir, err := os.MkdirTemp("", "invend-image-check-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(hostDir)
 		c := imageCheck{
-			name: fmt.Sprintf("invend-image-check-%d", os.Getpid()),
-			out:  out,
+			name:    fmt.Sprintf("invend-image-check-%d", os.Getpid()),
+			out:     out,
+			hostDir: hostDir,
 			stream: func(ctx context.Context, args ...string) error {
 				return runner.Run(ctx, out, root, "docker", args...)
 			},
@@ -74,6 +86,8 @@ type imageCheck struct {
 	// name names the image, the volume and the main container alike.
 	name string
 	out  io.Writer
+	// hostDir holds the backup while it is out on the host.
+	hostDir string
 	// stream runs a docker command with its output shown as it comes.
 	stream func(ctx context.Context, args ...string) error
 	// query runs a docker command and returns its output.
@@ -304,8 +318,13 @@ func (c imageCheck) checkRestart(ctx context.Context) error {
 		return err
 	}
 
+	// A stop and a start rather than docker restart: a running container's exit
+	// code reads 0, so after a restart a killed server would not show.
 	c.step("restarting the container")
-	if err := c.stream(ctx, "restart", "--timeout", stopGrace, c.name); err != nil {
+	if err := c.stop(ctx); err != nil {
+		return err
+	}
+	if err := c.stream(ctx, "start", c.name); err != nil {
 		return err
 	}
 	if err := c.waitHealthy(ctx); err != nil {
@@ -339,10 +358,13 @@ func (c imageCheck) checkRestore(ctx context.Context) error {
 	fmt.Fprintln(c.out, "restore was refused: the database is in use")
 
 	c.step("restoring with the server stopped")
-	if err := c.stream(ctx, "stop", "--timeout", stopGrace, c.name); err != nil {
+	if err := c.stop(ctx); err != nil {
 		return err
 	}
-	if err := c.stream(ctx, c.restoreArgs(beforeRestart)...); err != nil {
+	if err := c.copyFromHost(ctx); err != nil {
+		return err
+	}
+	if err := c.stream(ctx, c.restoreArgs(fromHost)...); err != nil {
 		return fmt.Errorf("restore with the server stopped failed: %w", err)
 	}
 	listing, err := c.query(ctx, "run", "--rm", "--name", c.helper(), "--volume", c.name+":/data", busybox, "ls", "-1", "/data")
@@ -364,6 +386,47 @@ func (c imageCheck) checkRestore(ctx context.Context) error {
 		return fmt.Errorf("after the restore: %w", err)
 	}
 	fmt.Fprintln(c.out, "healthy on the restored database")
+	return nil
+}
+
+// copyFromHost takes a backup out to the host and back into /data, as the
+// README's restore does. docker cp makes what it copies in root's, and a
+// backup is owner-only, so without --archive the server can't read it;
+// --archive gives the copy to the image's user instead.
+func (c imageCheck) copyFromHost(ctx context.Context) error {
+	local := filepath.Join(c.hostDir, path.Base(fromHost))
+	if err := c.stream(ctx, "cp", c.name+":"+beforeRestart, local); err != nil {
+		return fmt.Errorf("copying the backup out to the host failed: %w", err)
+	}
+	if err := c.stream(ctx, "cp", "--archive", local, c.name+":"+fromHost); err != nil {
+		return fmt.Errorf("copying the backup back into /data failed: %w", err)
+	}
+	owner, err := c.stat(ctx, "%u", fromHost)
+	if err != nil {
+		return err
+	}
+	if owner != nonrootUID {
+		return fmt.Errorf("%s copied in from the host is owned by uid %s, expected %s", fromHost, owner, nonrootUID)
+	}
+	fmt.Fprintln(c.out, fromHost, "copied in from the host is owned by uid", owner)
+	return nil
+}
+
+// stop stops the server and wants it to have exited 0. docker stop succeeds
+// even when the server outlives the grace period and is killed; only the exit
+// code shows that.
+func (c imageCheck) stop(ctx context.Context) error {
+	if err := c.stream(ctx, "stop", "--timeout", stopGrace, c.name); err != nil {
+		return err
+	}
+	code, err := c.query(ctx, "inspect", "--format", "{{.State.ExitCode}}", c.name)
+	if err != nil {
+		return err
+	}
+	if code != "0" {
+		return fmt.Errorf("the server exited %s when stopped, want 0 (137 means it was killed after the %s second grace period)", code, stopGrace)
+	}
+	fmt.Fprintln(c.out, "the server stopped with exit code 0")
 	return nil
 }
 

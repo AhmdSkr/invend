@@ -12,6 +12,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
+    # Well above a normal run, so only a hang reaches it.
+    timeout-minutes: 30
     steps:
       # Actions are pinned to commits because a tag can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,6 +24,14 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+
+      # The pins live in fetch.go, so a change there fetches the new toolchain.
+      # The cached Tailwind binary is rechecked against its checksum on use.
+      - name: Cache the CSS toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .css-tools
+          key: css-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/tools/css/fetch.go') }}
 
       # Through sh, so the check doesn't depend on the file's executable bit.
       - name: Check

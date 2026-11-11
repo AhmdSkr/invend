@@ -246,6 +246,7 @@ func TestHealthGivesTheCheckADeadline(t *testing.T) {
 // testSite is the routes over a fresh database, with the log kept.
 type testSite struct {
 	h        http.Handler
+	site     *site
 	db       *db.DB
 	sessions *auth.Sessions
 	logs     *bytes.Buffer
@@ -260,10 +261,16 @@ func newSite(t *testing.T) *testSite {
 func siteOver(t *testing.T, d *db.DB) *testSite {
 	t.Helper()
 	var logs bytes.Buffer
+	sessions := auth.NewSessions(d)
+	st, err := buildSite(t.Context(), Options{Check: d.Check, Users: auth.NewUsers(d), Sessions: sessions, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	if err != nil {
+		t.Fatalf("buildSite: %v", err)
+	}
 	return &testSite{
-		h:        newRoutes(t, d, d.Check, slog.New(slog.NewTextHandler(&logs, nil))),
+		h:        st.handler(),
+		site:     st,
 		db:       d,
-		sessions: auth.NewSessions(d),
+		sessions: sessions,
 		logs:     &logs,
 	}
 }
@@ -402,9 +409,28 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 }
 
 func TestCrossOriginPostsAreRefused(t *testing.T) {
+	fresh := newSite(t)
+	code := fresh.setupCode(t)
 	s := newSite(t)
-	_, token := s.setUp(t)
-	tests := []struct {
+	key, token := s.setUp(t)
+	other := s.signIn(t, rootName, key)
+
+	// Every POST route, each with what would make it succeed.
+	routes := []struct {
+		name   string
+		site   *testSite
+		target string
+		form   url.Values
+		token  string
+	}{
+		{name: "setup", site: fresh, target: "/setup", form: url.Values{"code": {code}, "username": {rootName}}},
+		{name: "sign-in", site: s, target: "/sign-in", form: url.Values{"username": {rootName}, "key": {key}}},
+		{name: "sign-out", site: s, target: "/sign-out", token: token},
+		{name: "replace key", site: s, target: "/account/key", token: token},
+		{name: "end a session", site: s, target: endPath(sessionID(t, s, other)), token: token},
+		{name: "end other sessions", site: s, target: "/account/sessions/end-others", token: token},
+	}
+	headers := []struct {
 		name   string
 		header string
 		value  string
@@ -412,22 +438,36 @@ func TestCrossOriginPostsAreRefused(t *testing.T) {
 		{name: "a browser saying cross-site", header: "Sec-Fetch-Site", value: "cross-site"},
 		{name: "an origin that isn't the host", header: "Origin", value: "https://evil.example"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/sign-out", nil)
-			req.Header.Set(tt.header, tt.value)
-			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
-			rec := httptest.NewRecorder()
-			s.h.ServeHTTP(rec, req)
+	for _, route := range routes {
+		for _, h := range headers {
+			t.Run(route.name+" from "+h.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, route.target, strings.NewReader(route.form.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.Header.Set(h.header, h.value)
+				if route.token != "" {
+					req.AddCookie(&http.Cookie{Name: sessionCookie, Value: route.token})
+				}
+				rec := httptest.NewRecorder()
+				route.site.h.ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Error 403") {
-				t.Errorf("got %d, want the 403 page", rec.Code)
-			}
-			if !s.signedInWith(t, token) {
-				t.Error("the refused sign-out ended the session")
-			}
-		})
+				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Error 403") {
+					t.Errorf("got %d, want the 403 page", rec.Code)
+				}
+				if sessionCookieIn(rec) != nil {
+					t.Error("the refused request set the session cookie")
+				}
+			})
+		}
 	}
+
+	// Nothing the refused requests asked for happened.
+	if countUsers(t, fresh) != 0 {
+		t.Error("a refused setup created root")
+	}
+	if !s.signedInWith(t, token) || !s.signedInWith(t, other) {
+		t.Error("a refused request ended a session")
+	}
+	s.signIn(t, rootName, key) // the key was not replaced
 }
 
 func TestOversizedBodiesAreRefused(t *testing.T) {

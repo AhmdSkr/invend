@@ -14,6 +14,7 @@ echo "== go test -race"
 # --pull missing fetches the image only if it isn't here yet. The named volumes
 # keep Go's module and build caches between runs, so only what changed is compiled.
 # The repository mount is read-only because tests have no business changing it.
+# The image is pinned by digest because a tag can be moved.
 # --init with TINI_KILL_PROCESS_GROUP passes a Ctrl+C on to every process in the
 # container, not only the first, so it stops the tests rather than abandoning them.
 # shellcheck disable=SC2016 # expanded inside the container
@@ -24,6 +25,6 @@ docker run --rm --init --pull missing \
 	--volume invend-go-mod:/go/pkg/mod \
 	--volume invend-go-build:/root/.cache/go-build \
 	--workdir /src \
-	golang:1.27.3 sh -c 'go test -race -count=1 $(go list ./... | grep -v /internal/tools/)'
+	golang:1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e sh -c 'go test -race -count=1 $(go list ./... | grep -v /internal/tools/)'
 
 echo "== race check passed"

@@ -63,6 +63,16 @@ type site struct {
 // While no root account exists it makes a setup code and logs it, the only
 // place the code is ever shown.
 func Routes(ctx context.Context, o Options) (http.Handler, error) {
+	s, err := buildSite(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	return s.handler(), nil
+}
+
+// buildSite makes the site and its routes, unwrapped, so tests can reach its
+// state.
+func buildSite(ctx context.Context, o Options) (*site, error) {
 	done, err := o.Users.RootExists(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("routes: %w", err)
@@ -93,12 +103,16 @@ func Routes(ctx context.Context, o Options) (http.Handler, error) {
 	m.Handle("POST /account/sessions/{id}/end", s.requireSession(s.endSession))
 	m.Handle("POST /account/sessions/end-others", s.requireSession(s.endOtherSessions))
 	m.Handle("POST /account/key", s.requireSession(s.replaceKey))
+	return s, nil
+}
 
+// handler wraps the site in the protections every response gets.
+func (s *site) handler() http.Handler {
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusForbidden, "This request came from another site and was refused.")
 	}))
-	return server.Chain(s, securityHeaders, limitBody, cop.Handler), nil
+	return server.Chain(s, securityHeaders, limitBody, cop.Handler)
 }
 
 // ServeHTTP routes a request. Before setup every page but /health and the

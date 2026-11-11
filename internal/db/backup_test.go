@@ -119,21 +119,44 @@ func TestBackupRefusesAMissingDatabaseWithoutCreatingIt(t *testing.T) {
 	}
 }
 
-func TestRestoreReplacesTheDatabaseAndKeepsASnapshot(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "invend #1.db")
-	seeded(t, path, noMigrations, "old")
-	backup := backupOf(t, noMigrations, "new")
-	// Stale files that would corrupt the restored database if left.
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.WriteFile(path+suffix, []byte("stale"), 0o600); err != nil {
+// withWAL makes path a database holding vals whose writes are still only in
+// its -wal, as a server killed mid-run leaves it.
+func withWAL(t *testing.T, path string, vals ...string) {
+	t.Helper()
+	live := filepath.Join(t.TempDir(), "live.db")
+	db := openT(t, live, noMigrations)
+	exec(t, db, "CREATE TABLE t (v TEXT)")
+	for _, v := range vals {
+		exec(t, db, "INSERT INTO t VALUES (?)", v)
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		data, err := os.ReadFile(live + suffix)
+		if err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(path+suffix, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if info, err := os.Stat(path + "-wal"); err != nil || info.Size() == 0 {
+		t.Fatalf("no -wal to test with: %v", err)
+	}
+}
+
+func TestRestoreReplacesTheDatabaseAndKeepsASnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "invend #1.db")
+	withWAL(t, path, "old")
+	backup := backupOf(t, noMigrations, "new")
+	if err := os.WriteFile(path+"-shm", []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := Restore(t.Context(), path, backup, noMigrations); err != nil {
 		t.Fatal(err)
 	}
 
+	// Closing the snapshot's connection deletes the -wal, so only the -shm
+	// proves Restore moves them; the empty-place test covers the -wal.
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
 			t.Errorf("%s survived the restore", path+suffix)
@@ -148,7 +171,10 @@ func TestRestoreReplacesTheDatabaseAndKeepsASnapshot(t *testing.T) {
 		t.Errorf("snapshot %s does not match %s", snaps[0], pattern)
 	}
 	if got := values(t, snaps[0]); !slices.Equal(got, []string{"old"}) {
-		t.Errorf("snapshot holds %v, want [old]", got)
+		t.Errorf("snapshot holds %v, want [old], which was only in the -wal", got)
+	}
+	if got, err := os.ReadFile(snaps[0] + ".replaced-shm"); string(got) != "stale" {
+		t.Errorf("old -shm was not moved beside the snapshot: %q, %v", got, err)
 	}
 	assertOwnerOnly(t, snaps[0])
 	assertOwnerOnly(t, path)
@@ -169,9 +195,32 @@ func TestRestoreReplacesTheDatabaseAndKeepsASnapshot(t *testing.T) {
 func TestRestoreIntoAnEmptyPlaceTakesNoSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "invend.db")
 	backup := backupOf(t, noMigrations, "new")
+	// With no database to open, nothing but Restore can clear away a WAL left
+	// behind, which SQLite would replay into the new file.
+	withWAL(t, path, "stale")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	wal, err := os.ReadFile(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if err := Restore(t.Context(), path, backup, noMigrations); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + "-wal"); !os.IsNotExist(err) {
+		t.Errorf("%s survived the restore", path+"-wal")
+	}
+	moved, err := filepath.Glob(path + ".before-restore-*.replaced-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(moved) != 1 {
+		t.Fatalf("moved-aside WALs %v, want one", moved)
+	}
+	if got, _ := os.ReadFile(moved[0]); !bytes.Equal(got, wal) {
+		t.Error("the moved-aside WAL is not the old one byte for byte")
 	}
 	if got := values(t, path); !slices.Equal(got, []string{"new"}) {
 		t.Errorf("restored database holds %v, want [new]", got)
@@ -246,7 +295,27 @@ func TestRestoreRefusesAndLeavesTheOldDatabase(t *testing.T) {
 				}
 				return backup
 			},
-			want: "backup.db",
+			want: "integrity check failed",
+		},
+		{
+			name: "a backup with a -wal beside it",
+			setup: func(t *testing.T, path string) string {
+				backup := backupOf(t, noMigrations, "new")
+				withWAL(t, backup, "new", "only in the wal")
+				return backup
+			},
+			want: "backup.db-wal beside it",
+		},
+		{
+			name: "a backup with a -shm beside it",
+			setup: func(t *testing.T, path string) string {
+				backup := backupOf(t, noMigrations, "new")
+				if err := os.WriteFile(backup+"-shm", nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return backup
+			},
+			want: "backup.db-shm beside it",
 		},
 		{
 			name: "a backup from a newer binary",
@@ -267,7 +336,7 @@ func TestRestoreRefusesAndLeavesTheOldDatabase(t *testing.T) {
 			name: "a database that is not from Invend",
 			setup: func(t *testing.T, path string) string {
 				backup := filepath.Join(t.TempDir(), "backup.db")
-				other, err := sql.Open("sqlite", dsn(backup, readWrite))
+				other, err := sql.Open("sqlite", backup)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -280,7 +349,7 @@ func TestRestoreRefusesAndLeavesTheOldDatabase(t *testing.T) {
 			want: "not an Invend database",
 		},
 		{
-			name: "when a stale file cannot be removed",
+			name: "when a stale file cannot be moved aside",
 			setup: func(t *testing.T, path string) string {
 				// Exclusive locking never touches -shm, so this fails only
 				// after the snapshot and staging have been done.
@@ -366,9 +435,18 @@ func TestRestoreReplacesADatabaseTooDamagedToRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "invend.db")
 			tt.damage(t, path)
-			damaged, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
+			for _, suffix := range []string{"-wal", "-shm"} {
+				if err := os.WriteFile(path+suffix, []byte("damaged"+suffix), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			damaged := map[string][]byte{}
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				data, err := os.ReadFile(path + suffix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				damaged[suffix] = data
 			}
 			backup := backupOf(t, noMigrations, "new")
 
@@ -380,17 +458,55 @@ func TestRestoreReplacesADatabaseTooDamagedToRead(t *testing.T) {
 			if len(snaps) != 1 {
 				t.Fatalf("snapshots %v, want one", snaps)
 			}
-			kept, err := os.ReadFile(snaps[0])
-			if err != nil {
-				t.Fatal(err)
+			for suffix, want := range damaged {
+				kept, err := os.ReadFile(snaps[0] + suffix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(kept, want) {
+					t.Errorf("the snapshot%s is not the damaged file byte for byte", suffix)
+				}
+				assertOwnerOnly(t, snaps[0]+suffix)
 			}
-			if !bytes.Equal(kept, damaged) {
-				t.Error("the snapshot is not the damaged file byte for byte")
+			for _, suffix := range []string{"-wal", "-shm"} {
+				if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+					t.Errorf("%s survived the restore", path+suffix)
+				}
 			}
-			assertOwnerOnly(t, snaps[0])
 			if got := values(t, path); !slices.Equal(got, []string{"new"}) {
 				t.Errorf("restored database holds %v, want [new]", got)
 			}
 		})
+	}
+}
+
+// A failed rename puts the old database's -wal and -shm back, so it loses
+// nothing.
+func TestMoveAsidePutsTheFilesBack(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "invend.db")
+	aside := filepath.Join(dir, "aside")
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.WriteFile(path+suffix, []byte(suffix), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	undo, err := moveAside(path, aside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if got, _ := os.ReadFile(aside + suffix); string(got) != suffix {
+			t.Errorf("%s holds %q, want %q", aside+suffix, got, suffix)
+		}
+	}
+	if err := undo(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if got, _ := os.ReadFile(path + suffix); string(got) != suffix {
+			t.Errorf("%s holds %q after undo, want %q", path+suffix, got, suffix)
+		}
 	}
 }
