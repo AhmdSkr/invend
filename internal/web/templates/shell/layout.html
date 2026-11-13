@@ -1,5 +1,7 @@
-{{/* layout wraps the pages inside the app. A page with no .Username gets
-     the signed-out shell: no navbar or sidebar, nothing to navigate to. */}}
+{{/* layout wraps the pages inside the app. Each page embeds a viewer: one
+     with no .Username gets the signed-out shell, no navbar or sidebar and
+     nothing to navigate to. Only root sees the Users entry; the routes
+     refuse everyone else whatever the sidebar shows. */}}
 {{define "layout"}}<!doctype html>
 {{/* The page colour lives on <html>, not <body>: the floating blobs are fixed at
      z-index -1, and a background on <body> would paint over them. */}}
@@ -10,6 +12,15 @@
   <title>{{.Title}} · Invend</title>
   <link rel="icon" type="image/png" href="{{asset "logo-mark.png"}}">
   <link rel="stylesheet" href="{{asset "app.css"}}">
+  {{/* htmx only turns pages of a table in place; every link still works
+       without it. The config keeps it within the CSP and off the browser's
+       storage: no injected indicator <style>, no eval, no <script> run from
+       a swap, and no copies of pages kept for Back, which reloads instead. */}}
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+  <script src="{{asset "htmx.min.js"}}" defer></script>
+  {{/* A page that needs a script of its own, such as local-time.js for its
+       <time> elements, names it in a "scripts" template; the rest load none. */}}
+  {{block "scripts" .}}{{end}}
 </head>
 <body class="min-h-screen text-base-content">
   <div class="bg-blobs" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
@@ -23,8 +34,12 @@
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-5" aria-hidden="true"><path d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
           </label>
           <div class="flex items-center gap-2 min-w-0">
-            {{if .Section}}<span class="size-7 shrink-0">{{template "icon" .Section}}</span>{{end}}
-            <h1 class="text-xl font-bold truncate">{{.Title}}</h1>
+            {{/* The section's icon; a page in no section, such as the error
+                 page, gives its own in a "bar-icon" template. */}}
+            {{block "bar-icon" .}}{{if .Section}}<span class="size-7 shrink-0">{{template "icon" .Section}}</span>{{end}}{{end}}
+            {{/* A page whose title is too long for the bar on a phone gives a
+                 shorter one in a "bar-title" template. */}}
+            <h1 class="text-xl font-bold truncate">{{block "bar-title" .}}{{.Title}}{{end}}</h1>
           </div>
         </div>
         <div class="navbar-end gap-3 w-auto shrink-0">
@@ -59,6 +74,12 @@
             <span class="is-drawer-close:hidden">Home</span>
           </a></li>
           <li class="menu-title text-base-content/70 is-drawer-close:hidden mt-2">Settings</li>
+          {{if .IsRoot}}
+          <li><a href="/users" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "users"}} menu-active{{end}}" data-tip="Users">
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "users"}}</span>
+            <span class="is-drawer-close:hidden">Users</span>
+          </a></li>
+          {{end}}
           <li><a href="/account" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "account"}} menu-active{{end}}" data-tip="Account">
             <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "account"}}</span>
             <span class="is-drawer-close:hidden">Account</span>
@@ -78,6 +99,8 @@
   </main>
   <footer class="py-4 px-4 text-center text-xs text-base-content/60">&copy; {{year}} Invend. All rights reserved.</footer>
   {{end}}
+  {{/* A page with messages to show defines "page-toasts"; see shell/toasts.html. */}}
+  {{block "page-toasts" .}}{{end}}
 </body>
 </html>
 {{end}}

@@ -13,7 +13,7 @@
 @plugin "../../../.css-tools/daisyui" {
   themes: false;
   include: rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
-    alert, badge, button, card, drawer, fieldset, input, link, menu, navbar, table, tooltip;
+    alert, badge, button, card, drawer, fieldset, input, join, link, menu, modal, navbar, table, toast, tooltip;
 }
 
 /* The one theme. A soft slate page (base-200) carrying white surfaces
@@ -75,6 +75,27 @@ html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
   --input-color: var(--color-primary);
 }
 
+/* Page messages (shell/toasts.html). The stack sits at the bottom end, away
+   from the top bar's buttons, clear of the home indicator and any notch,
+   above the top bar but under the opened sidebar. It keeps a 1rem gutter on
+   both sides however narrow the screen: daisyUI caps it at 100vw less 2rem,
+   but 100vw counts the scrollbar, so the cap here is the viewport's own
+   width (100% of a fixed box), and long text wraps. A toast closes when the
+   checkbox in its close button is checked, with no script; the button shows
+   a focus ring for the hidden box. */
+.toast.page-toasts {
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  inset-inline-end: calc(1rem + env(safe-area-inset-right, 0px));
+  max-width: calc(100% - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  z-index: 15;
+}
+.page-toasts > .alert { white-space: normal; }
+.page-toasts > :has(> .toast-close :checked) { display: none; }
+.toast-close:has(:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 /* Table cells never wrap. A cell that can run long opts into an ellipsis with
    `max-w-* truncate` and a title="" carrying the full text; everything else
    (headers, dates, badges) just stays on one line. */
@@ -82,9 +103,94 @@ html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
   .table :is(th, td) { white-space: nowrap; }
 }
 
-/* Floating background blobs behind every page. Soft, blurred discs in the
-   theme's primary/secondary/accent tokens that drift slowly behind the
-   content. Fixed and z-index -1, so they never take part in layout or clicks.
+/* Status cells. Instead of a badge inside the cell, the whole cell takes a
+   light wash of the status colour with text in a darker shade of the same hue
+   (the mix daisyUI's soft badges use). Usage: <td class="cell-tint cell-success">. */
+@layer components {
+  .cell-tint {
+    background-color: color-mix(in oklab, var(--cell-color) 16%, transparent);
+    color: color-mix(in oklab, var(--cell-color) 45%, var(--color-base-content));
+    font-weight: 500;
+  }
+  .cell-success { --cell-color: var(--color-success); }
+  .cell-neutral { --cell-color: var(--color-neutral); }
+}
+
+/* The error page's icon (error.html): a disc washed in the status's theme
+   colour, with a fainter halo, and the icon in a darker shade of the same hue
+   so it reads on the wash. Usage: <div class="problem-icon tone-warning">. */
+@layer components {
+  .problem-icon {
+    background-color: color-mix(in oklab, var(--tone) 14%, transparent);
+    box-shadow: 0 0 0 0.375rem color-mix(in oklab, var(--tone) 7%, transparent);
+    color: color-mix(in oklab, var(--tone) 60%, var(--color-base-content));
+  }
+  .tone-primary { --tone: var(--color-primary); }
+  .tone-warning { --tone: var(--color-warning); }
+  .tone-error { --tone: var(--color-error); }
+}
+
+/* Animated dot grid, which a page opts into by holding a
+   <div class="dot-grid" aria-hidden="true">; such a page does not get the
+   floating blobs (see below). Coloured only from theme tokens. Two layers of
+   the same dot tile: a faint one, and a brighter one seen only through a
+   fixed diagonal band. A radial mask fades the whole into the page.
+
+   Both layers animate `translate` only, never `background-position` or
+   `mask-position`: those repaint the whole fixed, viewport-sized layer every
+   frame, while a translate stays on the compositor and each layer is painted
+   once. Each layer is one tile larger than the viewport and moves by exactly
+   one tile, where the pattern repeats, so the loop is seamless. The band
+   stays put and the dots drift through it: moving the band against the dots
+   would need mask-position, and so a repaint per frame. */
+.dot-grid {
+  --dot-size: 1.5px;
+  --dot-gap: 22px;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 60% 30%, #000 20%, transparent 100%);
+  mask-image: radial-gradient(ellipse 80% 70% at 60% 30%, #000 20%, transparent 100%);
+}
+.dot-grid::before,
+.dot-grid::after {
+  content: "";
+  position: absolute;
+  /* One tile of slack on the right and bottom, so moving by a tile never
+     shows an unpainted edge. */
+  top: 0;
+  left: 0;
+  width: calc(100% + var(--dot-gap));
+  height: calc(100% + var(--dot-gap));
+  background-image: radial-gradient(circle, var(--color-primary) var(--dot-size), transparent calc(var(--dot-size) + 0.5px));
+  background-size: var(--dot-gap) var(--dot-gap);
+  will-change: translate;
+  animation: dot-grid-drift 40s linear infinite;
+}
+.dot-grid::before {
+  opacity: 0.18;
+}
+/* The brighter layer, showing only inside the band. */
+.dot-grid::after {
+  opacity: 0.7;
+  -webkit-mask-image: linear-gradient(115deg, transparent 30%, #000 50%, transparent 70%);
+  mask-image: linear-gradient(115deg, transparent 30%, #000 50%, transparent 70%);
+}
+@keyframes dot-grid-drift {
+  from { translate: 0 0; }
+  to { translate: calc(-1 * var(--dot-gap)) calc(-1 * var(--dot-gap)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot-grid::before,
+  .dot-grid::after { animation: none; }
+}
+
+/* Floating background blobs behind every page without the dot grid. Soft,
+   blurred discs in the theme's primary/secondary/accent tokens that drift
+   slowly behind the content. Fixed and z-index -1, so they never take part
+   in layout or clicks.
 
    The animation translates and nothing else. A `scale` in here would change
    the size of the box being blurred, so the browser has to re-run a 70px blur
@@ -97,6 +203,7 @@ html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
   overflow: hidden;
   pointer-events: none;
 }
+body:has(.dot-grid) .bg-blobs { display: none; }
 .bg-blobs span {
   position: absolute;
   border-radius: 9999px;

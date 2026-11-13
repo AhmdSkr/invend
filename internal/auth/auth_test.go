@@ -29,10 +29,20 @@ func newRoot(t *testing.T, d *db.DB) (User, string) {
 	return user, key
 }
 
-// newSession signs userID in and returns the token and session.
-func newSession(t *testing.T, d *db.DB, userID int64) (string, Session) {
+// newUser adds a user who is not root and returns it with its key.
+func newUser(t *testing.T, d *db.DB, name string) (User, string) {
 	t.Helper()
-	token, sess, err := NewSessions(d).Create(t.Context(), userID, "Firefox on Linux")
+	user, key, err := NewUsers(d).Add(t.Context(), name)
+	if err != nil {
+		t.Fatalf("add user: %v", err)
+	}
+	return user, key
+}
+
+// newSession signs user in and returns the token and session.
+func newSession(t *testing.T, d *db.DB, user User) (string, Session) {
+	t.Helper()
+	token, sess, err := NewSessions(d).Create(t.Context(), user, "Firefox on Linux")
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}

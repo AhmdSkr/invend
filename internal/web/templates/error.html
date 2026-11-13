@@ -1,8 +1,31 @@
-{{define "page"}}{{template "layout" .}}{{end}}
+{{/* The error page. Signed in, it is a card in the layout, so the sidebar
+     stays and a mistyped address doesn't look like being signed out. Signed
+     out, it is the content of the standalone card the sign-in page uses, with
+     nothing to navigate to. */}}
+{{define "page"}}{{if .Username}}{{template "layout" .}}{{else}}{{template "card" .}}{{end}}{{end}}
+{{define "bar-icon"}}<span class="size-7 shrink-0">{{template "icon" .Icon}}</span>{{end}}
+{{define "bar-title"}}{{.ShortTitle}}{{end}}
 {{define "content"}}
-<div class="text-center py-16">
-  <h1 class="text-3xl font-bold mb-4">Error {{.Status}}</h1>
-  <div role="alert" class="alert alert-error inline-flex max-w-md mx-auto mb-4"><span>{{.Message}}</span></div>
-  <p><a href="/" class="link link-primary">Back to home</a></p>
+{{if .Username}}
+<div class="card bg-base-100 border border-base-300 shadow-sm mx-auto max-w-lg mt-4 sm:mt-10">
+  <div class="card-body items-center gap-3 p-8 text-center sm:p-10">{{template "problem" .}}</div>
 </div>
+{{else}}
+<div class="flex flex-col items-center gap-3 text-center">{{template "problem" .}}</div>
+{{end}}
+{{end}}
+
+{{/* problem is the page's body: the tinted icon, the status, a heading, one
+     sentence, and where to go next. The icon's tint is set by the stylesheet
+     from tone-*, so it follows the theme. */}}
+{{define "problem"}}
+      <div class="problem-icon tone-{{.Tone}} grid size-14 place-items-center rounded-full">
+        <span class="block size-7 [&_svg]:stroke-[1.5]">{{template "icon" .Icon}}</span>
+      </div>
+      <p class="text-5xl font-bold leading-none tracking-tight tabular-nums text-base-content/30">{{.Status}}</p>
+      <h2 class="card-title">{{.Title}}</h2>
+      <p class="max-w-sm text-sm text-base-content/70">{{.Explanation}}</p>
+      <div class="card-actions mt-2 justify-center">
+        {{range .Actions}}<a href="{{.Href}}" class="btn btn-sm{{if .IsPrimary}} btn-primary{{end}}">{{.Label}}</a>{{end}}
+      </div>
 {{end}}

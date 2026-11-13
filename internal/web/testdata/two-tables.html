@@ -1,0 +1,9 @@
+{{/* A page with two paged tables, only for testing the pager. It lives
+     outside templates/ so it is never embedded or shipped. */}}
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "content"}}
+<div id="table-fruit">{{template "table-fruit" .}}</div>
+<div id="table-veg">{{template "table-veg" .}}</div>
+{{end}}
+{{define "table-fruit"}}<table class="table"><tbody>{{range .Fruit}}<tr><td>{{.}}</td></tr>{{end}}</tbody></table>{{template "pager" .FruitPager}}{{end}}
+{{define "table-veg"}}<table class="table"><tbody>{{range .Veg}}<tr><td>{{.}}</td></tr>{{end}}</tbody></table>{{template "pager" .VegPager}}{{end}}

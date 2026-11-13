@@ -9,7 +9,7 @@ import (
 )
 
 func (s *site) home(w http.ResponseWriter, r *http.Request) {
-	s.show(w, r, http.StatusOK, homePage{Username: username(r.Context())})
+	s.show(w, r, http.StatusOK, homePage{viewer: viewerOf(r.Context())})
 }
 
 func (s *site) account(w http.ResponseWriter, r *http.Request) {
@@ -24,12 +24,12 @@ func (s *site) account(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, sessionRow{
 			ID:       sess.ID,
 			Device:   sess.Device,
-			SignedIn: sess.CreatedAt,
+			Started:  sess.CreatedAt,
 			LastUsed: sess.LastUsedAt,
 			Current:  sess.ID == who.session.ID,
 		})
 	}
-	s.show(w, r, http.StatusOK, accountPage{Username: who.user.Name, Sessions: rows})
+	s.show(w, r, http.StatusOK, accountPage{viewer: viewerOf(r.Context()), Sessions: rows})
 }
 
 // endSession ends one of the user's sessions. One that has already ended, or
@@ -39,7 +39,7 @@ func (s *site) endSession(w http.ResponseWriter, r *http.Request) {
 	who, _ := userFrom(r.Context())
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		s.renderError(w, r, http.StatusNotFound, "There is no such page.")
+		s.renderError(w, r, http.StatusNotFound, noSuchPage)
 		return
 	}
 	if err := s.sessions.End(r.Context(), id, who.user.ID); err != nil && !errors.Is(err, auth.ErrNoSession) {
@@ -72,5 +72,5 @@ func (s *site) replaceKey(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.show(w, r, http.StatusOK, keyPage{Username: who.user.Name, Key: key, Next: "/account"})
+	s.redirectToKey(w, r, who.session.ID, keyPage{newKey: newKey{Owner: who.user.Name, Key: key, IsOwn: true}, Next: "/account"})
 }

@@ -14,8 +14,8 @@ var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 func TestCreateIssuesANewTokenAndStoresOnlyItsHash(t *testing.T) {
 	d := openDB(t)
 	root, _ := newRoot(t, d)
-	first, sess := newSession(t, d, root.ID)
-	second, _ := newSession(t, d, root.ID)
+	first, sess := newSession(t, d, root)
+	second, _ := newSession(t, d, root)
 
 	if !tokenPattern.MatchString(first) {
 		t.Errorf("token %q is not 32 bytes of unpadded base64url", first)
@@ -35,16 +35,74 @@ func TestCreateIssuesANewTokenAndStoresOnlyItsHash(t *testing.T) {
 func TestCreateNeverReusesAnID(t *testing.T) {
 	d := openDB(t)
 	root, _ := newRoot(t, d)
-	newSession(t, d, root.ID)
-	newest, ended := newSession(t, d, root.ID)
+	newSession(t, d, root)
+	newest, ended := newSession(t, d, root)
 	if err := NewSessions(d).EndToken(t.Context(), newest); err != nil {
 		t.Fatal(err)
 	}
 
-	_, next := newSession(t, d, root.ID)
+	_, next := newSession(t, d, root)
 
 	if next.ID <= ended.ID {
 		t.Errorf("new session ID %d, want above the ended %d", next.ID, ended.ID)
+	}
+}
+
+func TestCreateRefusesASignInOvertakenByAChange(t *testing.T) {
+	tests := []struct {
+		name    string
+		change  func(t *testing.T, users *Users, id int64)
+		wantErr error
+	}{
+		{"key issued", func(t *testing.T, users *Users, id int64) {
+			if _, err := users.IssueKey(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrKeyChanged},
+		{"own key replaced", func(t *testing.T, users *Users, id int64) {
+			if _, err := users.ReplaceKey(t.Context(), id, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrKeyChanged},
+		{"deactivated", func(t *testing.T, users *Users, id int64) {
+			if err := users.Deactivate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrNoUser},
+		{"deactivated and reactivated", func(t *testing.T, users *Users, id int64) {
+			if err := users.Deactivate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := users.Reactivate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrKeyChanged},
+		{"removed", func(t *testing.T, users *Users, id int64) {
+			if _, err := users.db.ExecContext(t.Context(), "DELETE FROM users WHERE id = ?", id); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrNoUser},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := openDB(t)
+			users := NewUsers(d)
+			newRoot(t, d)
+			_, key := newUser(t, d, "ann")
+			signedIn, err := users.Authenticate(t.Context(), "ann", key)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			tt.change(t, users, signedIn.ID)
+
+			if _, _, err := NewSessions(d).Create(t.Context(), signedIn, "Firefox on Linux"); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Create = %v, want %v", err, tt.wantErr)
+			}
+			if n := count(t, d, "sessions"); n != 0 {
+				t.Errorf("%d sessions stored, want 0", n)
+			}
+		})
 	}
 }
 
@@ -52,7 +110,7 @@ func TestLookupFindsTheSessionAndItsUser(t *testing.T) {
 	d := openDB(t)
 	sessions := NewSessions(d)
 	root, _ := newRoot(t, d)
-	token, created := newSession(t, d, root.ID)
+	token, created := newSession(t, d, root)
 
 	user, sess, err := sessions.Lookup(t.Context(), token)
 	if err != nil {
@@ -72,13 +130,45 @@ func TestLookupFindsTheSessionAndItsUser(t *testing.T) {
 	}
 }
 
+func TestLookupRefusesASessionWhoseUserChangedUnderIt(t *testing.T) {
+	tests := []struct {
+		name   string
+		update string
+	}{
+		{"key version moved on", "UPDATE users SET key_version = key_version + 1 WHERE id = ?"},
+		{"user deactivated", "UPDATE users SET deactivated_at = 1 WHERE id = ?"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := openDB(t)
+			sessions := NewSessions(d)
+			newRoot(t, d)
+			ann, _ := newUser(t, d, "ann")
+			token, _ := newSession(t, d, ann)
+
+			// Only the user row changes; the session row stays.
+			exec(t, d, tt.update, ann.ID)
+
+			if _, _, err := sessions.Lookup(t.Context(), token); !errors.Is(err, ErrNoSession) {
+				t.Errorf("Lookup = %v, want ErrNoSession", err)
+			}
+			if got, err := sessions.List(t.Context(), ann.ID); err != nil || len(got) != 0 {
+				t.Errorf("List = %+v, %v; want none", got, err)
+			}
+			if n := count(t, d, "sessions"); n != 1 {
+				t.Errorf("%d session rows, want the one left behind", n)
+			}
+		})
+	}
+}
+
 func TestLookupEndsASessionUnusedForSevenDays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := openDB(t)
 		sessions := NewSessions(d)
 		root, _ := newRoot(t, d)
-		used, _ := newSession(t, d, root.ID)
-		idle, _ := newSession(t, d, root.ID)
+		used, _ := newSession(t, d, root)
+		idle, _ := newSession(t, d, root)
 
 		time.Sleep(idleLimit - time.Second)
 		if _, _, err := sessions.Lookup(t.Context(), used); err != nil {
@@ -99,7 +189,7 @@ func TestLookupRecordsUseAtMostHourly(t *testing.T) {
 		d := openDB(t)
 		sessions := NewSessions(d)
 		root, _ := newRoot(t, d)
-		token, created := newSession(t, d, root.ID)
+		token, created := newSession(t, d, root)
 
 		time.Sleep(touchInterval)
 		_, sess, err := sessions.Lookup(t.Context(), token)
@@ -129,7 +219,7 @@ func TestLookupEndsASessionThirtyDaysAfterSignInHoweverUsed(t *testing.T) {
 		d := openDB(t)
 		sessions := NewSessions(d)
 		root, _ := newRoot(t, d)
-		token, created := newSession(t, d, root.ID)
+		token, created := newSession(t, d, root)
 
 		for range 4 {
 			time.Sleep(6 * 24 * time.Hour)
@@ -155,9 +245,9 @@ func TestCreateDeletesExpiredSessions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := openDB(t)
 		root, _ := newRoot(t, d)
-		newSession(t, d, root.ID)
+		newSession(t, d, root)
 		time.Sleep(idleLimit)
-		newSession(t, d, root.ID)
+		newSession(t, d, root)
 		if n := count(t, d, "sessions"); n != 1 {
 			t.Errorf("%d sessions stored, want only the new one", n)
 		}
@@ -169,11 +259,11 @@ func TestListShowsLiveSessionsMostRecentlyUsedFirst(t *testing.T) {
 		d := openDB(t)
 		sessions := NewSessions(d)
 		root, _ := newRoot(t, d)
-		newSession(t, d, root.ID) // expires before the listing
+		newSession(t, d, root) // expires before the listing
 		time.Sleep(2 * 24 * time.Hour)
-		_, older := newSession(t, d, root.ID)
+		_, older := newSession(t, d, root)
 		time.Sleep(time.Hour)
-		_, newer := newSession(t, d, root.ID)
+		_, newer := newSession(t, d, root)
 		time.Sleep(idleLimit - 2*24*time.Hour)
 
 		got, err := sessions.List(t.Context(), root.ID)
@@ -194,7 +284,7 @@ func TestEndEndsOnlyTheUsersOwnSession(t *testing.T) {
 	sessions := NewSessions(d)
 	root, _ := newRoot(t, d)
 	exec(t, d, "INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('other', randomblob(32), 0, 0, 0)")
-	token, sess := newSession(t, d, root.ID)
+	token, sess := newSession(t, d, root)
 
 	if err := sessions.End(t.Context(), sess.ID, root.ID+1); !errors.Is(err, ErrNoSession) {
 		t.Errorf("End by another user = %v, want ErrNoSession", err)
@@ -214,9 +304,9 @@ func TestEndOthersKeepsOnlyTheCurrentSession(t *testing.T) {
 	d := openDB(t)
 	sessions := NewSessions(d)
 	root, _ := newRoot(t, d)
-	keepToken, keep := newSession(t, d, root.ID)
-	newSession(t, d, root.ID)
-	newSession(t, d, root.ID)
+	keepToken, keep := newSession(t, d, root)
+	newSession(t, d, root)
+	newSession(t, d, root)
 
 	if err := sessions.EndOthers(t.Context(), root.ID, keep.ID); err != nil {
 		t.Fatalf("EndOthers: %v", err)
@@ -233,7 +323,7 @@ func TestEndTokenSignsOut(t *testing.T) {
 	d := openDB(t)
 	sessions := NewSessions(d)
 	root, _ := newRoot(t, d)
-	token, _ := newSession(t, d, root.ID)
+	token, _ := newSession(t, d, root)
 
 	if err := sessions.EndToken(t.Context(), token); err != nil {
 		t.Fatalf("EndToken: %v", err)

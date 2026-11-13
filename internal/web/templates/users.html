@@ -1,0 +1,170 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if .NewKey}}<script src="{{asset "copy-key.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* The dot grid stands in for the floating blobs on this page. */}}
+<div class="dot-grid" aria-hidden="true"></div>
+{{with .NewKey}}
+{{/* The key root just issued to someone, shown this once above the table: a
+     reload shows the table alone. The QR code sits left of the key, and above
+     it on a phone; it holds the bare key, never a URL. Copy is wired up by
+     copy-key.js; without script the key can still be selected by hand. */}}
+<div class="card bg-base-100 border border-base-300 shadow-sm mb-4">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 p-4 border-b border-base-300">
+    <h2 class="font-semibold">Access key for {{.Owner}}</h2>
+    <p class="text-sm text-base-content/70 sm:ml-auto">Copy it now. It will not be shown again.</p>
+  </div>
+  <div class="flex flex-col sm:flex-row items-start gap-4 p-4">
+    <div class="size-36 shrink-0 overflow-hidden rounded-box border border-base-300 [&>svg]:block [&>svg]:size-full">{{.QR}}</div>
+    <div class="flex flex-col gap-2 min-w-0 w-full">
+      <label for="new-key" class="text-sm font-medium">Access key</label>
+      <div class="join w-full">
+        <input id="new-key" type="text" readonly value="{{.Key}}" autocomplete="off" spellcheck="false" class="input join-item w-full font-mono text-sm">
+        <button type="button" data-copy class="btn join-item">Copy</button>
+      </div>
+      <p class="text-xs opacity-60">Give it to {{.Owner}} to sign in with. The code holds the key itself, so treat it like the key.</p>
+    </div>
+  </div>
+</div>
+{{end}}
+
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-base-300">
+    <p class="text-sm text-base-content/70">People who can sign in to Invend. Each has their own access key.</p>
+    <form method="post" action="/users" class="flex flex-wrap items-center gap-2">
+      <input type="text" name="username" value="{{.AddName}}" placeholder="Name of the new user" aria-label="Name of the new user"
+             autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required class="input input-sm w-full sm:w-56">
+      <button type="submit" class="btn btn-primary btn-sm gap-1.5">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z"/></svg>
+        Add User
+      </button>
+    </form>
+  </div>
+  <div id="table-users">{{template "table-users" .}}</div>
+</div>
+{{end}}
+
+{{/* The users table and its pager, also answered alone to htmx turning its
+     pages. Each change opens a modal <dialog> of its row's own through its
+     button's invoker command (command/commandfor): rename asks for the new
+     name and posts on Save, the others post on Confirm. dialog-commands.js
+     does the same where the browser lacks invoker commands; with neither,
+     the button does nothing. A dialog opens above the page, so the table's
+     scroll box never clips it. */}}
+{{define "table-users"}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th>ID</th>
+        <th>Name</th>
+        {{/* A fixed width, wide enough for "Deactivated", so a page of
+             only active users lays out its columns as any other does. */}}
+        <th class="w-36">Status</th>
+        <th class="text-right">Key issued</th>
+        <th class="text-right">Added</th>
+        <th class="w-px"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Users}}
+      <tr class="hover{{if not .Active}} opacity-60{{end}}">
+        <td class="font-mono font-semibold">#{{.ID}}</td>
+        <td>
+          <div class="flex items-center gap-2">
+            <span class="max-w-64 truncate" title="{{.Name}}">{{.Name}}</span>
+            {{if .IsRoot}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">Root</span>{{end}}
+          </div>
+        </td>
+        {{if .Active}}
+        <td class="cell-tint cell-success">Active</td>
+        {{else}}
+        {{/* The date waits in a tooltip, shown on hover or keyboard focus, so
+             the column stays as narrow as "Deactivated". */}}
+        <td class="cell-tint cell-neutral"><span class="tooltip"><span tabindex="0">Deactivated</span><span class="tooltip-content">Since <time datetime="{{rfc3339 .DeactivatedAt}}">{{when .DeactivatedAt}}</time></span></span></td>
+        {{end}}
+        <td class="text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .KeyIssuedAt}}">{{when .KeyIssuedAt}}</time></td>
+        <td class="text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></td>
+        <td class="text-right">
+          {{if .IsRoot}}
+          {{/* Root is never renamed, deactivated or given a key here: its key
+               is replaced from its own Account page. */}}
+          <a href="/account" class="link link-hover text-xs text-base-content/60">Key on your Account page</a>
+          {{else}}
+          <div class="flex justify-end gap-1">
+            {{/* A dialog inherits the cell's nowrap and right alignment, so its
+                 box resets both. Opening rename focuses the name, its first
+                 field. */}}
+            <button type="button" command="show-modal" commandfor="rename-{{.ID}}" class="btn btn-xs btn-ghost">Rename</button>
+            <dialog id="rename-{{.ID}}" class="modal" aria-labelledby="rename-{{.ID}}-title">
+              <div class="modal-box whitespace-normal text-left">
+                <h3 id="rename-{{.ID}}-title" class="text-lg font-bold">Rename user</h3>
+                <form method="post" action="/users/{{.ID}}/rename" class="fieldset pt-2">{{template "users-page-field" $.Pager.Page}}
+                  <label for="rename-{{.ID}}-name" class="fieldset-legend break-words">New name for {{.Name}}</label>
+                  <input type="text" id="rename-{{.ID}}-name" name="username" value="{{.Name}}" autocomplete="off" autocapitalize="none" spellcheck="false"
+                         maxlength="32" required class="input w-full">
+                  <div class="modal-action">
+                    <button type="button" command="close" commandfor="rename-{{.ID}}" class="btn btn-sm">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                  </div>
+                </form>
+              </div>
+              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+            </dialog>
+            {{if .Active}}
+            <button type="button" command="show-modal" commandfor="confirm-new-key-{{.ID}}" class="btn btn-xs btn-ghost">New key</button>
+            <dialog id="confirm-new-key-{{.ID}}" class="modal" aria-labelledby="confirm-new-key-{{.ID}}-title">
+              <div class="modal-box whitespace-normal text-left">
+                <h3 id="confirm-new-key-{{.ID}}-title" class="text-lg font-bold">Issue a new key</h3>
+                <p class="py-4 break-words">{{.Name}} gets a new key, and their current one stops working and signs them out everywhere.</p>
+                <div class="modal-action">
+                  <button type="button" command="close" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm">Cancel</button>
+                  <form method="post" action="/users/{{.ID}}/key">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+                </div>
+              </div>
+              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+            </dialog>
+            {{/* Light red fill, deep red label: the error colour mixed toward
+                 black so the text clears contrast on the pink. */}}
+            <button type="button" command="show-modal" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Deactivate</button>
+            <dialog id="confirm-deactivate-{{.ID}}" class="modal" aria-labelledby="confirm-deactivate-{{.ID}}-title">
+              <div class="modal-box whitespace-normal text-left">
+                <h3 id="confirm-deactivate-{{.ID}}-title" class="text-lg font-bold">Deactivate user</h3>
+                <p class="py-4 break-words">{{.Name}} is signed out everywhere and can't sign in until reactivated.</p>
+                <div class="modal-action">
+                  <button type="button" command="close" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
+                  <form method="post" action="/users/{{.ID}}/deactivate">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+                </div>
+              </div>
+              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+            </dialog>
+            {{else}}
+            <button type="button" command="show-modal" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-xs btn-ghost">Reactivate</button>
+            <dialog id="confirm-reactivate-{{.ID}}" class="modal" aria-labelledby="confirm-reactivate-{{.ID}}-title">
+              <div class="modal-box whitespace-normal text-left">
+                <h3 id="confirm-reactivate-{{.ID}}-title" class="text-lg font-bold">Reactivate user</h3>
+                <p class="py-4 break-words">{{.Name}} gets a new key to sign in with, and their old one stays invalid.</p>
+                <div class="modal-action">
+                  <button type="button" command="close" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
+                  <form method="post" action="/users/{{.ID}}/reactivate">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+                </div>
+              </div>
+              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+            </dialog>
+            {{end}}
+          </div>
+          {{end}}
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="text-center text-base-content/60 py-12">No users yet. Add one to let someone sign in.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+{{template "pager" .Pager}}
+{{end}}
+
+{{/* users-page-field carries the table's page in a change's form, given the
+     page number, so the answer returns to the page the change was made on. */}}
+{{define "users-page-field"}}<input type="hidden" name="users.page" value="{{.}}">{{end}}

@@ -19,15 +19,15 @@ const badCredentials = "Wrong username or key."
 const invalidUsernameAccount = "invalid username"
 
 // startSession signs user in on this device: a new session, always a new
-// token, sent as the cookie.
-func (s *site) startSession(w http.ResponseWriter, r *http.Request, user auth.User) error {
-	token, _, err := s.sessions.Create(r.Context(), user.ID, auth.DeviceName(r.UserAgent()))
+// token, sent as the cookie. It returns the new session.
+func (s *site) startSession(w http.ResponseWriter, r *http.Request, user auth.User) (auth.Session, error) {
+	token, sess, err := s.sessions.Create(r.Context(), user, auth.DeviceName(r.UserAgent()))
 	if err != nil {
-		return err
+		return auth.Session{}, err
 	}
 	server.LogUser(r.Context(), user.ID)
 	setSessionCookie(w, token)
-	return nil
+	return sess, nil
 }
 
 func (s *site) signInForm(w http.ResponseWriter, r *http.Request) {
@@ -62,8 +62,8 @@ func (s *site) signInSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	client := s.clientKey(r)
 	if wait, ok := s.limiter.Allow(account, client); !ok {
-		setRetryAfter(w, wait)
-		s.show(w, r, http.StatusTooManyRequests, signInPage{Username: shown, Error: tooManyAttempts})
+		secs := setRetryAfter(w, wait)
+		s.show(w, r, http.StatusTooManyRequests, signInPage{Username: shown, Error: tooManyAttemptsFor(secs)})
 		return
 	}
 
@@ -76,11 +76,18 @@ func (s *site) signInSubmit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.limiter.Success(account, client)
-	if err := s.startSession(w, r, user); err != nil {
+	// The key or the account can change between the check and the new
+	// session; that answers as a wrong key would, throttle included.
+	_, err = s.startSession(w, r, user)
+	if errors.Is(err, auth.ErrKeyChanged) || errors.Is(err, auth.ErrNoUser) {
+		s.show(w, r, http.StatusUnauthorized, signInPage{Username: shown, Error: badCredentials})
+		return
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	s.limiter.Success(account, client)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

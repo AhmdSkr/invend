@@ -846,7 +846,7 @@ func TestResetKeyPrintsOnlyANewRootKeyWhileTheDatabaseIsOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := auth.NewSessions(database).Create(t.Context(), root.ID, "Firefox on Linux"); err != nil {
+	if _, _, err := auth.NewSessions(database).Create(t.Context(), root, "Firefox on Linux"); err != nil {
 		t.Fatal(err)
 	}
 

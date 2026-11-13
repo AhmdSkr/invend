@@ -9,6 +9,14 @@ var (
 	ErrRootExists      = errors.New("a root account already exists")
 	ErrNoRoot          = errors.New("no root account exists")
 	ErrNoUser          = errors.New("no such user")
+	ErrNameTaken       = errors.New("that username is taken")
+	// ErrIsRoot refuses changing root the way other users are changed.
+	ErrIsRoot      = errors.New("root cannot be changed this way")
+	ErrDeactivated = errors.New("the user is deactivated")
+	ErrActive      = errors.New("the user is not deactivated")
+	// ErrKeyChanged means the user's key changed after it was checked, so a
+	// session begun with it would already be stale.
+	ErrKeyChanged = errors.New("the key changed after it was checked")
 	// ErrBadCredentials covers a wrong username and a wrong key alike, so an
 	// answer never reveals which usernames exist.
 	ErrBadCredentials = errors.New("wrong username or key")

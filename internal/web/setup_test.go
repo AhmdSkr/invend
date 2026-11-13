@@ -48,16 +48,16 @@ func TestSetupCreatesRootOnceAndSignsIn(t *testing.T) {
 
 	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {strings.ToLower(code)}, "username": {rootName}}, "")
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /setup = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	key, token := keyIn(t, rec), tokenIn(t, rec)
-	if !strings.Contains(rec.Body.String(), `href="/"`) {
+	token := tokenIn(t, rec)
+	page := s.followToKey(t, rec, token)
+	key := keyIn(t, page)
+	if !strings.Contains(page.Body.String(), `<a href="/" class="btn btn-primary btn-sm">Continue</a>`) {
 		t.Error("the key page does not continue to /")
 	}
 	if !s.signedInWith(t, token) {
 		t.Error("setup did not sign in")
 	}
+	wantKeyGone(t, s.doWith(t, http.MethodGet, "/key", nil, &http.Cookie{Name: sessionCookie, Value: token}, keyCookieIn(rec)))
 	s.signIn(t, rootName, key)
 
 	t.Run("the code stops working", func(t *testing.T) {
@@ -202,6 +202,7 @@ func TestSetupCodeGuessesAreThrottled(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
 		t.Errorf("got %d with Retry-After %q, want 429 with one", rec.Code, rec.Header().Get("Retry-After"))
 	}
+	wantWaitSaid(t, rec)
 	if countUsers(t, s) != 0 {
 		t.Error("a throttled attempt created root")
 	}

@@ -1,6 +1,13 @@
 {{define "page"}}{{template "layout" .}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{end}}
 {{define "content"}}
-{{if .Error}}<div role="alert" class="alert alert-error mb-4"><span>{{.Error}}</span></div>{{end}}
+{{/* Each change is confirmed in a modal <dialog>, as on the users page: its
+     button opens it through an invoker command (command/commandfor), or
+     through dialog-commands.js where the browser lacks those, and only the
+     Confirm there posts. With neither, the button does nothing. A dialog
+     inherits a table cell's nowrap and right alignment, so its box resets
+     both. When a card's header wraps on a phone, ml-auto keeps its button at
+     the right. */}}
 
 <div class="card bg-base-100 border border-base-300 shadow-sm mb-4">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-base-300">
@@ -9,9 +16,18 @@
       <p class="text-sm text-base-content/70">The devices signed in to your account.</p>
     </div>
     {{if .HasOtherSessions}}
-    <form method="post" action="/account/sessions/end-others">
-      <button type="submit" class="btn btn-sm">End all other sessions</button>
-    </form>
+    <button type="button" command="show-modal" commandfor="confirm-end-others" class="btn btn-sm ml-auto">End all other sessions</button>
+    <dialog id="confirm-end-others" class="modal" aria-labelledby="confirm-end-others-title">
+      <div class="modal-box whitespace-normal text-left">
+        <h3 id="confirm-end-others-title" class="text-lg font-bold">End all other sessions</h3>
+        <p class="py-4 break-words">Every device but this one is signed out.</p>
+        <div class="modal-action">
+          <button type="button" command="close" commandfor="confirm-end-others" class="btn btn-sm">Cancel</button>
+          <form method="post" action="/account/sessions/end-others"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+    </dialog>
     {{end}}
   </div>
   <div class="overflow-x-auto">
@@ -19,7 +35,7 @@
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
         <th>Device</th>
-        <th class="hidden sm:table-cell text-right whitespace-nowrap">Signed in</th>
+        <th class="hidden sm:table-cell text-right whitespace-nowrap">Started</th>
         <th class="hidden sm:table-cell text-right whitespace-nowrap">Last used</th>
         <th class="w-px"><span class="sr-only">Actions</span></th>
       </tr>
@@ -34,19 +50,28 @@
           </div>
           {{/* On a phone the time columns are hidden and their values stack here. */}}
           <div class="sm:hidden mt-1 text-xs tabular-nums text-base-content/70">
-            <div>Signed in <time datetime="{{rfc3339 .SignedIn}}">{{when .SignedIn}}</time></div>
+            <div>Started <time datetime="{{rfc3339 .Started}}">{{when .Started}}</time></div>
             <div>Last used <time datetime="{{rfc3339 .LastUsed}}">{{when .LastUsed}}</time></div>
           </div>
         </td>
-        <td class="hidden sm:table-cell text-right whitespace-nowrap tabular-nums text-base-content/70"><time datetime="{{rfc3339 .SignedIn}}">{{when .SignedIn}}</time></td>
+        <td class="hidden sm:table-cell text-right whitespace-nowrap tabular-nums text-base-content/70"><time datetime="{{rfc3339 .Started}}">{{when .Started}}</time></td>
         <td class="hidden sm:table-cell text-right whitespace-nowrap tabular-nums text-base-content/70"><time datetime="{{rfc3339 .LastUsed}}">{{when .LastUsed}}</time></td>
         <td class="text-right">
           {{if not .Current}}
-          <form method="post" action="/account/sessions/{{.ID}}/end">
-            {{/* Light red fill, deep red label: the error colour mixed toward black so
-                 the text clears contrast on the pink. */}}
-            <button type="submit" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">End</button>
-          </form>
+          {{/* Light red fill, deep red label: the error colour mixed toward black so
+               the text clears contrast on the pink. */}}
+          <button type="button" command="show-modal" commandfor="confirm-end-{{.ID}}" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">End</button>
+          <dialog id="confirm-end-{{.ID}}" class="modal" aria-labelledby="confirm-end-{{.ID}}-title">
+            <div class="modal-box whitespace-normal text-left">
+              <h3 id="confirm-end-{{.ID}}-title" class="text-lg font-bold">End session</h3>
+              <p class="py-4 break-words">{{.Device}}, started <time datetime="{{rfc3339 .Started}}">{{when .Started}}</time> and last used <time datetime="{{rfc3339 .LastUsed}}">{{when .LastUsed}}</time>, will be signed out.</p>
+              <div class="modal-action">
+                <button type="button" command="close" commandfor="confirm-end-{{.ID}}" class="btn btn-sm">Cancel</button>
+                <form method="post" action="/account/sessions/{{.ID}}/end"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+              </div>
+            </div>
+            <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+          </dialog>
           {{end}}
         </td>
       </tr>
@@ -62,9 +87,18 @@
       <h2 class="font-semibold">Access key</h2>
       <p class="text-sm text-base-content/70">A new key is shown once, and every other session ends.</p>
     </div>
-    <form method="post" action="/account/key">
-      <button type="submit" class="btn btn-primary btn-sm">Replace key</button>
-    </form>
+    <button type="button" command="show-modal" commandfor="confirm-replace-key" class="btn btn-primary btn-sm ml-auto">Replace key</button>
+    <dialog id="confirm-replace-key" class="modal" aria-labelledby="confirm-replace-key-title">
+      <div class="modal-box whitespace-normal text-left">
+        <h3 id="confirm-replace-key-title" class="text-lg font-bold">Replace your key</h3>
+        <p class="py-4 break-words">Every other device is signed out, and your current key stops working.</p>
+        <div class="modal-action">
+          <button type="button" command="close" commandfor="confirm-replace-key" class="btn btn-sm">Cancel</button>
+          <form method="post" action="/account/key"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+    </dialog>
   </div>
 </div>
 {{end}}

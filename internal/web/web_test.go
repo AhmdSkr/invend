@@ -278,6 +278,16 @@ func siteOver(t *testing.T, d *db.DB) *testSite {
 // do sends one request. A form makes it a POST body; token is a session.
 func (s *testSite) do(t *testing.T, method, target string, form url.Values, token string) *httptest.ResponseRecorder {
 	t.Helper()
+	var cookies []*http.Cookie
+	if token != "" {
+		cookies = append(cookies, &http.Cookie{Name: sessionCookie, Value: token})
+	}
+	return s.doWith(t, method, target, form, cookies...)
+}
+
+// doWith sends one request with cookies. A form makes it a POST body.
+func (s *testSite) doWith(t *testing.T, method, target string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
 	var body io.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
@@ -286,8 +296,8 @@ func (s *testSite) do(t *testing.T, method, target string, form url.Values, toke
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	if token != "" {
-		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	for _, c := range cookies {
+		req.AddCookie(c)
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
 	rec := httptest.NewRecorder()
@@ -312,10 +322,69 @@ const rootName = "admin"
 func (s *testSite) setUp(t *testing.T) (key, token string) {
 	t.Helper()
 	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {s.setupCode(t)}, "username": {rootName}}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /setup = %d, want 200: %s", rec.Code, rec.Body.String())
+	token = tokenIn(t, rec)
+	return keyIn(t, s.followToKey(t, rec, token)), token
+}
+
+// postForKey sends a POST that issues a key, as the session token, and
+// returns the key page its redirect leads to.
+func (s *testSite) postForKey(t *testing.T, target string, form url.Values, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	return s.followToKey(t, s.do(t, http.MethodPost, target, form, token), token)
+}
+
+// followToKey checks rec redirects to the key page with the key cookie, and
+// follows it as the session token, returning the key page.
+func (s *testSite) followToKey(t *testing.T, rec *httptest.ResponseRecorder, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	c := keyCookieIn(rec)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/key" || c == nil {
+		t.Fatalf("got %d to %q with key cookie %v, want 303 to /key with one: %s",
+			rec.Code, rec.Header().Get("Location"), c, rec.Body.String())
 	}
-	return keyIn(t, rec), tokenIn(t, rec)
+	if keyValue.MatchString(rec.Body.String()) {
+		t.Error("the redirect itself carries the key")
+	}
+	page := s.doWith(t, http.MethodGet, "/key", nil, &http.Cookie{Name: sessionCookie, Value: token}, c)
+	if page.Code != http.StatusOK {
+		t.Fatalf("GET /key = %d, want 200: %s", page.Code, page.Body.String())
+	}
+	return page
+}
+
+// postForUserKey sends a POST that issues someone else a key, as root's
+// session token, and returns the users page its redirect leads to.
+func (s *testSite) postForUserKey(t *testing.T, target string, form url.Values, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	return s.followToUsers(t, s.do(t, http.MethodPost, target, form, token), token, "/users")
+}
+
+// followToUsers checks rec redirects to the users page at to with the key
+// cookie, and follows it as the session token, returning the users page.
+func (s *testSite) followToUsers(t *testing.T, rec *httptest.ResponseRecorder, token, to string) *httptest.ResponseRecorder {
+	t.Helper()
+	c := keyCookieIn(rec)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != to || c == nil {
+		t.Fatalf("got %d to %q with key cookie %v, want 303 to %s with one: %s",
+			rec.Code, rec.Header().Get("Location"), c, to, rec.Body.String())
+	}
+	if keyValue.MatchString(rec.Body.String()) {
+		t.Error("the redirect itself carries the key")
+	}
+	page := s.doWith(t, http.MethodGet, to, nil, session(token), c)
+	if page.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200: %s", to, page.Code, page.Body.String())
+	}
+	return page
+}
+
+func keyCookieIn(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == keyCookie {
+			return c
+		}
+	}
+	return nil
 }
 
 // signIn signs in again, as another device would, and returns the token.
@@ -408,6 +477,19 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 	}
 }
 
+// The policy is pinned word for word, so loosening it takes a deliberate edit
+// here: scripts and their requests stay on this origin, and nothing is inline.
+func TestContentSecurityPolicy(t *testing.T) {
+	const want = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+		"connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+	if contentSecurityPolicy != want {
+		t.Errorf("CSP = %q, want %q", contentSecurityPolicy, want)
+	}
+	if strings.Contains(contentSecurityPolicy, "unsafe-") {
+		t.Errorf("CSP %q allows something unsafe", contentSecurityPolicy)
+	}
+}
+
 func TestCrossOriginPostsAreRefused(t *testing.T) {
 	fresh := newSite(t)
 	code := fresh.setupCode(t)
@@ -450,7 +532,7 @@ func TestCrossOriginPostsAreRefused(t *testing.T) {
 				rec := httptest.NewRecorder()
 				route.site.h.ServeHTTP(rec, req)
 
-				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Error 403") {
+				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Not allowed") {
 					t.Errorf("got %d, want the 403 page", rec.Code)
 				}
 				if sessionCookieIn(rec) != nil {
@@ -497,13 +579,77 @@ func TestUnknownPathsGetTheErrorPage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := s.do(t, http.MethodGet, "/no/such/page", nil, tt.token)
 			body := rec.Body.String()
-			if rec.Code != http.StatusNotFound || !strings.Contains(body, "Error 404") {
+			if rec.Code != http.StatusNotFound || !strings.Contains(body, "Page not found") {
 				t.Errorf("got %d %q, want the 404 page", rec.Code, body)
 			}
 			if got := strings.Contains(body, `action="/sign-out"`); got != tt.wantSignOut {
 				t.Errorf("sidebar shown = %v, want %v", got, tt.wantSignOut)
 			}
 		})
+	}
+}
+
+// A page asked for with a method it does not take gets the shared error page
+// as a 405, naming the methods it does take: inside the layout when signed
+// in, on the standalone card when not.
+func TestWrongMethodsGetTheErrorPage(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	clerkID, clerkKey := s.addUser(t, root, "clerk")
+	tests := []struct {
+		name       string
+		method     string
+		target     string
+		token      string
+		wantAllow  string
+		wantLayout bool
+	}{
+		{name: "GET sign-out signed in", method: http.MethodGet, target: "/sign-out", token: root, wantAllow: "POST", wantLayout: true},
+		{name: "GET sign-out signed out", method: http.MethodGet, target: "/sign-out", wantAllow: "POST"},
+		{name: "GET rename signed in", method: http.MethodGet, target: userPath(clerkID, "rename"), token: root, wantAllow: "POST", wantLayout: true},
+		{name: "PUT a page with both methods", method: http.MethodPut, target: "/users", token: root, wantAllow: "GET, HEAD, POST", wantLayout: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := s.do(t, tt.method, tt.target, nil, tt.token)
+			body := rec.Body.String()
+			if rec.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("status = %d, want 405: %s", rec.Code, body)
+			}
+			if got := rec.Header().Get("Allow"); got != tt.wantAllow {
+				t.Errorf("Allow = %q, want %q", got, tt.wantAllow)
+			}
+			if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+				t.Errorf("Content-Type = %q, want the error page", got)
+			}
+			if !strings.Contains(body, `<h2 class="card-title">Not available this way</h2>`) {
+				t.Error("the answer is not the error page for a 405")
+			}
+			if got := strings.Contains(body, `action="/sign-out"`); got != tt.wantLayout {
+				t.Errorf("in the layout = %v, want %v", got, tt.wantLayout)
+			}
+		})
+	}
+	t.Run("root's pages stay hidden from anyone else", func(t *testing.T) {
+		clerk := s.signIn(t, "clerk", clerkKey)
+		for _, token := range []string{"", clerk} {
+			rec := s.do(t, http.MethodGet, userPath(clerkID, "rename"), nil, token)
+			if rec.Code != http.StatusNotFound || rec.Header().Get("Allow") != "" {
+				t.Errorf("GET rename with token %q = %d, Allow %q; want a 404 with no Allow", token, rec.Code, rec.Header().Get("Allow"))
+			}
+		}
+	})
+	t.Run("htmx loads the whole page", func(t *testing.T) {
+		wantHXRedirect(t, s.doHTMX(t, http.MethodGet, "/sign-out", root, true), "/sign-out")
+	})
+	t.Run("health stays plain text", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, "/health", url.Values{}, "")
+		if rec.Code != http.StatusMethodNotAllowed || strings.Contains(rec.Body.String(), "<html") {
+			t.Errorf("POST /health = %d %q, want the plain 405", rec.Code, rec.Body.String())
+		}
+	})
+	if !s.signedInWith(t, root) {
+		t.Error("GET /sign-out signed root out")
 	}
 }
 
@@ -533,38 +679,50 @@ func TestRequestLogNamesTheUserAndNoSecret(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	page, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if err != nil {
-		t.Fatalf("read setup page: %v", err)
-	}
-	var token string
+	var token, keyID string
 	for _, c := range resp.Cookies() {
-		if c.Name == sessionCookie {
+		switch c.Name {
+		case sessionCookie:
 			token = c.Value
+		case keyCookie:
+			keyID = c.Value
 		}
 	}
-	key := keyValue.FindStringSubmatch(string(page))
-	if token == "" || key == nil {
-		t.Fatalf("setup gave no session or key: %d %s", resp.StatusCode, page)
+	if token == "" || keyID == "" {
+		t.Fatalf("setup gave no session or key cookie: %d", resp.StatusCode)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/account", nil)
-	if err != nil {
-		t.Fatal(err)
+	get := func(path string) []byte {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+		req.AddCookie(&http.Cookie{Name: keyCookie, Value: keyID})
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		return body
 	}
-	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
-	resp, err = client.Do(req)
-	if err != nil {
-		t.Fatalf("account: %v", err)
+	key := keyValue.FindSubmatch(get("/key"))
+	if key == nil {
+		t.Fatal("the key page shows no key")
 	}
-	resp.Body.Close()
+	get("/account")
 	signals <- os.Interrupt
 	if err := <-stopped; err != nil {
 		t.Fatalf("Run() = %v, want nil", err)
 	}
 
 	logs := out.String()
-	for _, want := range []string{"path=/setup status=200", "path=/account status=200"} {
+	for _, want := range []string{"path=/setup status=303", "path=/key status=200", "path=/account status=200"} {
 		i := strings.Index(logs, want)
 		if i < 0 {
 			t.Fatalf("log %q is missing %q", logs, want)
@@ -573,7 +731,7 @@ func TestRequestLogNamesTheUserAndNoSecret(t *testing.T) {
 			t.Errorf("line %q does not name the user", line)
 		}
 	}
-	for _, secret := range []string{token, key[1]} {
+	for _, secret := range []string{token, keyID, string(key[1])} {
 		if strings.Contains(logs, secret) {
 			t.Errorf("log %q contains a secret", logs)
 		}

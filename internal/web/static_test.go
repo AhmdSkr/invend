@@ -3,10 +3,13 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,7 +45,8 @@ func TestLoadStatic(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "known types load", fsys: fstest.MapFS{"a.css": {Data: []byte("a{}")}, "b.png": {Data: []byte("png")}}},
-		{name: "an unknown type is refused", fsys: fstest.MapFS{"a.js": {Data: []byte("x")}}, wantErr: true},
+		{name: "scripts load", fsys: fstest.MapFS{"a.js": {Data: []byte("x")}}},
+		{name: "an unknown type is refused", fsys: fstest.MapFS{"a.txt": {Data: []byte("x")}}, wantErr: true},
 		{name: "a directory is refused", fsys: fstest.MapFS{"sub/a.css": {Data: []byte("a{}")}}, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -78,8 +82,8 @@ func TestStaticURLsNameTheContent(t *testing.T) {
 }
 
 func TestStaticServesEveryFile(t *testing.T) {
-	if len(siteStatic.urls) < 3 {
-		t.Fatalf("embedded %d static files, want app.css and both logos", len(siteStatic.urls))
+	if len(siteStatic.urls) < 4 {
+		t.Fatalf("embedded %d static files, want app.css, htmx and both logos", len(siteStatic.urls))
 	}
 	for name, url := range siteStatic.urls {
 		t.Run(name, func(t *testing.T) {
@@ -208,5 +212,59 @@ func TestAcceptsGzip(t *testing.T) {
 				t.Errorf("acceptsGzip(%q) = %v, want %v", tt.headers, got, tt.want)
 			}
 		})
+	}
+}
+
+// htmxSHA256 is the SHA-256 of htmx 2.0.4's htmx.min.js as published, so a
+// changed or corrupted copy fails here rather than in a browser.
+const htmxSHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"
+
+// Every script is served under a hashed name as JavaScript, so a browser
+// told not to sniff types still runs it.
+func TestScriptsAreServedHashedAsJavaScript(t *testing.T) {
+	hashed := regexp.MustCompile(`^/static/[a-z.-]+\.[0-9a-f]{12}\.js$`)
+	for name, url := range siteStatic.urls {
+		if !strings.HasSuffix(name, ".js") {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			if !hashed.MatchString(url) {
+				t.Errorf("url = %q, want /static/<name>.<hash>.js", url)
+			}
+			rec := serveStatic(t, url, "")
+			if got := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || got != "text/javascript; charset=utf-8" {
+				t.Errorf("got %d as %q, want 200 as text/javascript; charset=utf-8", rec.Code, got)
+			}
+		})
+	}
+	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js"} {
+		if _, ok := siteStatic.urls[name]; !ok {
+			t.Errorf("%s is not served", name)
+		}
+	}
+}
+
+func TestHTMXIsServedHashed(t *testing.T) {
+	url, err := siteStatic.url("htmx.min.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`^/static/htmx\.min\.[0-9a-f]{12}\.js$`).MatchString(url) {
+		t.Errorf("url = %q, want /static/htmx.min.<hash>.js", url)
+	}
+	rec := serveStatic(t, url, "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	sum := sha256.Sum256(rec.Body.Bytes())
+	if got := hex.EncodeToString(sum[:]); got != htmxSHA256 {
+		t.Errorf("served htmx has SHA-256 %s, want %s", got, htmxSHA256)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/javascript; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want text/javascript; charset=utf-8", got)
+	}
+	if !strings.Contains(rec.Body.String(), `version:"2.0.4"`) {
+		t.Error("served htmx is not version 2.0.4")
 	}
 }

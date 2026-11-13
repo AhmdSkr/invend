@@ -1,10 +1,31 @@
-{{define "page"}}{{template "card" .}}{{end}}
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "scripts"}}<script src="{{asset "copy-key.js"}}" defer></script>{{end}}
 {{define "content"}}
-      <div class="fieldset">
-        <label class="fieldset-legend" for="key">Access key for {{.Username}}</label>
-        <input type="text" id="key" value="{{.Key}}" readonly autocomplete="off" spellcheck="false"
-               class="input input-bordered w-full font-mono text-sm" autofocus>
-        <p class="text-sm text-base-content/70 mt-2">Copy it now. It will not be shown again.</p>
-        <a href="{{.Next}}" class="btn btn-primary w-full mt-4">Continue</a>
+{{/* The viewer's own new key. A key root issues to someone else is shown
+     above the users table instead. */}}
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 p-4 border-b border-base-300">
+    <h2 class="font-semibold">Your new access key</h2>
+    <p class="text-sm text-base-content/70 sm:ml-auto">Copy it now. It will not be shown again.</p>
+  </div>
+  {{/* The QR code sits left of the key, and above it on a phone. It holds the
+       bare key, never a URL, so a phone can read it off the screen; the SVG
+       scales to its box. */}}
+  <div class="flex flex-col sm:flex-row items-start gap-4 p-4">
+    <div class="size-36 shrink-0 overflow-hidden rounded-box border border-base-300 [&>svg]:block [&>svg]:size-full">{{.QR}}</div>
+    <div class="flex flex-col gap-2 min-w-0 w-full">
+      <label for="new-key" class="text-sm font-medium">Access key</label>
+      {{/* Copy is wired up by copy-key.js. Without script it does nothing, and
+           the key can still be selected in the read-only field. */}}
+      <div class="join w-full">
+        <input id="new-key" type="text" readonly value="{{.Key}}" autocomplete="off" spellcheck="false" class="input join-item w-full font-mono text-sm">
+        <button type="button" data-copy class="btn join-item">Copy</button>
       </div>
+      <p class="text-xs opacity-60">Sign in with it from now on. The code holds the key itself, so treat it like the key.</p>
+    </div>
+  </div>
+  <div class="flex justify-end p-4 border-t border-base-300">
+    <a href="{{.Next}}" class="btn btn-primary btn-sm">Continue</a>
+  </div>
+</div>
 {{end}}

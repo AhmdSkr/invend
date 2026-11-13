@@ -1,6 +1,20 @@
 package web
 
-import "time"
+import (
+	"html/template"
+	"net/http"
+	"time"
+
+	"github.com/AhmdSkr/invend/internal/auth"
+)
+
+// viewer is who a page inside the layout is shown to. Every layout page
+// embeds one: the layout reads it for the navbar and for which sidebar
+// entries to offer. A zero viewer gets the signed-out shell.
+type viewer struct {
+	Username string
+	IsRoot   bool
+}
 
 // page is the data of one page. Each type names its template file, so a
 // handler cannot pair a page with data of the wrong shape.
@@ -27,20 +41,39 @@ type setupPage struct {
 func (setupPage) templateName() string { return "setup" }
 func (setupPage) Title() string        { return "Set up" }
 
-// keyPage shows a newly issued key, the only time it is ever shown. Next is
-// where Continue goes.
+// newKey is a key just issued, the only time it is ever shown. Owner is
+// whose key it is. IsOwn says it is the viewer's own, which the key page
+// shows; a key root issued to someone else is shown above the users table.
+type newKey struct {
+	Owner string
+	Key   string
+	IsOwn bool
+}
+
+// QR draws the key as a QR code, for a phone to read it from the screen.
+func (k newKey) QR() (template.HTML, error) { return qrSVG(k.Key) }
+
+// toast is a message about the whole page, shown in a corner above it.
+// IsError marks a refusal or failure; any other is a success.
+type toast struct {
+	Text    string
+	IsError bool
+}
+
+// keyPage shows the viewer their own new key. Next is where Continue goes.
 type keyPage struct {
-	Username string
-	Key      string
-	Next     string
+	viewer
+	newKey
+	Next string
 }
 
 func (keyPage) templateName() string { return "key" }
-func (keyPage) Title() string        { return "Your access key" }
+func (keyPage) Title() string        { return "Account" }
+func (keyPage) Section() string      { return "account" }
 
 // homePage is the signed-in start page, empty until there is stock to show.
 type homePage struct {
-	Username string
+	viewer
 }
 
 func (homePage) templateName() string { return "home" }
@@ -49,16 +82,15 @@ func (homePage) Section() string      { return "home" }
 
 // accountPage lists the signed-in user's sessions.
 type accountPage struct {
-	Username string
+	viewer
 	Sessions []sessionRow
-	Error    string
 }
 
 // sessionRow is one session as the account page shows it.
 type sessionRow struct {
 	ID       int64
 	Device   string
-	SignedIn time.Time
+	Started  time.Time
 	LastUsed time.Time
 	Current  bool // the session viewing the page, which has no End button
 }
@@ -77,14 +109,121 @@ func (p accountPage) HasOtherSessions() bool {
 	return false
 }
 
-// errorPage reports a failed request. With no Username it renders without
-// the sidebar, so it also serves visitors who are not signed in.
+// errorPage reports a failed request: an icon, the status, a heading, one
+// sentence and where to go next. Signed in, it shows inside the layout; with a
+// zero viewer it shows on its own card, with no navigation, so it also serves
+// visitors who are not signed in. Message replaces the status's own sentence,
+// except on a server error, which never says more than that one happened.
 type errorPage struct {
-	Username string
-	Status   int
-	Message  string
+	viewer
+	Status  int
+	Message string
 }
 
 func (errorPage) templateName() string { return "error" }
-func (errorPage) Title() string        { return "Error" }
+func (p errorPage) Title() string      { return p.problem().title }
 func (errorPage) Section() string      { return "" }
+
+// ShortTitle is the heading cut to fit the top bar on a phone, beside the
+// menu button and the viewer's name; the card and the tab show the full one.
+func (p errorPage) ShortTitle() string { return p.problem().short }
+
+// problem is how the error page presents one status: its heading, the short
+// form of it for the top bar, an icon from shell/icons.html, the theme colour
+// the icon is tinted with, and the sentence shown when the handler gives
+// none.
+type problem struct {
+	title   string
+	short   string
+	icon    string
+	tone    string
+	message string
+}
+
+// problems holds every status the error page is shown for. Any other gets
+// the fallback for its class.
+var problems = map[int]problem{
+	http.StatusBadRequest:            {title: "Request not understood", short: "Bad request", icon: "alert", tone: "warning", message: "The request could not be read."},
+	http.StatusUnauthorized:          {title: "Sign in needed", short: "Sign in needed", icon: "lock", tone: "primary", message: "Sign in to see this page."},
+	http.StatusForbidden:             {title: "Not allowed", short: "Not allowed", icon: "blocked", tone: "error", message: "This request was refused."},
+	http.StatusNotFound:              {title: "Page not found", short: "Not found", icon: "search", tone: "primary", message: noSuchPage},
+	http.StatusMethodNotAllowed:      {title: "Not available this way", short: "Not available", icon: "alert", tone: "warning", message: "This page cannot be opened this way."},
+	http.StatusGone:                  {title: "Key no longer available", short: "Key gone", icon: "key", tone: "warning", message: keyGone},
+	http.StatusRequestEntityTooLarge: {title: "Request too large", short: "Too large", icon: "alert", tone: "warning", message: "The request is too large."},
+	http.StatusTooManyRequests:       {title: "Too many attempts", short: "Too many tries", icon: "clock", tone: "warning", message: tooManyAttempts},
+	http.StatusInternalServerError:   {title: "Something went wrong", short: "Server error", icon: "warning", tone: "error", message: serverFault},
+}
+
+// otherProblem is the fallback for a refused request with no entry of its own.
+var otherProblem = problem{title: "Request not completed", short: "Not completed", icon: "alert", tone: "warning", message: "The request could not be completed."}
+
+// serverFault is all a server error ever tells the client.
+const serverFault = "The server could not finish this request. Try again in a moment."
+
+func (p errorPage) problem() problem {
+	if pr, ok := problems[p.Status]; ok {
+		return pr
+	}
+	if p.Status >= http.StatusInternalServerError {
+		return problems[http.StatusInternalServerError]
+	}
+	return otherProblem
+}
+
+// Icon names the icon in shell/icons.html that fits the status.
+func (p errorPage) Icon() string { return p.problem().icon }
+
+// Tone is the theme colour the icon is tinted with.
+func (p errorPage) Tone() string { return p.problem().tone }
+
+// Explanation is the page's one sentence. A server error always gets the
+// same fixed one, whatever the handler passed, so no detail of the fault
+// reaches the client.
+func (p errorPage) Explanation() string {
+	if p.Message == "" || p.Status >= http.StatusInternalServerError {
+		return p.problem().message
+	}
+	return p.Message
+}
+
+// action is a link the error page offers, the first one as the primary button.
+type action struct {
+	Label     string
+	Href      string
+	IsPrimary bool
+}
+
+// Actions are where the page offers to go next. Signed out, that is only
+// signing in: every other page leads there anyway. A gone key leads to the
+// account page, where a new one is issued, and root also to the users page;
+// anything else leads home.
+func (p errorPage) Actions() []action {
+	if p.Username == "" {
+		return []action{{Label: "Sign in", Href: "/sign-in", IsPrimary: true}}
+	}
+	if p.Status != http.StatusGone {
+		return []action{{Label: "Back to home", Href: "/", IsPrimary: true}}
+	}
+	actions := []action{{Label: "Go to Account", Href: "/account", IsPrimary: true}}
+	if p.IsRoot {
+		actions = append(actions, action{Label: "Go to Users", Href: "/users"})
+	}
+	return append(actions, action{Label: "Back to home", Href: "/"})
+}
+
+// usersPage lists every user, for root to manage. Toasts are its messages.
+// AddName refills the add form after a refused add, so a typo is fixed rather
+// than retyped. NewKey is a key root just issued to someone, shown above the
+// table this once.
+type usersPage struct {
+	viewer
+	Users   []auth.User
+	Pager   pager
+	Toasts  []toast
+	AddName string
+	NewKey  *newKey
+}
+
+func (usersPage) templateName() string { return "users" }
+func (usersPage) Title() string        { return "Users" }
+func (usersPage) Section() string      { return "users" }

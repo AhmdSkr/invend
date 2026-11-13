@@ -3,7 +3,6 @@ package web
 import (
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -106,11 +105,9 @@ func TestRepeatedSignInFailuresAreAnswered429(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want 429", rec.Code)
 	}
-	if secs, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || secs < 1 {
-		t.Errorf("Retry-After = %q, want whole seconds", rec.Header().Get("Retry-After"))
-	}
-	if !strings.Contains(rec.Body.String(), tooManyAttempts) || sessionCookieIn(rec) != nil {
-		t.Error("the refusal did not say why, or signed in")
+	wantWaitSaid(t, rec)
+	if sessionCookieIn(rec) != nil {
+		t.Error("the refusal signed in")
 	}
 }
 

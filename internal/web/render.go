@@ -61,13 +61,33 @@ func newRenderer(fsys fs.FS, static *staticFiles) (*renderer, error) {
 // template error sends a plain 500 rather than half a page. The error is
 // returned for the caller to log.
 func (r *renderer) render(w http.ResponseWriter, status int, p page) error {
+	return r.execute(w, status, p, "page")
+}
+
+// renderTables writes p, or only the container of one of its paged tables
+// when req is htmx asking for that container: the pager's links swap just
+// their own table. Both answers depend on htmx's headers, so both say so.
+func (r *renderer) renderTables(w http.ResponseWriter, req *http.Request, status int, p page, tables ...string) error {
+	h := w.Header()
+	h.Add("Vary", "HX-Request")
+	h.Add("Vary", "HX-Target")
+	for _, table := range tables {
+		if wantsTable(req, table) {
+			return r.execute(w, status, p, tableID(table))
+		}
+	}
+	return r.execute(w, status, p, "page")
+}
+
+// execute writes the template called name from p's page.
+func (r *renderer) execute(w http.ResponseWriter, status int, p page, name string) error {
 	t, ok := r.pages[p.templateName()]
 	if !ok {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return fmt.Errorf("render: no template %q", p.templateName())
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, "page", p); err != nil {
+	if err := t.ExecuteTemplate(&buf, name, p); err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return fmt.Errorf("render %s: %w", p.templateName(), err)
 	}

@@ -55,17 +55,20 @@ type Sessions struct{ db *db.DB }
 
 func NewSessions(d *db.DB) *Sessions { return &Sessions{db: d} }
 
-// Create starts a session for userID and returns its token, the only time the
-// token is ever available. device is a name from DeviceName.
+// Create starts a session for user and returns its token, the only time the
+// token is ever available. user is as Authenticate returned it: if the user
+// has since been deactivated or removed Create returns ErrNoUser, and if
+// their key has changed, ErrKeyChanged. Either way no session is stored.
+// device is a name from DeviceName.
 //
 // Expired sessions are deleted here: signing in is rare and already writes,
 // and nothing else would grow the table.
-func (s *Sessions) Create(ctx context.Context, userID int64, device string) (string, Session, error) {
+func (s *Sessions) Create(ctx context.Context, user User, device string) (string, Session, error) {
 	token, hash := newToken()
 	now := time.Now()
 	ms := now.UnixMilli()
 	sess := Session{
-		UserID:     userID,
+		UserID:     user.ID,
 		Device:     device,
 		CreatedAt:  time.UnixMilli(ms),
 		LastUsedAt: time.UnixMilli(ms),
@@ -75,7 +78,21 @@ func (s *Sessions) Create(ctx context.Context, userID int64, device string) (str
 		if _, err := tx.ExecContext(ctx, pruneSessionsSQL, ms); err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, insertSessionSQL, hash, userID, device, ms, ms, sess.ExpiresAt.UnixMilli()).Scan(&sess.ID)
+		err := tx.QueryRowContext(
+			ctx,
+			insertSessionSQL,
+			hash,
+			device,
+			ms,
+			ms,
+			sess.ExpiresAt.UnixMilli(),
+			user.ID,
+			user.KeyVersion,
+		).Scan(&sess.ID)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		return whyRefused(ctx, tx, user)
 	})
 	if err != nil {
 		return "", Session{}, fmt.Errorf("create session: %w", err)
@@ -83,18 +100,35 @@ func (s *Sessions) Create(ctx context.Context, userID int64, device string) (str
 	return token, sess, nil
 }
 
+// whyRefused says why no session was stored for user.
+func whyRefused(ctx context.Context, tx *sql.Tx, user User) error {
+	current, err := getUser(ctx, tx, user.ID)
+	if err != nil {
+		return err
+	}
+	if !current.Active() {
+		return ErrNoUser
+	}
+	return ErrKeyChanged
+}
+
 // Lookup returns the session token belongs to and its user, or ErrNoSession.
-// Use pushes the expiry back, at most once per touchInterval.
+// A session begun with an older key, or whose user is deactivated, is
+// refused too. Use pushes the expiry back, at most once per touchInterval.
 //
 // The token is found by its hash, so how long the search takes says nothing
 // useful about the token.
 func (s *Sessions) Lookup(ctx context.Context, token string) (User, Session, error) {
-	var user User
 	var sess Session
-	var created, lastUsed, expires, userCreated, keyIssued int64
-	err := s.db.QueryRowContext(ctx, lookupSessionSQL, digest(token)).Scan(
-		&sess.ID, &sess.UserID, &sess.Device, &created, &lastUsed, &expires,
-		&user.Name, &user.IsRoot, &userCreated, &keyIssued)
+	var created, lastUsed, expires int64
+	user, err := scanUser(
+		s.db.QueryRowContext(ctx, lookupSessionSQL, digest(token)),
+		&sess.ID,
+		&sess.Device,
+		&created,
+		&lastUsed,
+		&expires,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, Session{}, ErrNoSession
 	}
@@ -114,8 +148,7 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (User, Session, err
 		}
 	}
 
-	user.ID = sess.UserID
-	user.CreatedAt, user.KeyIssuedAt = time.UnixMilli(userCreated), time.UnixMilli(keyIssued)
+	sess.UserID = user.ID
 	sess.CreatedAt, sess.LastUsedAt, sess.ExpiresAt = time.UnixMilli(created), time.UnixMilli(lastUsed), time.UnixMilli(expires)
 	return user, sess, nil
 }

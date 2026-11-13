@@ -61,14 +61,14 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	// The username is checked first: it is no secret, so a typo in it
 	// shouldn't count as a guess at the code.
 	if err := auth.CheckUsername(name); err != nil {
-		s.show(w, r, http.StatusBadRequest, setupPage{Username: name, Error: "A username is 1 to 32 letters, digits, dots, underscores or hyphens."})
+		s.show(w, r, http.StatusBadRequest, setupPage{Username: name, Error: invalidUsername})
 		return
 	}
 
 	client := s.clientKey(r)
 	if wait, ok := s.limiter.Allow(setupAccount, client); !ok {
-		setRetryAfter(w, wait)
-		s.show(w, r, http.StatusTooManyRequests, setupPage{Username: name, Error: tooManyAttempts})
+		secs := setRetryAfter(w, wait)
+		s.show(w, r, http.StatusTooManyRequests, setupPage{Username: name, Error: tooManyAttemptsFor(secs)})
 		return
 	}
 
@@ -100,12 +100,14 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	s.limiter.Success(setupAccount, client)
 	s.log.InfoContext(r.Context(), "root account created", "user_id", user.ID)
 
-	// The key is shown even if signing in fails, since it can't be shown
-	// again; Continue then leads to the sign-in page instead.
-	next := "/"
-	if err := s.startSession(w, r, user); err != nil {
+	sess, err := s.startSession(w, r, user)
+	if err != nil {
+		// With no session to hold the key for, this answer is the only place
+		// left to show it, so it is shown here rather than lost, in the
+		// signed-out layout; Continue then leads to the sign-in page.
 		s.log.ErrorContext(r.Context(), "sign in after setup", "error", err)
-		next = "/sign-in"
+		s.show(w, r, http.StatusOK, keyPage{newKey: newKey{Owner: user.Name, Key: key, IsOwn: true}, Next: "/sign-in"})
+		return
 	}
-	s.show(w, r, http.StatusOK, keyPage{Username: user.Name, Key: key, Next: next})
+	s.redirectToKey(w, r, sess.ID, keyPage{newKey: newKey{Owner: user.Name, Key: key, IsOwn: true}, Next: "/"})
 }

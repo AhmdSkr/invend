@@ -57,6 +57,8 @@ type site struct {
 	log      *slog.Logger
 	mux      *http.ServeMux
 	setup    *setupState
+	keys     *onceStore[keyPage]
+	refusals *onceStore[refusal]
 }
 
 // Routes returns every route, wrapped in the protections every response gets.
@@ -85,6 +87,8 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 		log:      o.Logger,
 		mux:      http.NewServeMux(),
 		setup:    newSetupState(done),
+		keys:     newKeyStore(maxWaitingKeys),
+		refusals: newRefusalStore(maxWaitingRefusals),
 	}
 	if !done {
 		o.Logger.Info("no root account yet: open /setup in a browser and enter the setup code", "setup_code", s.setup.code)
@@ -99,10 +103,17 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m.HandleFunc("POST /sign-in", s.signInSubmit)
 	m.Handle("POST /sign-out", s.requireSession(s.signOut))
 	m.Handle("GET /{$}", s.requireSession(s.home))
+	m.Handle("GET /key", s.requireSession(s.showKey))
 	m.Handle("GET /account", s.requireSession(s.account))
 	m.Handle("POST /account/sessions/{id}/end", s.requireSession(s.endSession))
 	m.Handle("POST /account/sessions/end-others", s.requireSession(s.endOtherSessions))
 	m.Handle("POST /account/key", s.requireSession(s.replaceKey))
+	m.Handle("GET /users", s.requireRoot(s.listUsers))
+	m.Handle("POST /users", s.requireRoot(s.addUser))
+	m.Handle("POST /users/{id}/rename", s.requireRoot(s.renameUser))
+	m.Handle("POST /users/{id}/deactivate", s.requireRoot(s.deactivateUser))
+	m.Handle("POST /users/{id}/reactivate", s.requireRoot(s.reactivateUser))
+	m.Handle("POST /users/{id}/key", s.requireRoot(s.newUserKey))
 	return s, nil
 }
 
@@ -117,39 +128,64 @@ func (s *site) handler() http.Handler {
 
 // ServeHTTP routes a request. Before setup every page but /health and the
 // static files leads to /setup. A path no route has, under any method, gets
-// the error page; a known path with the wrong method keeps the mux's 405.
+// the error page; a page's path with the wrong method gets it too, as a 405
+// naming the methods it takes. /health and the static files are not pages,
+// so they keep the mux's plain-text 405.
 func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !s.setup.done.Load() && !servedBeforeSetup(r.URL.Path) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
-	if _, pattern := s.mux.Handler(r); pattern == "" && !s.pathRouted(r) {
-		s.notFound(w, r)
-		return
+	if _, pattern := s.mux.Handler(r); pattern == "" {
+		allowed := s.allowedMethods(r)
+		switch {
+		case len(allowed) == 0:
+			s.notFound(w, r)
+			return
+		case !isDataPath(r.URL.Path):
+			s.methodNotAllowed(w, r, allowed)
+			return
+		}
 	}
 	s.mux.ServeHTTP(w, r)
 }
 
 func servedBeforeSetup(path string) bool {
-	return path == "/health" || path == "/setup" || strings.HasPrefix(path, staticPrefix)
+	return isDataPath(path) || path == "/setup"
 }
 
-// pathRouted reports whether any route serves r's path under another method.
-// Every route is GET or POST, so asking for those two covers them all.
-func (s *site) pathRouted(r *http.Request) bool {
+// isDataPath reports whether path is answered as plain data, never as a
+// page: the health check and the static files.
+func isDataPath(path string) bool {
+	return path == "/health" || strings.HasPrefix(path, staticPrefix)
+}
+
+// allowedMethods lists the methods some route serves r's path under, as an
+// Allow header names them; none when no route has the path. Every route is
+// GET or POST, so asking for those two covers them all, and a GET route
+// serves HEAD too.
+func (s *site) allowedMethods(r *http.Request) []string {
+	var allowed []string
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		probe := r.WithContext(r.Context())
 		probe.Method = method
-		if _, pattern := s.mux.Handler(probe); pattern != "" {
-			return true
+		if _, pattern := s.mux.Handler(probe); pattern == "" {
+			continue
+		}
+		allowed = append(allowed, method)
+		if method == http.MethodGet {
+			allowed = append(allowed, http.MethodHead)
 		}
 	}
-	return false
+	return allowed
 }
 
-// The CSP allows no inline script or style. img-src takes data: because the
-// compiled daisyUI stylesheet draws its tooltip arrow with a data: SVG mask.
-const contentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+// The CSP allows no inline script or style. Scripts load only from this
+// origin, and the only requests they may make go back to it: htmx fetching
+// part of a page. img-src takes data: because the compiled daisyUI stylesheet
+// draws its tooltip arrow with a data: SVG mask.
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+	"connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

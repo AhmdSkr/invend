@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 var keyPattern = regexp.MustCompile(`^inu_[0-9a-f]{64}$`)
@@ -24,7 +27,7 @@ func TestUsersSchemaHoldsOneRootAndNamesUniqueIgnoringCase(t *testing.T) {
 		t.Error("an empty name was stored")
 	}
 
-	newSession(t, d, root.ID)
+	newSession(t, d, root)
 	exec(t, d, "DELETE FROM users WHERE id = ?", root.ID)
 	if n := count(t, d, "sessions"); n != 0 {
 		t.Errorf("deleting the user left %d sessions", n)
@@ -77,10 +80,303 @@ func TestCreateRootRefusesAnInvalidName(t *testing.T) {
 	}
 }
 
+func TestAddCreatesAUserWhoIsNotRoot(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	newRoot(t, d)
+
+	user, key, err := users.Add(t.Context(), "Ann")
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if !keyPattern.MatchString(key) {
+		t.Errorf("key %q is not inu_ and 64 lower-case hex", key)
+	}
+	if user.ID == 0 || user.Name != "Ann" || user.IsRoot || user.KeyVersion != 1 || !user.Active() {
+		t.Errorf("user = %+v, want active non-root Ann at key version 1", user)
+	}
+	if got, err := users.Authenticate(t.Context(), "ann", key); err != nil || got != user {
+		t.Errorf("Authenticate = %+v, %v; want %+v", got, err, user)
+	}
+
+	tests := []struct {
+		name    string
+		user    string
+		wantErr error
+	}{
+		{"name taken in another case", "ANN", ErrNameTaken},
+		{"root's name", "Root", ErrNameTaken},
+		{"invalid name", "ann b", ErrInvalidUsername},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, _, err := users.Add(t.Context(), tt.user); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Add(%q) = %v, want %v", tt.user, err, tt.wantErr)
+			}
+		})
+	}
+	if n := count(t, d, "users"); n != 2 {
+		t.Errorf("%d users stored, want 2", n)
+	}
+}
+
+func TestGetReturnsOneUser(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	root, _ := newRoot(t, d)
+	ann, _ := newUser(t, d, "ann")
+
+	for _, want := range []User{root, ann} {
+		if got, err := users.Get(t.Context(), want.ID); err != nil || got != want {
+			t.Errorf("Get(%d) = %+v, %v; want %+v", want.ID, got, err, want)
+		}
+	}
+	if _, err := users.Get(t.Context(), ann.ID+1); !errors.Is(err, ErrNoUser) {
+		t.Errorf("Get of an unknown ID = %v, want ErrNoUser", err)
+	}
+}
+
+func TestListOrdersUsersByID(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	newRoot(t, d)
+	for _, name := range []string{"carol", "Bob", "alice", "Dave"} {
+		newUser(t, d, name)
+	}
+
+	tests := []struct {
+		name   string
+		offset int
+		limit  int
+		want   []string
+	}{
+		{"everyone", 0, 10, []string{"root", "carol", "Bob", "alice", "Dave"}},
+		{"first page", 0, 2, []string{"root", "carol"}},
+		{"second page", 2, 2, []string{"Bob", "alice"}},
+		{"past the end", 5, 2, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page, total, err := users.List(t.Context(), tt.offset, tt.limit)
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			got := []string{}
+			for _, u := range page {
+				got = append(got, u.Name)
+			}
+			if !slices.Equal(got, tt.want) || total != 5 {
+				t.Errorf("List = %v of %d, want %v of 5", got, total, tt.want)
+			}
+		})
+	}
+
+	bad := []struct {
+		name          string
+		offset, limit int
+	}{
+		{"negative offset", -1, 10},
+		{"zero limit", 0, 0},
+		{"negative limit", 0, -1},
+	}
+	for _, tt := range bad {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, _, err := users.List(t.Context(), tt.offset, tt.limit); err == nil {
+				t.Error("List succeeded, want an error")
+			}
+		})
+	}
+}
+
+func TestRenameKeepsTheUsersIDSessionsAndKey(t *testing.T) {
+	d := openDB(t)
+	users, sessions := NewUsers(d), NewSessions(d)
+	root, _ := newRoot(t, d)
+	ann, key := newUser(t, d, "ann")
+	newUser(t, d, "bob")
+	token, _ := newSession(t, d, ann)
+
+	if err := users.Rename(t.Context(), ann.ID, "Anna"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	got, err := users.Authenticate(t.Context(), "anna", key)
+	if err != nil || got.ID != ann.ID || got.Name != "Anna" {
+		t.Errorf("Authenticate as Anna = %+v, %v; want ann's ID under the new name", got, err)
+	}
+	if _, _, err := sessions.Lookup(t.Context(), token); err != nil {
+		t.Errorf("session after rename: %v", err)
+	}
+	if err := users.Rename(t.Context(), ann.ID, "ANNA"); err != nil {
+		t.Errorf("changing only the case of the own name = %v, want nil", err)
+	}
+
+	tests := []struct {
+		name    string
+		id      int64
+		newName string
+		wantErr error
+	}{
+		{"root", root.ID, "boss", ErrIsRoot},
+		{"name taken in another case", ann.ID, "BOB", ErrNameTaken},
+		{"root's name", ann.ID, "root", ErrNameTaken},
+		{"invalid name", ann.ID, "ann b", ErrInvalidUsername},
+		{"unknown user", ann.ID + 10, "zed", ErrNoUser},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := users.Rename(t.Context(), tt.id, tt.newName); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Rename = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+	if got, err := users.Get(t.Context(), ann.ID); err != nil || got.Name != "ANNA" {
+		t.Errorf("after refused renames, user = %+v, %v; want ANNA", got, err)
+	}
+}
+
+func TestDeactivateStopsSignInAndKeepsTheFirstTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := openDB(t)
+		users := NewUsers(d)
+		root, _ := newRoot(t, d)
+		ann, key := newUser(t, d, "ann")
+		newSession(t, d, ann)
+		newSession(t, d, ann)
+		newSession(t, d, root)
+
+		if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+			t.Fatalf("Deactivate: %v", err)
+		}
+		first := time.Now()
+		time.Sleep(time.Hour)
+		if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+			t.Errorf("second Deactivate = %v, want nil", err)
+		}
+		got, err := users.Get(t.Context(), ann.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Active() || !got.DeactivatedAt.Equal(first) {
+			t.Errorf("deactivated at %v, want the first time, %v", got.DeactivatedAt, first)
+		}
+		if n := count(t, d, "sessions"); n != 1 {
+			t.Errorf("%d sessions left, want only root's", n)
+		}
+		if _, err := users.Authenticate(t.Context(), "ann", key); !errors.Is(err, ErrBadCredentials) {
+			t.Errorf("Authenticate = %v, want ErrBadCredentials", err)
+		}
+
+		if err := users.Deactivate(t.Context(), root.ID); !errors.Is(err, ErrIsRoot) {
+			t.Errorf("Deactivate root = %v, want ErrIsRoot", err)
+		}
+		if err := users.Deactivate(t.Context(), ann.ID+1); !errors.Is(err, ErrNoUser) {
+			t.Errorf("Deactivate an unknown user = %v, want ErrNoUser", err)
+		}
+	})
+}
+
+func TestReactivateIssuesANewKey(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	root, _ := newRoot(t, d)
+	ann, oldKey := newUser(t, d, "ann")
+
+	refused := []struct {
+		name    string
+		id      int64
+		wantErr error
+	}{
+		{"active user", ann.ID, ErrActive},
+		{"root", root.ID, ErrIsRoot},
+		{"unknown user", ann.ID + 1, ErrNoUser},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := users.Reactivate(t.Context(), tt.id); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Reactivate = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+
+	if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	key, err := users.Reactivate(t.Context(), ann.ID)
+	if err != nil {
+		t.Fatalf("Reactivate: %v", err)
+	}
+	if !keyPattern.MatchString(key) || key == oldKey {
+		t.Errorf("new key %q is malformed or unchanged", key)
+	}
+	got, err := users.Authenticate(t.Context(), "ann", key)
+	if err != nil {
+		t.Fatalf("new key: %v", err)
+	}
+	if !got.Active() || got.KeyVersion != ann.KeyVersion+1 {
+		t.Errorf("user = %+v, want active at key version %d", got, ann.KeyVersion+1)
+	}
+	if _, err := users.Authenticate(t.Context(), "ann", oldKey); !errors.Is(err, ErrBadCredentials) {
+		t.Errorf("old key: %v, want ErrBadCredentials", err)
+	}
+}
+
+func TestIssueKeyReplacesAnotherUsersKeyAndEndsTheirSessions(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	root, _ := newRoot(t, d)
+	ann, oldKey := newUser(t, d, "ann")
+	bob, _ := newUser(t, d, "bob")
+	newSession(t, d, ann)
+	newSession(t, d, ann)
+	newSession(t, d, root)
+
+	key, err := users.IssueKey(t.Context(), ann.ID)
+	if err != nil {
+		t.Fatalf("IssueKey: %v", err)
+	}
+	if !keyPattern.MatchString(key) || key == oldKey {
+		t.Errorf("new key %q is malformed or unchanged", key)
+	}
+	got, err := users.Authenticate(t.Context(), "ann", key)
+	if err != nil || got.KeyVersion != ann.KeyVersion+1 {
+		t.Errorf("new key = %+v, %v; want key version %d", got, err, ann.KeyVersion+1)
+	}
+	if _, err := users.Authenticate(t.Context(), "ann", oldKey); !errors.Is(err, ErrBadCredentials) {
+		t.Errorf("old key: %v, want ErrBadCredentials", err)
+	}
+	if n := count(t, d, "sessions"); n != 1 {
+		t.Errorf("%d sessions left, want only root's", n)
+	}
+
+	if err := users.Deactivate(t.Context(), bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		id      int64
+		wantErr error
+	}{
+		{"root", root.ID, ErrIsRoot},
+		{"deactivated user", bob.ID, ErrDeactivated},
+		{"unknown user", bob.ID + 1, ErrNoUser},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := users.IssueKey(t.Context(), tt.id); !errors.Is(err, tt.wantErr) {
+				t.Errorf("IssueKey = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestAuthenticate(t *testing.T) {
 	d := openDB(t)
 	root, key := newRoot(t, d)
 	otherKey, _ := newKey()
+	gone, goneKey := newUser(t, d, "gone")
+	if err := NewUsers(d).Deactivate(t.Context(), gone.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name    string
@@ -94,6 +390,7 @@ func TestAuthenticate(t *testing.T) {
 		{"unknown name", "nobody", key, ErrBadCredentials},
 		{"empty key", "root", "", ErrBadCredentials},
 		{"empty name", "", key, ErrBadCredentials},
+		{"deactivated user with the right key", "gone", goneKey, ErrBadCredentials},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,8 +398,8 @@ func TestAuthenticate(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Authenticate = %v, want %v", err, tt.wantErr)
 			}
-			if tt.wantErr == nil && (user.ID != root.ID || user.Name != "root" || !user.IsRoot) {
-				t.Errorf("user = %+v, want root", user)
+			if tt.wantErr == nil && user != root {
+				t.Errorf("user = %+v, want %+v", user, root)
 			}
 			if tt.wantErr != nil && err.Error() != ErrBadCredentials.Error() {
 				t.Errorf("error %q says more than %q", err, ErrBadCredentials)
@@ -115,8 +412,8 @@ func TestReplaceKeyEndsEveryOtherSession(t *testing.T) {
 	d := openDB(t)
 	users, sessions := NewUsers(d), NewSessions(d)
 	root, oldKey := newRoot(t, d)
-	keepToken, keep := newSession(t, d, root.ID)
-	otherToken, _ := newSession(t, d, root.ID)
+	keepToken, keep := newSession(t, d, root)
+	otherToken, _ := newSession(t, d, root)
 
 	fresh, err := users.ReplaceKey(t.Context(), root.ID, keep.ID)
 	if err != nil {
@@ -131,14 +428,24 @@ func TestReplaceKeyEndsEveryOtherSession(t *testing.T) {
 	if _, err := users.Authenticate(t.Context(), "root", fresh); err != nil {
 		t.Errorf("new key: %v", err)
 	}
-	if _, _, err := sessions.Lookup(t.Context(), keepToken); err != nil {
-		t.Errorf("kept session: %v", err)
+	if user, _, err := sessions.Lookup(t.Context(), keepToken); err != nil || user.KeyVersion != root.KeyVersion+1 {
+		t.Errorf("kept session = %+v, %v; want it moved to key version %d", user, err, root.KeyVersion+1)
 	}
 	if _, _, err := sessions.Lookup(t.Context(), otherToken); !errors.Is(err, ErrNoSession) {
 		t.Errorf("other session: %v, want ErrNoSession", err)
 	}
+	if n := count(t, d, "sessions"); n != 1 {
+		t.Errorf("%d sessions left, want only the kept one", n)
+	}
 
-	if _, err := users.ReplaceKey(t.Context(), root.ID+1, 0); !errors.Is(err, ErrNoUser) {
+	gone, _ := newUser(t, d, "gone")
+	if err := users.Deactivate(t.Context(), gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.ReplaceKey(t.Context(), gone.ID, 0); !errors.Is(err, ErrDeactivated) {
+		t.Errorf("ReplaceKey for a deactivated user = %v, want ErrDeactivated", err)
+	}
+	if _, err := users.ReplaceKey(t.Context(), gone.ID+1, 0); !errors.Is(err, ErrNoUser) {
 		t.Errorf("ReplaceKey for an unknown user = %v, want ErrNoUser", err)
 	}
 }
@@ -151,8 +458,8 @@ func TestResetRootKeyEndsEveryRootSession(t *testing.T) {
 	}
 
 	root, oldKey := newRoot(t, d)
-	newSession(t, d, root.ID)
-	newSession(t, d, root.ID)
+	newSession(t, d, root)
+	newSession(t, d, root)
 
 	key, err := users.ResetRootKey(t.Context())
 	if err != nil {
@@ -161,8 +468,8 @@ func TestResetRootKeyEndsEveryRootSession(t *testing.T) {
 	if !keyPattern.MatchString(key) || key == oldKey {
 		t.Errorf("new key %q is malformed or unchanged", key)
 	}
-	if _, err := users.Authenticate(t.Context(), "root", key); err != nil {
-		t.Errorf("new key: %v", err)
+	if got, err := users.Authenticate(t.Context(), "root", key); err != nil || got.KeyVersion != root.KeyVersion+1 {
+		t.Errorf("new key = %+v, %v; want key version %d", got, err, root.KeyVersion+1)
 	}
 	if _, err := users.Authenticate(t.Context(), "root", oldKey); !errors.Is(err, ErrBadCredentials) {
 		t.Errorf("old key: %v, want ErrBadCredentials", err)
