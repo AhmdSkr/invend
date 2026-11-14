@@ -83,8 +83,9 @@ func TestAccountChangesAreConfirmedInADialog(t *testing.T) {
 			wantConfirmDialog(t, body, tt.dialog)
 		})
 	}
-	if n := strings.Count(body, `<form method="post" action="/account`); n != len(tests) {
-		t.Errorf("%d account forms, want only the %d confirmed ones", n, len(tests))
+	// The new token form is the one account form posted without a dialog.
+	if n := strings.Count(body, `<form method="post" action="/account`) - 1; n != len(tests) {
+		t.Errorf("%d account forms besides the new token form, want only the %d confirmed ones", n, len(tests))
 	}
 	if strings.Contains(body, "<details") {
 		t.Error("the account page still has a dropdown")

@@ -1,5 +1,6 @@
 {{define "page"}}{{template "layout" .}}{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* Each change is confirmed in a modal <dialog>, as on the users page: its
      button opens it through an invoker command (command/commandfor), or
@@ -81,6 +82,44 @@
   </div>
 </div>
 
+{{/* The viewer's API tokens. Making one is a plain form post, answered by
+     the page that shows the token once; a refusal comes back here as a
+     toast, with the label, scope and expiry as sent. The table pages on its own, as
+     tokens.page in the address. */}}
+<div class="card bg-base-100 border border-base-300 shadow-sm mb-4">
+  <div class="p-4 border-b border-base-300">
+    <h2 class="font-semibold">API tokens</h2>
+    <p class="text-sm text-base-content/70">A program uses a token to reach Invend as you. Each is shown once, when it is made.</p>
+  </div>
+  <form method="post" action="/account/tokens" class="flex flex-col gap-x-3 p-4 border-b border-base-300 sm:flex-row sm:flex-wrap sm:items-end">
+    <fieldset class="fieldset min-w-0 sm:flex-1">
+      <label for="token-label" class="fieldset-legend">Label</label>
+      <input type="text" id="token-label" name="label" value="{{.TokenLabel}}" placeholder="What the token is for"
+             autocomplete="off" spellcheck="false" maxlength="64" required class="input input-sm w-full">
+    </fieldset>
+    <fieldset class="fieldset">
+      <label for="token-scope" class="fieldset-legend">Scope</label>
+      <select id="token-scope" name="scope" class="select select-sm w-full sm:w-40">
+        <option value="read"{{if eq .TokenScope "read"}} selected{{end}}>Read</option>
+        <option value="read-write"{{if eq .TokenScope "read-write"}} selected{{end}}>Read and write</option>
+      </select>
+    </fieldset>
+    <fieldset class="fieldset">
+      <label for="token-expiry" class="fieldset-legend">Expires</label>
+      <select id="token-expiry" name="expiry" class="select select-sm w-full sm:w-36">
+        <option value="30"{{if eq .TokenExpiry "30"}} selected{{end}}>In 30 days</option>
+        <option value="90"{{if eq .TokenExpiry "90"}} selected{{end}}>In 90 days</option>
+        <option value="365"{{if eq .TokenExpiry "365"}} selected{{end}}>In 365 days</option>
+        <option value="never"{{if eq .TokenExpiry "never"}} selected{{end}}>Never</option>
+      </select>
+    </fieldset>
+    <div class="py-1">
+      <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">Make token</button>
+    </div>
+  </form>
+  <div id="table-tokens">{{template "table-tokens" .}}</div>
+</div>
+
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4">
     <div>
@@ -102,3 +141,5 @@
   </div>
 </div>
 {{end}}
+
+{{define "table-tokens"}}{{template "tokens-table" .Tokens}}{{end}}

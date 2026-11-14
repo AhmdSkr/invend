@@ -279,7 +279,7 @@ func TestUserChangesAreConfirmedInADialog(t *testing.T) {
 		}},
 		{name: "deactivate", dialog: confirmDialog{
 			id: "confirm-deactivate-7", trigger: "Deactivate", title: "Deactivate user",
-			says: "alice is signed out everywhere", action: userPath(7, "deactivate"), confirm: "btn-error",
+			says: "alice is signed out everywhere, their API tokens are revoked", action: userPath(7, "deactivate"), confirm: "btn-error",
 		}},
 		{name: "new key in another row", dialog: confirmDialog{
 			id: "confirm-new-key-8", trigger: "New key", title: "Issue a new key",
@@ -291,7 +291,7 @@ func TestUserChangesAreConfirmedInADialog(t *testing.T) {
 		}},
 		{name: "reactivate", dialog: confirmDialog{
 			id: "confirm-reactivate-9", trigger: "Reactivate", title: "Reactivate user",
-			says: "carol", action: userPath(9, "reactivate"), confirm: "btn-primary",
+			says: "carol gets a new key to sign in with. Their old key and their API tokens stay invalid.", action: userPath(9, "reactivate"), confirm: "btn-primary",
 		}},
 	}
 	for _, tt := range tests {
@@ -305,6 +305,12 @@ func TestUserChangesAreConfirmedInADialog(t *testing.T) {
 	}
 	if strings.Contains(body, `id="confirm-reactivate-7"`) || strings.Contains(body, `id="confirm-deactivate-9"`) {
 		t.Error("a user is offered the change that does not fit their state")
+	}
+	// Every user, root too, has a link to their tokens.
+	for _, id := range []int64{1, 7, 8, 9} {
+		if !strings.Contains(body, `<a href="`+userTokensPath(id)+`" class="btn btn-xs btn-ghost">Tokens</a>`) {
+			t.Errorf("user %d has no Tokens link", id)
+		}
 	}
 }
 

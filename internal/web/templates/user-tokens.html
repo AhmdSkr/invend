@@ -1,0 +1,19 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{end}}
+{{define "content"}}
+{{/* Root's view of one user's API tokens, under Users: root may revoke any of
+     them but never makes one for someone else. */}}
+<div class="dot-grid" aria-hidden="true"></div>
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-base-300">
+    <div class="min-w-0">
+      <h2 class="font-semibold break-words">API tokens of {{.User.Name}}</h2>
+      <p class="text-sm text-base-content/70">Only {{.User.Name}} makes tokens, from their Account page. Revoke any that should stop working.</p>
+    </div>
+    <a href="/users" class="btn btn-sm ml-auto">Back to Users</a>
+  </div>
+  <div id="table-tokens">{{template "table-tokens" .}}</div>
+</div>
+{{end}}
+
+{{define "table-tokens"}}{{template "tokens-table" .Tokens}}{{end}}

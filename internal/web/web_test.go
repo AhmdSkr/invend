@@ -44,7 +44,7 @@ func newRoutes(t *testing.T, d *db.DB, check func(context.Context) error, logger
 	if d == nil {
 		d = openDB(t)
 	}
-	h, err := Routes(t.Context(), Options{Check: check, Users: auth.NewUsers(d), Sessions: auth.NewSessions(d), Logger: logger})
+	h, err := Routes(t.Context(), Options{Check: check, Users: auth.NewUsers(d), Sessions: auth.NewSessions(d), Tokens: auth.NewTokens(d), Logger: logger})
 	if err != nil {
 		t.Fatalf("Routes: %v", err)
 	}
@@ -249,6 +249,7 @@ type testSite struct {
 	site     *site
 	db       *db.DB
 	sessions *auth.Sessions
+	tokens   *auth.Tokens
 	logs     *bytes.Buffer
 }
 
@@ -261,8 +262,10 @@ func newSite(t *testing.T) *testSite {
 func siteOver(t *testing.T, d *db.DB) *testSite {
 	t.Helper()
 	var logs bytes.Buffer
-	sessions := auth.NewSessions(d)
-	st, err := buildSite(t.Context(), Options{Check: d.Check, Users: auth.NewUsers(d), Sessions: sessions, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	sessions, tokens := auth.NewSessions(d), auth.NewTokens(d)
+	st, err := buildSite(t.Context(), Options{
+		Check: d.Check, Users: auth.NewUsers(d), Sessions: sessions, Tokens: tokens, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+	})
 	if err != nil {
 		t.Fatalf("buildSite: %v", err)
 	}
@@ -271,6 +274,7 @@ func siteOver(t *testing.T, d *db.DB) *testSite {
 		site:     st,
 		db:       d,
 		sessions: sessions,
+		tokens:   tokens,
 		logs:     &logs,
 	}
 }

@@ -12,8 +12,21 @@ func (s *site) home(w http.ResponseWriter, r *http.Request) {
 	s.show(w, r, http.StatusOK, homePage{viewer: viewerOf(r.Context())})
 }
 
+// account shows the account page, saying why a new token was refused in a
+// toast when one waits to be shown.
 func (s *site) account(w http.ResponseWriter, r *http.Request) {
 	who, _ := userFrom(r.Context())
+	p := accountPage{TokenScope: string(auth.ScopeRead), TokenExpiry: "90"}
+	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(accountPath)); ok {
+		p.Toasts = []toast{{Text: re.message, IsError: true}}
+		p.TokenLabel = re.refill
+		if scope, ok := re.picks["scope"]; ok {
+			p.TokenScope = scope
+		}
+		if expiry, ok := re.picks["expiry"]; ok {
+			p.TokenExpiry = expiry
+		}
+	}
 	sessions, err := s.sessions.List(r.Context(), who.user.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -29,7 +42,15 @@ func (s *site) account(w http.ResponseWriter, r *http.Request) {
 			Current:  sess.ID == who.session.ID,
 		})
 	}
-	s.show(w, r, http.StatusOK, accountPage{viewer: viewerOf(r.Context()), Sessions: rows})
+	tokens, err := s.tokenTable(r, who.user.ID, accountPath+"/tokens", "")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p.viewer = viewerOf(r.Context())
+	p.Sessions = rows
+	p.Tokens = tokens
+	s.showTables(w, r, http.StatusOK, p, tokensTable)
 }
 
 // endSession ends one of the user's sessions. One that has already ended, or

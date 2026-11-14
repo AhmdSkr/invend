@@ -43,6 +43,7 @@ type Options struct {
 	Check    func(context.Context) error
 	Users    *auth.Users
 	Sessions *auth.Sessions
+	Tokens   *auth.Tokens
 	// TrustedProxies are the peers whose X-Forwarded-For names the client.
 	TrustedProxies []netip.Prefix
 	Logger         *slog.Logger
@@ -50,15 +51,17 @@ type Options struct {
 
 // site is the state the page handlers share.
 type site struct {
-	users    *auth.Users
-	sessions *auth.Sessions
-	limiter  *throttle.Limiter
-	trusted  []netip.Prefix
-	log      *slog.Logger
-	mux      *http.ServeMux
-	setup    *setupState
-	keys     *onceStore[keyPage]
-	refusals *onceStore[refusal]
+	users     *auth.Users
+	sessions  *auth.Sessions
+	tokens    *auth.Tokens
+	limiter   *throttle.Limiter
+	trusted   []netip.Prefix
+	log       *slog.Logger
+	mux       *http.ServeMux
+	setup     *setupState
+	keys      *onceStore[keyPage]
+	newTokens *onceStore[tokenPage]
+	refusals  *onceStore[refusal]
 }
 
 // Routes returns every route, wrapped in the protections every response gets.
@@ -80,15 +83,17 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 		return nil, fmt.Errorf("routes: %w", err)
 	}
 	s := &site{
-		users:    o.Users,
-		sessions: o.Sessions,
-		limiter:  throttle.New(o.Logger),
-		trusted:  o.TrustedProxies,
-		log:      o.Logger,
-		mux:      http.NewServeMux(),
-		setup:    newSetupState(done),
-		keys:     newKeyStore(maxWaitingKeys),
-		refusals: newRefusalStore(maxWaitingRefusals),
+		users:     o.Users,
+		sessions:  o.Sessions,
+		tokens:    o.Tokens,
+		limiter:   throttle.New(o.Logger),
+		trusted:   o.TrustedProxies,
+		log:       o.Logger,
+		mux:       http.NewServeMux(),
+		setup:     newSetupState(done),
+		keys:      newKeyStore(maxWaitingKeys),
+		newTokens: newTokenStore(maxWaitingTokens),
+		refusals:  newRefusalStore(maxWaitingRefusals),
 	}
 	if !done {
 		o.Logger.Info("no root account yet: open /setup in a browser and enter the setup code", "setup_code", s.setup.code)
@@ -108,12 +113,17 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m.Handle("POST /account/sessions/{id}/end", s.requireSession(s.endSession))
 	m.Handle("POST /account/sessions/end-others", s.requireSession(s.endOtherSessions))
 	m.Handle("POST /account/key", s.requireSession(s.replaceKey))
+	m.Handle("POST /account/tokens", s.requireSession(s.createToken))
+	m.Handle("POST /account/tokens/{tid}/revoke", s.requireSession(s.revokeOwnToken))
+	m.Handle("GET /token", s.requireSession(s.showToken))
 	m.Handle("GET /users", s.requireRoot(s.listUsers))
 	m.Handle("POST /users", s.requireRoot(s.addUser))
 	m.Handle("POST /users/{id}/rename", s.requireRoot(s.renameUser))
 	m.Handle("POST /users/{id}/deactivate", s.requireRoot(s.deactivateUser))
 	m.Handle("POST /users/{id}/reactivate", s.requireRoot(s.reactivateUser))
 	m.Handle("POST /users/{id}/key", s.requireRoot(s.newUserKey))
+	m.Handle("GET /users/{id}/tokens", s.requireRoot(s.listUserTokens))
+	m.Handle("POST /users/{id}/tokens/{tid}/revoke", s.requireRoot(s.revokeUserToken))
 	return s, nil
 }
 

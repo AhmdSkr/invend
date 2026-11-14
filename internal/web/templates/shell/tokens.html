@@ -1,0 +1,85 @@
+{{/* tokens-table lists one user's API tokens and its pager, given a
+     tokenList (see pages.go): the account page shows the viewer's own, and
+     root's page of a user's tokens shows that user's. A page holding it
+     defines "table-tokens" as {{template "tokens-table" .Tokens}}, so htmx
+     turning its pages gets this alone.
+
+     A live token's Revoke opens a modal <dialog> of its row's own through
+     its button's invoker command (command/commandfor), or dialog-commands.js
+     where the browser lacks those, and only the Confirm there posts, with
+     the table's page so the answer returns to it. A dialog inherits the
+     cell's nowrap and right alignment, so its box resets both.
+
+     The table lays out fixed: every column but the label has a set width
+     and the label takes the rest, truncated, so no page or status moves the
+     columns. A token that no longer works holds an invisible stand-in of
+     the Revoke button, so its row is as tall as a live one. The time
+     columns show only where there is room for their widths beside the
+     label; below that their values stack under it. */}}
+{{define "tokens-table"}}
+  <div class="overflow-x-auto">
+  <table class="table table-fixed">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th>Label</th>
+        {{/* Status comes right after the label, as on the users table, so a
+             phone shows it beside the label without scrolling sideways. */}}
+        <th class="w-24">Status</th>
+        <th class="hidden sm:table-cell w-32">Scope</th>
+        <th class="hidden xl:table-cell w-40 px-2 text-right">Created</th>
+        <th class="hidden xl:table-cell w-40 px-2 text-right">Expires</th>
+        <th class="hidden xl:table-cell w-40 px-2 text-right">Last used</th>
+        <th class="w-24"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr class="hover{{if not .Live}} opacity-60{{end}}">
+        <td>
+          <span class="block truncate" title="{{.Label}}">{{.Label}}</span>
+          {{/* On a phone the scope and time columns are hidden and their
+               values stack here, wrapping rather than widening the table. */}}
+          <div class="xl:hidden mt-1 whitespace-normal text-xs tabular-nums text-base-content/70">
+            <div class="sm:hidden">{{.ScopeName}}</div>
+            <div>Created <time datetime="{{rfc3339 .Created}}">{{when .Created}}</time></div>
+            <div>Expires {{template "token-time" .Expires}}</div>
+            <div>Last used {{template "token-time" .LastUsed}}</div>
+          </div>
+        </td>
+        <td class="cell-tint {{.StatusTone}}">{{.StatusName}}</td>
+        <td class="hidden sm:table-cell">{{.ScopeName}}</td>
+        <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .Created}}">{{when .Created}}</time></td>
+        <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70">{{template "token-time" .Expires}}</td>
+        <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70">{{template "token-time" .LastUsed}}</td>
+        <td class="text-right">
+          {{if .Live}}
+          {{/* Light red fill, deep red label, as End and Deactivate. */}}
+          <button type="button" command="show-modal" commandfor="confirm-revoke-{{.ID}}" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Revoke</button>
+          <dialog id="confirm-revoke-{{.ID}}" class="modal" aria-labelledby="confirm-revoke-{{.ID}}-title">
+            <div class="modal-box whitespace-normal text-left">
+              <h3 id="confirm-revoke-{{.ID}}-title" class="text-lg font-bold">Revoke token</h3>
+              <p class="py-4 break-words">{{.Label}}{{with $.Owner}}, a token of {{.}},{{end}} stops working at once for any program using it. This cannot be undone.</p>
+              <div class="modal-action">
+                <button type="button" command="close" commandfor="confirm-revoke-{{.ID}}" class="btn btn-sm">Cancel</button>
+                <form method="post" action="{{$.Base}}/{{.ID}}/revoke"><input type="hidden" name="tokens.page" value="{{$.Pager.Page}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+              </div>
+            </div>
+            <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+          </dialog>
+          {{else}}
+          <span class="btn btn-xs invisible" aria-hidden="true">Revoke</span>
+          {{end}}
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="7" class="text-center text-base-content/60 py-12">{{if .Owner}}{{.Owner}} has no API tokens.{{else}}No API tokens yet. Make one to let a program use Invend as you.{{end}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+{{template "pager" .Pager}}
+{{end}}
+
+{{/* token-time shows a token's expiry or last use, given the time: "Never"
+     when it is zero. */}}
+{{define "token-time"}}{{if .IsZero}}Never{{else}}<time datetime="{{rfc3339 .}}">{{when .}}</time>{{end}}{{end}}

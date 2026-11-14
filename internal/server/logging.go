@@ -10,8 +10,9 @@ import (
 // logControl is how a handler speaks to the request log. It travels in the
 // request's context, so middleware wrapping the response can't get in the way.
 type logControl struct {
-	skip   bool
-	userID int64 // 0 while no one is signed in; IDs start at 1
+	skip    bool
+	userID  int64 // 0 while no one is signed in; IDs start at 1
+	tokenID int64 // 0 unless an API token was accepted
 }
 
 type logControlKey struct{}
@@ -29,6 +30,14 @@ func SkipRequestLog(ctx context.Context) {
 func LogUser(ctx context.Context, userID int64) {
 	if control, ok := ctx.Value(logControlKey{}).(*logControl); ok {
 		control.userID = userID
+	}
+}
+
+// LogToken names the API token that authenticated the current request, by ID
+// only: the token itself must never reach the log.
+func LogToken(ctx context.Context, tokenID int64) {
+	if control, ok := ctx.Value(logControlKey{}).(*logControl); ok {
+		control.tokenID = tokenID
 	}
 }
 
@@ -65,6 +74,9 @@ func logRequests(logger *slog.Logger) Middleware {
 			}
 			if control.userID != 0 {
 				attrs = append(attrs, "user_id", control.userID)
+			}
+			if control.tokenID != 0 {
+				attrs = append(attrs, "token_id", control.tokenID)
 			}
 			logger.InfoContext(r.Context(), "request", attrs...)
 		})

@@ -17,6 +17,9 @@ const invalidUsername = "A username is 1 to 32 letters, digits, dots, underscore
 // usersTable is the name of the paged users table.
 const usersTable = "users"
 
+// usersPath is the users page.
+const usersPath = "/users"
+
 const (
 	// refusalCookie names the waiting refusal to show.
 	refusalCookie = "__Host-refusal"
@@ -31,16 +34,25 @@ const (
 	maxRefilledName = 128
 )
 
-// refusal is a users-page change auth refused, waiting for the users page
-// the redirect leads to: what to say, and for a refused add, the name to
-// refill the form with.
+// refusal is a change auth refused, waiting for the page the redirect leads
+// to: what to say, the path of that page, so no other page takes it, the
+// text to refill the form with, such as the name of a refused add, and the
+// choices its selects had, by field name. A choice is kept only when it is
+// one the form offers, so the page never echoes what the request made up.
 type refusal struct {
 	message string
-	addName string
+	page    string
+	refill  string
+	picks   map[string]string
+}
+
+// refusalOn says whether a waiting refusal is for the page at path.
+func refusalOn(path string) func(refusal) bool {
+	return func(re refusal) bool { return re.page == path }
 }
 
 // newRefusalStore holds refusals between the POST that was refused and the
-// GET of the users page that says so, once.
+// GET of the page that says so, once.
 func newRefusalStore(limit int) *onceStore[refusal] {
 	return newOnceStore[refusal](refusalCookie, refusalWait, limit)
 }
@@ -64,9 +76,9 @@ func (s *site) requireRoot(next http.HandlerFunc) http.Handler {
 func (s *site) listUsers(w http.ResponseWriter, r *http.Request) {
 	p := usersPage{NewKey: s.takeUserKey(w, r)}
 	who, _ := userFrom(r.Context())
-	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, nil); ok {
+	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(usersPath)); ok {
 		p.Toasts = []toast{{Text: re.message, IsError: true}}
-		p.AddName = re.addName
+		p.AddName = re.refill
 	}
 	// The first page is read straight away: it is the one usually asked for,
 	// and its count places the pager for any other.
@@ -165,7 +177,13 @@ func (s *site) issueUserKey(w http.ResponseWriter, r *http.Request, issue func(c
 // userID reads the user ID in the path, answering 404 for one that cannot
 // name a user.
 func (s *site) userID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return s.pathID(w, r, "id")
+}
+
+// pathID reads the ID in the path segment name, answering 404 for one that
+// cannot name a row.
+func (s *site) pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
 	if err != nil || id < 1 {
 		s.renderError(w, r, http.StatusNotFound, noSuchPage)
 		return 0, false
@@ -198,14 +216,22 @@ func (s *site) refuseUserChange(w http.ResponseWriter, r *http.Request, err erro
 		s.fail(w, r, err)
 		return
 	}
-	if len(addName) > maxRefilledName {
-		addName = ""
+	s.refuse(w, r, usersReturn(r), message, addName, nil)
+}
+
+// refuse redirects to the page at to, which then says message once in a
+// toast and refills its form with refill and picks, the choices of its
+// selects. A refill too long to have been typed into the form is not kept;
+// picks must hold only choices the form offers.
+func (s *site) refuse(w http.ResponseWriter, r *http.Request, to *url.URL, message, refill string, picks map[string]string) {
+	if len(refill) > maxRefilledName {
+		refill = ""
 	}
 	who, _ := userFrom(r.Context())
-	if s.refusals.hold(w, who.session.ID, refusal{message: message, addName: addName}) {
+	if s.refusals.hold(w, who.session.ID, refusal{message: message, page: to.Path, refill: refill, picks: picks}) {
 		s.log.WarnContext(r.Context(), "too many refusals waiting to be shown: dropped the oldest")
 	}
-	http.Redirect(w, r, usersReturn(r).String(), http.StatusSeeOther)
+	http.Redirect(w, r, to.String(), http.StatusSeeOther)
 }
 
 // usersReturn is the users page a change answers with: the page of the
@@ -213,8 +239,16 @@ func (s *site) refuseUserChange(w http.ResponseWriter, r *http.Request, err erro
 // a whole number above 1 is kept, rebuilt here, so the answer is always the
 // users page itself and never an address the request chose.
 func usersReturn(r *http.Request) *url.URL {
-	u := &url.URL{Path: "/users"}
-	param := pageParam(usersTable)
+	return tableReturn(r, usersPath, usersTable)
+}
+
+// tableReturn is the page at path showing the page of table that r's form
+// was on, which the form sends in its <table>.page field. Only a whole
+// number above 1 is kept, rebuilt here, so the answer never goes to an
+// address the request chose.
+func tableReturn(r *http.Request, path, table string) *url.URL {
+	u := &url.URL{Path: path}
+	param := pageParam(table)
 	if n, err := strconv.Atoi(r.PostFormValue(param)); err == nil && n > 1 {
 		u.RawQuery = url.Values{param: {strconv.Itoa(n)}}.Encode()
 	}

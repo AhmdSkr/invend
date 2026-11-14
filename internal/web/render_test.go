@@ -49,6 +49,41 @@ var samplePages = []struct {
 		`action="/sign-out"`, `href="/account"`, "This device", `action="/account/sessions/42/end"`,
 		`action="/account/sessions/end-others"`, `action="/account/key"`, "1 Mar 2026, 10:30 UTC", `datetime="2026-03-01T09:30:00Z"`,
 	}},
+	{name: "account with tokens", page: accountPage{
+		viewer:     viewer{Username: "clerk"},
+		Sessions:   []sessionRow{{ID: 1, Device: "Firefox on Linux", Started: signedIn, LastUsed: signedIn, Current: true}},
+		Toasts:     []toast{{Text: hostile, IsError: true}},
+		TokenLabel: hostile,
+		Tokens: tokenList{Base: "/account/tokens", Pager: pager{Table: "tokens", Page: 1, Last: 1, Total: 3, From: 1, To: 3}, Rows: []tokenRow{
+			{ID: 5, Label: hostile, Scope: auth.ScopeRead, Created: signedIn, Status: auth.TokenLive},
+			{ID: 6, Label: "backup", Scope: auth.ScopeReadWrite, Created: signedIn, Expires: signedIn.Add(30 * 24 * time.Hour), LastUsed: signedIn.Add(time.Hour), Status: auth.TokenExpired},
+			{ID: 7, Label: "old", Scope: auth.ScopeRead, Created: signedIn, Status: auth.TokenRevoked},
+		}},
+	}, want: []string{
+		`action="/account/tokens"`, `name="label"`, `name="scope"`, `name="expiry"`, `<option value="never">Never</option>`,
+		`id="table-tokens"`, `action="/account/tokens/5/revoke"`, `<td class="cell-tint cell-success">Live</td>`,
+		`<td class="cell-tint cell-warning">Expired</td>`, `<td class="cell-tint cell-neutral">Revoked</td>`, "Read and write",
+		`datetime="2026-03-31T09:30:00Z"`, "Showing 1–3 of 3", `<div class="toast toast-bottom toast-end page-toasts">`,
+	}},
+	{name: "account with no tokens", page: accountPage{viewer: viewer{Username: "clerk"}, Tokens: tokenList{Base: "/account/tokens", Pager: pager{Table: "tokens", Page: 1, Last: 1}}},
+		want: []string{`id="table-tokens"`, "No API tokens yet."}},
+	{name: "new token", page: tokenPage{viewer: viewer{Username: hostile}, Label: hostile, Scope: auth.ScopeReadWrite, Secret: "int_" + strings.Repeat("ef", 32)}, want: []string{
+		`value="int_efef`, "readonly", "Your new API token", "It will not be shown again", "Scope: Read and write.",
+		`<a href="/account" class="btn btn-primary btn-sm">Continue</a>`, `<button type="button" data-copy class="btn join-item">Copy</button>`, "Account · Invend",
+	}},
+	{name: "token gone", page: errorPage{viewer: viewer{Username: "clerk"}, Status: http.StatusGone, custom: &goneToken}, want: []string{
+		"Token no longer available", "revoke it and make a new one", `class="problem-icon tone-warning`,
+		`<a href="/account" class="btn btn-sm btn-primary">Go to Account</a>`,
+	}},
+	{name: "user tokens", page: userTokensPage{
+		viewer: viewer{Username: "root", IsRoot: true},
+		User:   auth.User{ID: 2, Name: hostile},
+		Tokens: tokenList{Base: "/users/2/tokens", Owner: hostile, Pager: pager{Table: "tokens", Page: 1, Last: 1, Total: 1, From: 1, To: 1}, Rows: []tokenRow{
+			{ID: 9, Label: "sync", Scope: auth.ScopeRead, Created: signedIn, Status: auth.TokenLive},
+		}},
+	}, want: []string{
+		`id="table-tokens"`, `action="/users/2/tokens/9/revoke"`, "API tokens of &#34;&gt;&lt;script&gt;", `href="/users"`, "menu-active",
+	}},
 	{name: "users", page: usersPage{
 		viewer: viewer{Username: hostile, IsRoot: true}, AddName: hostile,
 		Toasts: []toast{{Text: hostile, IsError: true}, {Text: "Second message.", IsError: true}},
@@ -113,14 +148,17 @@ var scriptTag = regexp.MustCompile(`<script src="/static/([a-z.-]+)\.[0-9a-f]{12
 // layout loads htmx; a page loads a script of its own only if it uses it.
 // sampleScripts overrides it for a sample that uses more than its page's usual.
 var pageScripts = map[string][]string{
-	"home":    {"htmx.min.js"},
-	"error":   {"htmx.min.js"},
-	"key":     {"htmx.min.js", "copy-key.js"},
-	"account": {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"users":   {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"home":        {"htmx.min.js"},
+	"error":       {"htmx.min.js"},
+	"key":         {"htmx.min.js", "copy-key.js"},
+	"account":     {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"users":       {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"token":       {"htmx.min.js", "copy-key.js"},
+	"user-tokens": {"htmx.min.js", "local-time.js", "dialog-commands.js"},
 }
 
 var sampleScripts = map[string][]string{
+	"account with tokens":  {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
 	"users":                {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
 	"error, signed out":    {},
 	"users with a new key": {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
@@ -156,7 +194,7 @@ func wantConfirmDialog(t *testing.T, body string, d confirmDialog) {
 		`<div class="modal-action">\s*` +
 		`<button type="button" command="close" commandfor="` + id + `" class="btn[^"]*">Cancel</button>\s*` +
 		`<form method="post" action="` + regexp.QuoteMeta(d.action) + `">` +
-		`(?:<input type="hidden" name="users\.page" value="\d+">)?` +
+		`(?:<input type="hidden" name="[a-z]+\.page" value="\d+">)?` +
 		`<button type="submit" class="btn ` + regexp.QuoteMeta(d.confirm) + ` btn-sm">Confirm</button></form>\s*` +
 		`</div>\s*</div>\s*` +
 		`<form method="dialog" class="modal-backdrop"><button>Close</button></form>\s*</dialog>`)
@@ -422,8 +460,9 @@ func TestEveryPageTitleEndsWithInvend(t *testing.T) {
 }
 
 // dotGridSamples are the sample pages that show the animated dot grid in
-// place of the floating blobs: the users page, with or without a new key.
-var dotGridSamples = map[string]bool{"users": true, "users with a new key": true}
+// place of the floating blobs: the users page, with or without a new key,
+// and root's page of a user's tokens.
+var dotGridSamples = map[string]bool{"users": true, "users with a new key": true, "user tokens": true}
 
 // A page opts into the dot grid by holding it, and the stylesheet then hides
 // the blobs, which only the layout draws.

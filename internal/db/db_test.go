@@ -363,7 +363,7 @@ func TestOpenAppliesEveryBuiltInMigration(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	if want := []string{"schema_migrations", "sessions", "users"}; !slices.Equal(tables, want) {
+	if want := []string{"schema_migrations", "sessions", "tokens", "users"}; !slices.Equal(tables, want) {
 		t.Errorf("tables %v, want %v", tables, want)
 	}
 	applied, err := appliedMigrations(t.Context(), db)

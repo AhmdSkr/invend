@@ -35,6 +35,8 @@ var (
 	countUsersSQL string
 	//go:embed queries/list_users.sql
 	listUsersSQL string
+	//go:embed queries/list_users_after.sql
+	listUsersAfterSQL string
 	//go:embed queries/replace_key.sql
 	replaceKeySQL string
 	//go:embed queries/replace_root_key.sql
@@ -173,6 +175,33 @@ func (u *Users) List(ctx context.Context, offset, limit int) ([]User, int, error
 	return users, total, nil
 }
 
+// ListAfter returns up to limit users whose ID is above afterID, by ID. It
+// pages by the last ID seen rather than by offset, so a user added or removed
+// between pages neither repeats nor skips anyone. An afterID of 0 starts at
+// the first user.
+func (u *Users) ListAfter(ctx context.Context, afterID int64, limit int) ([]User, error) {
+	if afterID < 0 || limit < 1 {
+		return nil, fmt.Errorf("list users: after %d and limit %d are out of range", afterID, limit)
+	}
+	rows, err := u.db.QueryContext(ctx, listUsersAfterSQL, afterID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+	users := []User{}
+	for rows.Next() {
+		user, err := scanUser(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list users: %w", err)
+		}
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	return users, nil
+}
+
 // Rename changes a user's name, keeping their ID, sessions and key. Root is
 // refused with ErrIsRoot, and a name another user has, ignoring case, with
 // ErrNameTaken. Changing only the case of the user's own name is allowed.
@@ -200,9 +229,10 @@ func (u *Users) Rename(ctx context.Context, id int64, name string) error {
 	return nil
 }
 
-// Deactivate stops a user from signing in and ends all their sessions. Root
-// is refused with ErrIsRoot. Deactivating again succeeds and keeps the time
-// of the first.
+// Deactivate stops a user from signing in, ends all their sessions and
+// revokes all their API tokens. Reactivating does not restore the tokens.
+// Root is refused with ErrIsRoot. Deactivating again succeeds and keeps the
+// time of the first.
 func (u *Users) Deactivate(ctx context.Context, id int64) error {
 	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
 		user, err := getUser(ctx, tx, id)
@@ -212,7 +242,11 @@ func (u *Users) Deactivate(ctx context.Context, id int64) error {
 		if user.IsRoot {
 			return ErrIsRoot
 		}
-		if _, err := tx.ExecContext(ctx, deactivateUserSQL, time.Now().UnixMilli(), id); err != nil {
+		now := time.Now().UnixMilli()
+		if _, err := tx.ExecContext(ctx, deactivateUserSQL, now, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, revokeAllTokensSQL, now, id); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, endAllSessionsSQL, id)

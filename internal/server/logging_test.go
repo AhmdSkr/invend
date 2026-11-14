@@ -51,6 +51,44 @@ func TestLogUserOutsideARequestDoesNothing(t *testing.T) {
 	LogUser(t.Context(), 1) // must not panic
 }
 
+func TestLogTokenNamesTheTokenByIDOnly(t *testing.T) {
+	tests := []struct {
+		name    string
+		tokenID int64
+		want    bool
+	}{
+		{name: "a request with a token", tokenID: 7, want: true},
+		{name: "a request with no token", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			handler := logRequests(slog.New(slog.NewJSONHandler(&out, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.tokenID != 0 {
+					LogToken(r.Context(), tt.tokenID)
+				}
+			}))
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/me", nil))
+
+			var line map[string]any
+			if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+				t.Fatalf("log line %q is not JSON: %v", out.String(), err)
+			}
+			got, ok := line["token_id"]
+			if ok != tt.want {
+				t.Fatalf("token_id present = %v, want %v, in %q", ok, tt.want, out.String())
+			}
+			if ok && got != float64(tt.tokenID) {
+				t.Errorf("token_id = %v, want %d", got, tt.tokenID)
+			}
+		})
+	}
+}
+
+func TestLogTokenOutsideARequestDoesNothing(t *testing.T) {
+	LogToken(t.Context(), 1) // must not panic
+}
+
 func TestLogRequestsRecordsWhatTheClientReceived(t *testing.T) {
 	const took = 250 * time.Millisecond
 

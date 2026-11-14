@@ -1,0 +1,25 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "scripts"}}<script src="{{asset "copy-key.js"}}" defer></script>{{end}}
+{{define "content"}}
+{{/* The viewer's new API token, shown this once, as the key page shows a
+     key but with no QR code: a token goes into a program, not a phone. */}}
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 p-4 border-b border-base-300">
+    <h2 class="font-semibold">Your new API token</h2>
+    <p class="text-sm text-base-content/70 sm:ml-auto">Copy it now. It will not be shown again.</p>
+  </div>
+  <div class="flex flex-col gap-2 p-4">
+    <label for="new-key" class="text-sm font-medium break-words">{{.Label}}</label>
+    {{/* Copy is wired up by copy-key.js. Without script it does nothing, and
+         the token can still be selected in the read-only field. */}}
+    <div class="join w-full">
+      <input id="new-key" type="text" readonly value="{{.Secret}}" autocomplete="off" spellcheck="false" class="input join-item w-full font-mono text-sm">
+      <button type="button" data-copy class="btn join-item">Copy</button>
+    </div>
+    <p class="text-xs opacity-60">Scope: {{.ScopeName}}. Give it only to the program that will use it: it acts as you.</p>
+  </div>
+  <div class="flex justify-end p-4 border-t border-base-300">
+    <a href="/account" class="btn btn-primary btn-sm">Continue</a>
+  </div>
+</div>
+{{end}}

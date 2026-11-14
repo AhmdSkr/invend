@@ -357,6 +357,135 @@ func TestServeExitsWhenItCannotOpenTheDatabase(t *testing.T) {
 	}
 }
 
+func TestMountSendsOnlyAPIPathsToTheAPI(t *testing.T) {
+	handler := mount(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "site") }),
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "api") }),
+	)
+
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"/api", "api"},
+		{"/api/", "api"},
+		{"/api/v1/me", "api"},
+		{"/api/v1//me", "api"},
+		{"/api/../setup", "api"},
+		{"/", "site"},
+		{"/apis", "site"},
+		{"/apiv1/me", "site"},
+		{"/setup", "site"},
+		{"/health", "site"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.URL.Path = tt.path
+			handler.ServeHTTP(rec, r)
+			if got := rec.Body.String(); got != tt.want {
+				t.Errorf("%s went to the %s, want the %s", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestServeAnswersTheAPIAndLogsTokensByIDOnly(t *testing.T) {
+	port := freePort(t)
+	dbPath := filepath.Join(t.TempDir(), "invend.db")
+	database, err := db.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	root, _, err := auth.NewUsers(database).CreateRoot(t.Context(), "root")
+	if err != nil {
+		t.Fatalf("create root: %v", err)
+	}
+	tok, secret, err := auth.NewTokens(database).Create(t.Context(), root, "test", auth.ScopeRead, auth.ExpiryNone)
+	if err != nil {
+		t.Fatalf("create token: %v", err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	vars := env(map[string]string{"INVEND_HOST": "127.0.0.1", "INVEND_PORT": port, "INVEND_DB_PATH": dbPath})
+	stop := make(chan os.Signal, 2)
+	var stdout, stderr bytes.Buffer
+	codes := make(chan int, 1)
+	go func() { codes <- run(stop, nil, vars, &stdout, &stderr) }()
+	deadline := time.Now().Add(stopLimit)
+	for healthcheck(t.Context(), vars, time.Second) != nil {
+		if time.Now().After(deadline) {
+			stop <- os.Interrupt
+			<-codes
+			t.Fatal("the server never became healthy")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	client := &http.Client{Transport: &http.Transport{}, Timeout: stopLimit}
+	wrong := secret[:len(secret)-1] + "x"
+	tests := []struct {
+		name        string
+		path        string
+		token       string
+		status      int
+		contentType string
+	}{
+		{"the caller", "/api/v1/me", secret, http.StatusOK, "application/json"},
+		{"the document", "/api/v1/openapi.json", "", http.StatusOK, "application/json"},
+		{"an unknown path", "/api/v1/nope", secret, http.StatusNotFound, "application/problem+json"},
+		{"a wrong token", "/api/v1/me", wrong, http.StatusUnauthorized, "application/problem+json"},
+		{"a token in the query", "/api/v1/me?token=" + secret, "", http.StatusUnauthorized, "application/problem+json"},
+	}
+	for _, tt := range tests {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:"+port+tt.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tt.token != "" {
+			req.Header.Set("Authorization", "Bearer "+tt.token)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Errorf("%s: %v", tt.name, err)
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tt.status || resp.Header.Get("Content-Type") != tt.contentType {
+			t.Errorf("%s: %d %s, want %d %s",
+				tt.name,
+				resp.StatusCode,
+				resp.Header.Get("Content-Type"),
+				tt.status,
+				tt.contentType,
+			)
+		}
+	}
+	stop <- os.Interrupt
+
+	if code := <-codes; code != 0 {
+		t.Errorf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	}
+	logs := stdout.String()
+	for _, want := range []string{
+		fmt.Sprintf("token_id=%d", tok.ID),
+		fmt.Sprintf("user_id=%d", root.ID),
+		"token_prefix=" + secret[:8],
+	} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("log %q is missing %q", logs, want)
+		}
+	}
+	for _, secretPart := range []string{secret, wrong, "Authorization", "Bearer"} {
+		if strings.Contains(logs, secretPart) {
+			t.Errorf("log %q contains %q", logs, secretPart)
+		}
+	}
+}
+
 func TestServeReportsAPortItCannotBind(t *testing.T) {
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

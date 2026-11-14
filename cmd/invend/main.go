@@ -16,9 +16,11 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/api"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/config"
 	"github.com/AhmdSkr/invend/internal/db"
@@ -186,16 +188,24 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 	}
 	defer func() { err = errors.Join(err, closeDatabase(database, closeLimit)) }()
 
-	routes, err := web.Routes(context.Background(), web.Options{
+	users, tokens := auth.NewUsers(database), auth.NewTokens(database)
+	site, err := web.Routes(context.Background(), web.Options{
 		Check:          database.Check,
-		Users:          auth.NewUsers(database),
+		Users:          users,
 		Sessions:       auth.NewSessions(database),
+		Tokens:         tokens,
 		TrustedProxies: cfg.TrustedProxies,
 		Logger:         logger,
 	})
 	if err != nil {
 		return nil, err
 	}
+	routes := mount(site, api.Handler(api.Options{
+		Users:          users,
+		Tokens:         tokens,
+		Logger:         logger,
+		TrustedProxies: cfg.TrustedProxies,
+	}))
 
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
 	if err != nil {
@@ -208,6 +218,21 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 		return nil, err
 	}
 	return &s, nil
+}
+
+// mount sends every path under /api/ to the API and the rest to the site, so
+// the API never gets the site's pages, headers, setup redirect or
+// cross-origin protection. It matches by prefix rather than through a mux,
+// which would redirect a path that isn't in clean form before the API could
+// answer it.
+func mount(site, apiHandler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			apiHandler.ServeHTTP(w, r)
+			return
+		}
+		site.ServeHTTP(w, r)
+	})
 }
 
 // closeDatabase closes the database within limit. Close takes no context, so

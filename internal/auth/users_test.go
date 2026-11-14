@@ -188,6 +188,65 @@ func TestListOrdersUsersByID(t *testing.T) {
 	}
 }
 
+func TestListAfterPagesByIDIncludingDeactivatedUsers(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	root, _ := newRoot(t, d)
+	carol, _ := newUser(t, d, "carol")
+	bob, _ := newUser(t, d, "bob")
+	newUser(t, d, "alice")
+	if err := users.Deactivate(t.Context(), bob.ID); err != nil {
+		t.Fatalf("Deactivate: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		afterID int64
+		limit   int
+		want    []string
+	}{
+		{"from the start", 0, 10, []string{"root", "carol", "bob", "alice"}},
+		{"first page", 0, 2, []string{"root", "carol"}},
+		{"after root", root.ID, 2, []string{"carol", "bob"}},
+		{"after carol", carol.ID, 10, []string{"bob", "alice"}},
+		{"past the end", carol.ID + 100, 2, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page, err := users.ListAfter(t.Context(), tt.afterID, tt.limit)
+			if err != nil {
+				t.Fatalf("ListAfter: %v", err)
+			}
+			got := []string{}
+			for _, u := range page {
+				got = append(got, u.Name)
+				if u.Name == "bob" && u.Active() {
+					t.Error("bob is listed as active, want deactivated")
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("ListAfter = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	bad := []struct {
+		name    string
+		afterID int64
+		limit   int
+	}{
+		{"negative after", -1, 10},
+		{"zero limit", 0, 0},
+	}
+	for _, tt := range bad {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := users.ListAfter(t.Context(), tt.afterID, tt.limit); err == nil {
+				t.Error("ListAfter succeeded, want an error")
+			}
+		})
+	}
+}
+
 func TestRenameKeepsTheUsersIDSessionsAndKey(t *testing.T) {
 	d := openDB(t)
 	users, sessions := NewUsers(d), NewSessions(d)

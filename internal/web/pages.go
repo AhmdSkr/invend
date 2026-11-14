@@ -80,10 +80,17 @@ func (homePage) templateName() string { return "home" }
 func (homePage) Title() string        { return "Home" }
 func (homePage) Section() string      { return "home" }
 
-// accountPage lists the signed-in user's sessions.
+// accountPage lists the signed-in user's sessions and API tokens. Toasts
+// are its messages. TokenLabel, TokenScope and TokenExpiry fill the new
+// token form: its defaults, or what a refused one sent.
 type accountPage struct {
 	viewer
-	Sessions []sessionRow
+	Sessions    []sessionRow
+	Tokens      tokenList
+	Toasts      []toast
+	TokenLabel  string
+	TokenScope  string
+	TokenExpiry string
 }
 
 // sessionRow is one session as the account page shows it.
@@ -118,6 +125,10 @@ type errorPage struct {
 	viewer
 	Status  int
 	Message string
+	// custom, when set, presents the status in place of its usual entry in
+	// problems, for a status that means more than one thing, such as a gone
+	// key and a gone token.
+	custom *problem
 }
 
 func (errorPage) templateName() string { return "error" }
@@ -161,6 +172,9 @@ var otherProblem = problem{title: "Request not completed", short: "Not completed
 const serverFault = "The server could not finish this request. Try again in a moment."
 
 func (p errorPage) problem() problem {
+	if p.custom != nil {
+		return *p.custom
+	}
 	if pr, ok := problems[p.Status]; ok {
 		return pr
 	}
@@ -227,3 +241,89 @@ type usersPage struct {
 func (usersPage) templateName() string { return "users" }
 func (usersPage) Title() string        { return "Users" }
 func (usersPage) Section() string      { return "users" }
+
+// tokenPage shows the viewer an API token they just made, the only time it
+// is ever shown.
+type tokenPage struct {
+	viewer
+	Label  string
+	Scope  auth.Scope
+	Secret string
+}
+
+func (tokenPage) templateName() string { return "token" }
+func (tokenPage) Title() string        { return "Account" }
+func (tokenPage) Section() string      { return "account" }
+
+// ScopeName is the token's scope as the pages word it.
+func (p tokenPage) ScopeName() string { return scopeName(p.Scope) }
+
+// tokenList is one user's API tokens, a page at a time, as the account
+// page and root's page of a user's tokens both show them. Base is the path
+// a token's revoke posts under, as Base/<id>/revoke. Owner names whose
+// tokens they are, empty for the viewer's own.
+type tokenList struct {
+	Rows  []tokenRow
+	Pager pager
+	Base  string
+	Owner string
+}
+
+// tokenRow is one API token as the tokens table shows it. Status is as of
+// when the page was made.
+type tokenRow struct {
+	ID       int64
+	Label    string
+	Scope    auth.Scope
+	Created  time.Time
+	Expires  time.Time // zero for a token that never expires
+	LastUsed time.Time // zero for one never used
+	Status   auth.TokenStatus
+}
+
+// ScopeName is the token's scope as the pages word it.
+func (r tokenRow) ScopeName() string { return scopeName(r.Scope) }
+
+// Live says the token still works, so it can be revoked.
+func (r tokenRow) Live() bool { return r.Status == auth.TokenLive }
+
+// StatusName is the status as the table words it.
+func (r tokenRow) StatusName() string {
+	switch r.Status {
+	case auth.TokenLive:
+		return "Live"
+	case auth.TokenExpired:
+		return "Expired"
+	}
+	return "Revoked"
+}
+
+// StatusTone is the cell-tint colour of the status: a working token in the
+// success colour, an expired one in warning, a revoked one in neutral.
+func (r tokenRow) StatusTone() string {
+	switch r.Status {
+	case auth.TokenLive:
+		return "cell-success"
+	case auth.TokenExpired:
+		return "cell-warning"
+	}
+	return "cell-neutral"
+}
+
+func scopeName(s auth.Scope) string {
+	if s == auth.ScopeReadWrite {
+		return "Read and write"
+	}
+	return "Read"
+}
+
+// userTokensPage lists one user's API tokens, for root to revoke them.
+type userTokensPage struct {
+	viewer
+	User   auth.User
+	Tokens tokenList
+}
+
+func (userTokensPage) templateName() string { return "user-tokens" }
+func (p userTokensPage) Title() string      { return "Tokens of " + p.User.Name }
+func (userTokensPage) Section() string      { return "users" }

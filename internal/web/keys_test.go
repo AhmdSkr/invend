@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/AhmdSkr/invend/internal/auth"
 )
 
 // wantKeyGone checks rec is the page for a key already shown or expired, and
@@ -149,6 +151,21 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 	post("end this session", endPath(sessionID(t, s, ending)), nil, ending, "/sign-in")
 	post("end other sessions", "/account/sessions/end-others", nil, root, "/account")
 	post("replace your key", "/account/key", nil, root, "/key")
+	post("make a token", "/account/tokens", url.Values{"label": {"sync"}, "scope": {"read"}, "expiry": {"30"}}, root, "/token")
+	rootUser, _, err := s.sessions.Lookup(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, _, err := s.tokens.Create(t.Context(), rootUser, "own", auth.ScopeRead, auth.ExpiryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, _, err := s.tokens.Create(t.Context(), clerk, "theirs", auth.ScopeRead, auth.ExpiryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post("revoke your token", ownTokenPath(own.ID), nil, root, "/account")
+	post("revoke a user's token", userTokenPath(clerk.ID, theirs.ID), nil, root, userTokensPath(clerk.ID))
 	post("sign out", "/sign-out", nil, root, "/sign-in")
 }
 

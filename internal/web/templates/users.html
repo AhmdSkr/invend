@@ -89,9 +89,13 @@
           {{if .IsRoot}}
           {{/* Root is never renamed, deactivated or given a key here: its key
                is replaced from its own Account page. */}}
-          <a href="/account" class="link link-hover text-xs text-base-content/60">Key on your Account page</a>
+          <div class="flex items-center justify-end gap-1">
+            <a href="/account" class="link link-hover text-xs text-base-content/60 mr-2">Key on your Account page</a>
+            <a href="/users/{{.ID}}/tokens" class="btn btn-xs btn-ghost">Tokens</a>
+          </div>
           {{else}}
           <div class="flex justify-end gap-1">
+            <a href="/users/{{.ID}}/tokens" class="btn btn-xs btn-ghost">Tokens</a>
             {{/* A dialog inherits the cell's nowrap and right alignment, so its
                  box resets both. Opening rename focuses the name, its first
                  field. */}}
@@ -130,7 +134,7 @@
             <dialog id="confirm-deactivate-{{.ID}}" class="modal" aria-labelledby="confirm-deactivate-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="confirm-deactivate-{{.ID}}-title" class="text-lg font-bold">Deactivate user</h3>
-                <p class="py-4 break-words">{{.Name}} is signed out everywhere and can't sign in until reactivated.</p>
+                <p class="py-4 break-words">{{.Name}} is signed out everywhere, their API tokens are revoked, and they can't sign in until reactivated.</p>
                 <div class="modal-action">
                   <button type="button" command="close" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
                   <form method="post" action="/users/{{.ID}}/deactivate">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
@@ -143,7 +147,7 @@
             <dialog id="confirm-reactivate-{{.ID}}" class="modal" aria-labelledby="confirm-reactivate-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="confirm-reactivate-{{.ID}}-title" class="text-lg font-bold">Reactivate user</h3>
-                <p class="py-4 break-words">{{.Name}} gets a new key to sign in with, and their old one stays invalid.</p>
+                <p class="py-4 break-words">{{.Name}} gets a new key to sign in with. Their old key and their API tokens stay invalid.</p>
                 <div class="modal-action">
                   <button type="button" command="close" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
                   <form method="post" action="/users/{{.ID}}/reactivate">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>

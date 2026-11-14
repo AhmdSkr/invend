@@ -1,5 +1,6 @@
-// Package auth keeps accounts, their keys and their sign-in sessions. Keys
-// and session tokens are shown once and stored only as their SHA-256.
+// Package auth keeps accounts, their keys, their sign-in sessions and their
+// API tokens. Keys, session tokens and API tokens are shown once and stored
+// only as their SHA-256.
 package auth
 
 import "errors"
@@ -22,4 +23,12 @@ var (
 	ErrBadCredentials = errors.New("wrong username or key")
 	// ErrNoSession covers unknown, ended and expired sessions alike.
 	ErrNoSession = errors.New("no such session")
+	// ErrNoToken covers malformed, unknown, expired and revoked API tokens,
+	// and those of a deactivated user, alike.
+	ErrNoToken       = errors.New("no such token")
+	ErrInvalidLabel  = errors.New("a label is 1 to 64 characters, not all spaces, with no control characters")
+	ErrInvalidScope  = errors.New("a scope is read or read-write")
+	ErrInvalidExpiry = errors.New("an expiry is none, 30, 90 or 365 days")
+	// ErrTooManyTokens refuses a token past MaxLiveTokens.
+	ErrTooManyTokens = errors.New("at most 50 tokens can be live at once; revoke one first")
 )

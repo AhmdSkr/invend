@@ -13,7 +13,7 @@
 @plugin "../../../.css-tools/daisyui" {
   themes: false;
   include: rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
-    alert, badge, button, card, drawer, fieldset, input, join, link, menu, modal, navbar, table, toast, tooltip;
+    alert, badge, button, card, drawer, fieldset, input, join, link, menu, modal, navbar, select, table, toast, tooltip;
 }
 
 /* The one theme. A soft slate page (base-200) carrying white surfaces
@@ -113,6 +113,7 @@ html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
     font-weight: 500;
   }
   .cell-success { --cell-color: var(--color-success); }
+  .cell-warning { --cell-color: var(--color-warning); }
   .cell-neutral { --cell-color: var(--color-neutral); }
 }
 

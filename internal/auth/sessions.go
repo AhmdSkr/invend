@@ -61,8 +61,9 @@ func NewSessions(d *db.DB) *Sessions { return &Sessions{db: d} }
 // their key has changed, ErrKeyChanged. Either way no session is stored.
 // device is a name from DeviceName.
 //
-// Expired sessions are deleted here: signing in is rare and already writes,
-// and nothing else would grow the table.
+// Expired sessions, and API tokens past tokenRetention, are deleted here:
+// signing in is rare and already writes, and nothing else would shrink the
+// tables.
 func (s *Sessions) Create(ctx context.Context, user User, device string) (string, Session, error) {
 	token, hash := newToken()
 	now := time.Now()
@@ -76,6 +77,9 @@ func (s *Sessions) Create(ctx context.Context, user User, device string) (string
 	}
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, pruneSessionsSQL, ms); err != nil {
+			return err
+		}
+		if err := pruneTokens(ctx, tx, ms); err != nil {
 			return err
 		}
 		err := tx.QueryRowContext(

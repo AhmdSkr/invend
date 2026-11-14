@@ -179,11 +179,16 @@ func (s *site) showTables(w http.ResponseWriter, r *http.Request, status int, p 
 // address in full instead, where the error page then shows on its own. Other htmx methods are
 // left as they are: repeating them as a GET would not be the same request.
 func (s *site) renderError(w http.ResponseWriter, r *http.Request, status int, message string) {
+	s.renderErrorPage(w, r, errorPage{viewer: viewerOf(r.Context()), Status: status, Message: message})
+}
+
+// renderErrorPage shows p with its status, as renderError does.
+func (s *site) renderErrorPage(w http.ResponseWriter, r *http.Request, p errorPage) {
 	if isHTMX(r) && r.Method == http.MethodGet {
 		hxRedirect(w, ownURL(r))
 		return
 	}
-	s.show(w, r, status, errorPage{viewer: viewerOf(r.Context()), Status: status, Message: message})
+	s.show(w, r, p.Status, p)
 }
 
 // fail logs what went wrong and tells the client only that something did.

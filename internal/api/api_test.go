@@ -1,0 +1,352 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/db"
+)
+
+// fixture is an API on a fresh database, logging to a buffer.
+type fixture struct {
+	t      *testing.T
+	users  *auth.Users
+	tokens *auth.Tokens
+	log    *bytes.Buffer
+	api    *api
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { d.Close() })
+	f := &fixture{t: t, users: auth.NewUsers(d), tokens: auth.NewTokens(d), log: &bytes.Buffer{}}
+	f.api = newAPI(Options{
+		Users:  f.users,
+		Tokens: f.tokens,
+		Logger: slog.New(slog.NewJSONHandler(f.log, nil)),
+	})
+	return f
+}
+
+func (f *fixture) root() auth.User {
+	f.t.Helper()
+	user, _, err := f.users.CreateRoot(f.t.Context(), "root")
+	if err != nil {
+		f.t.Fatalf("create root: %v", err)
+	}
+	return user
+}
+
+func (f *fixture) user(name string) auth.User {
+	f.t.Helper()
+	user, _, err := f.users.Add(f.t.Context(), name)
+	if err != nil {
+		f.t.Fatalf("add user: %v", err)
+	}
+	return user
+}
+
+// token makes a token for owner that never expires.
+func (f *fixture) token(owner auth.User, scope auth.Scope) (string, auth.Token) {
+	f.t.Helper()
+	tok, secret, err := f.tokens.Create(f.t.Context(), owner, "test", scope, auth.ExpiryNone)
+	if err != nil {
+		f.t.Fatalf("create token: %v", err)
+	}
+	return secret, tok
+}
+
+// get sends a GET with secret as a bearer token, or with no Authorization
+// header if secret is empty.
+func (f *fixture) get(target, secret string) *httptest.ResponseRecorder {
+	return f.send(http.MethodGet, target, secret, nil)
+}
+
+func (f *fixture) send(method, target, secret string, body io.Reader) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, target, body)
+	if secret != "" {
+		r.Header.Set("Authorization", "Bearer "+secret)
+	}
+	return f.serve(r)
+}
+
+func (f *fixture) serve(r *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	f.api.ServeHTTP(rec, r)
+	return rec
+}
+
+// readProblem checks rec is a problem with status and returns it.
+func readProblem(t *testing.T, rec *httptest.ResponseRecorder, status int) problemBody {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status = %d, want %d (body %q)", rec.Code, status, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
+		t.Errorf("Content-Type = %q, want application/problem+json", ct)
+	}
+	var p problemBody
+	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		t.Fatalf("body %q is not a problem: %v", rec.Body.String(), err)
+	}
+	want := problemBody{Type: "about:blank", Title: http.StatusText(status), Status: status, Detail: p.Detail}
+	if p != want || p.Detail == "" {
+		t.Errorf("problem = %+v, want type, title and status for %d and a detail", p, status)
+	}
+	return p
+}
+
+// withTestRoute registers a route only tests have.
+func (f *fixture) withTestRoute(pattern string, h handlerFunc) {
+	f.api.handle(pattern, route{}, h)
+}
+
+func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
+	f := newFixture(t)
+	root := f.root()
+	ann := f.user("ann")
+	rootRW, _ := f.token(root, auth.ScopeReadWrite)
+	annRead, _ := f.token(ann, auth.ScopeRead)
+	f.withTestRoute("POST /api/v1/test-write", func(w http.ResponseWriter, r *http.Request) error {
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+	f.withTestRoute("GET /api/v1/test-fail", func(w http.ResponseWriter, r *http.Request) error {
+		return errors.New("broken")
+	})
+
+	tests := []struct {
+		name   string
+		method string
+		target string
+		secret string
+		want   int
+	}{
+		{"the document", http.MethodGet, "/api/v1/openapi.json", "", http.StatusOK},
+		{"a resource", http.MethodGet, "/api/v1/me", rootRW, http.StatusOK},
+		{"a write", http.MethodPost, "/api/v1/test-write", rootRW, http.StatusNoContent},
+		{"no token", http.MethodGet, "/api/v1/me", "", http.StatusUnauthorized},
+		{"a bad token", http.MethodGet, "/api/v1/me", "int_nope", http.StatusUnauthorized},
+		{"a token in the query", http.MethodGet, "/api/v1/me?token=x", rootRW, http.StatusUnauthorized},
+		{"the wrong scope", http.MethodPost, "/api/v1/test-write", annRead, http.StatusForbidden},
+		{"an unknown path", http.MethodGet, "/api/v1/nope", rootRW, http.StatusNotFound},
+		{"a root-only path", http.MethodGet, "/api/v1/users", annRead, http.StatusNotFound},
+		{"the wrong method", http.MethodDelete, "/api/v1/me", rootRW, http.StatusMethodNotAllowed},
+		{"a server error", http.MethodGet, "/api/v1/test-fail", rootRW, http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(tt.method, tt.target, nil)
+			r.Header.Set("Origin", "https://elsewhere.example")
+			if tt.secret != "" {
+				r.Header.Set("Authorization", "Bearer "+tt.secret)
+			}
+			rec := f.serve(r)
+			if rec.Code != tt.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
+			}
+			h := rec.Header()
+			for name, want := range map[string]string{
+				"Cache-Control":           "no-store",
+				"X-Content-Type-Options":  "nosniff",
+				"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+			} {
+				if got := h.Get(name); got != want {
+					t.Errorf("%s = %q, want %q", name, got, want)
+				}
+			}
+			for name := range h {
+				if strings.HasPrefix(name, "Access-Control-") {
+					t.Errorf("CORS header %s sent", name)
+				}
+			}
+		})
+	}
+}
+
+func TestUnknownPathsGetAProblem404(t *testing.T) {
+	f := newFixture(t)
+	root := f.root()
+	secret, _ := f.token(root, auth.ScopeRead)
+
+	for _, target := range []string{
+		"/api/v1/nope",
+		"/api/nope",
+		"/api/v2/me",
+		"/api/v1/me/",
+		"/api/v1//me",
+		"/api/v1/./me",
+		"/api/v1/users/abc",
+		"/api/v1/users/0",
+		"/api/v1/users/01",
+		"/api/v1/users/+1",
+		"/api/v1/users/999",
+	} {
+		t.Run(target, func(t *testing.T) {
+			readProblem(t, f.get(target, secret), http.StatusNotFound)
+		})
+	}
+}
+
+func TestWrongMethodsGetAProblem405WithAllow(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
+
+	tests := []struct {
+		name   string
+		method string
+		target string
+		secret string
+	}{
+		{"a resource", http.MethodPost, "/api/v1/me", secret},
+		{"a root-only resource to root", http.MethodDelete, "/api/v1/users/1", secret},
+		{"the document, without a token", http.MethodPut, "/api/v1/openapi.json", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := f.send(tt.method, tt.target, tt.secret, nil)
+			readProblem(t, rec, http.StatusMethodNotAllowed)
+			if got := rec.Header().Get("Allow"); got != "GET, HEAD" {
+				t.Errorf("Allow = %q, want %q", got, "GET, HEAD")
+			}
+		})
+	}
+}
+
+func TestRootOnlyResourcesAnswerOtherTokensAsAnUnknownPath(t *testing.T) {
+	f := newFixture(t)
+	root := f.root()
+	ann := f.user("ann")
+	secret, _ := f.token(ann, auth.ScopeReadWrite)
+
+	unknown := f.get("/api/v1/nope", secret)
+	readProblem(t, unknown, http.StatusNotFound)
+
+	for _, tt := range []struct{ method, target string }{
+		{http.MethodGet, "/api/v1/users"},
+		{http.MethodGet, "/api/v1/users?limit=bad"},
+		{http.MethodGet, "/api/v1/users/1"},
+		{http.MethodGet, "/api/v1/users/" + itoa(root.ID)},
+		{http.MethodGet, "/api/v1/users/" + itoa(ann.ID)},
+		{http.MethodDelete, "/api/v1/users"},
+		{http.MethodPost, "/api/v1/users/1"},
+	} {
+		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
+			rec := f.send(tt.method, tt.target, secret, nil)
+			if rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() {
+				t.Errorf("answer = %d %q, want %d %q", rec.Code, rec.Body, unknown.Code, unknown.Body)
+			}
+			if !headersEqual(rec.Header(), unknown.Header()) {
+				t.Errorf("headers = %v, want %v", rec.Header(), unknown.Header())
+			}
+		})
+	}
+}
+
+func TestWritesNeedAReadWriteToken(t *testing.T) {
+	f := newFixture(t)
+	root := f.root()
+	readOnly, _ := f.token(root, auth.ScopeRead)
+	readWrite, _ := f.token(root, auth.ScopeReadWrite)
+	ran := 0
+	f.withTestRoute("POST /api/v1/test-write", func(w http.ResponseWriter, r *http.Request) error {
+		ran++
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+
+	rec := f.send(http.MethodPost, "/api/v1/test-write", readOnly, nil)
+	readProblem(t, rec, http.StatusForbidden)
+	want := `Bearer realm="invend", error="insufficient_scope"`
+	if got := rec.Header().Get("WWW-Authenticate"); got != want {
+		t.Errorf("WWW-Authenticate = %q, want %q", got, want)
+	}
+	if ran != 0 {
+		t.Error("the write ran for a read token")
+	}
+
+	if rec := f.send(http.MethodPost, "/api/v1/test-write", readWrite, nil); rec.Code != http.StatusNoContent {
+		t.Errorf("read-write token: status = %d, want 204", rec.Code)
+	}
+	if rec := f.get("/api/v1/me", readOnly); rec.Code != http.StatusOK {
+		t.Errorf("read token reading: status = %d, want 200", rec.Code)
+	}
+}
+
+func TestServerErrorsNeverShowTheirCause(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	const cause = "disk on fire at /var/lib/invend"
+	f.withTestRoute("GET /api/v1/test-fail", func(w http.ResponseWriter, r *http.Request) error {
+		w.Header().Set("Content-Length", "999")
+		return errors.New(cause)
+	})
+	f.withTestRoute("GET /api/v1/test-panic", func(w http.ResponseWriter, r *http.Request) error {
+		panic(cause)
+	})
+
+	for _, target := range []string{"/api/v1/test-fail", "/api/v1/test-panic"} {
+		t.Run(target, func(t *testing.T) {
+			f.log.Reset()
+			rec := f.get(target, secret)
+			readProblem(t, rec, http.StatusInternalServerError)
+			if strings.Contains(rec.Body.String(), "fire") {
+				t.Errorf("body %q shows the cause", rec.Body)
+			}
+			if !strings.Contains(f.log.String(), cause) {
+				t.Errorf("log %q is missing the cause", f.log)
+			}
+		})
+	}
+}
+
+func TestBodiesOverTheLimitAreRefused(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
+	f.withTestRoute("POST /api/v1/test-decode", func(w http.ResponseWriter, r *http.Request) error {
+		var v struct{ Note string }
+		if err := decodeJSON(r, &v); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+
+	body := `{"Note":"` + strings.Repeat("x", maxBodyBytes) + `"}`
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/test-decode", strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+secret)
+	r.Header.Set("Content-Type", "application/json")
+	readProblem(t, f.serve(r), http.StatusRequestEntityTooLarge)
+}
+
+func headersEqual(a, b http.Header) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for name, values := range a {
+		if strings.Join(values, "\n") != strings.Join(b[name], "\n") {
+			return false
+		}
+	}
+	return true
+}
+
+func itoa(n int64) string {
+	return strconv.FormatInt(n, 10)
+}
