@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -120,6 +122,17 @@ func wantNotFound(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Page not found") {
 		t.Errorf("got %d, want the 404 page", rec.Code)
+	}
+}
+
+// wantUnknownPage checks rec is the 404 page exactly as an unknown page is
+// answered in the session token, so it doesn't show that the page exists.
+func (s *testSite) wantUnknownPage(t *testing.T, rec *httptest.ResponseRecorder, token string) {
+	t.Helper()
+	wantNotFound(t, rec)
+	unknown := s.do(t, http.MethodGet, "/no/such/page", nil, token)
+	if rec.Body.String() != unknown.Body.String() {
+		t.Errorf("the 404 differs from an unknown page's:\n%s\n---\n%s", rec.Body, unknown.Body)
 	}
 }
 
@@ -275,7 +288,7 @@ func TestUserChangesAreConfirmedInADialog(t *testing.T) {
 	}{
 		{name: "new key", dialog: confirmDialog{
 			id: "confirm-new-key-7", trigger: "New key", title: "Issue a new key",
-			says: "alice", action: userPath(7, "key"), confirm: "btn-primary",
+			says: "signs them out everywhere. Their API tokens are revoked.", action: userPath(7, "key"), confirm: "btn-primary",
 		}},
 		{name: "deactivate", dialog: confirmDialog{
 			id: "confirm-deactivate-7", trigger: "Deactivate", title: "Deactivate user",
@@ -338,7 +351,7 @@ func TestUsersRoutesAreRootOnly(t *testing.T) {
 	for _, route := range routes {
 		t.Run(route.method+" "+route.target, func(t *testing.T) {
 			rec := s.do(t, route.method, route.target, route.form, clerk)
-			wantNotFound(t, rec)
+			s.wantUnknownPage(t, rec, clerk)
 			if !strings.Contains(rec.Body.String(), `action="/sign-out"`) {
 				t.Error("the 404 lost the sidebar")
 			}
@@ -583,10 +596,17 @@ func TestIssuingAUserANewKey(t *testing.T) {
 	rootID := s.userID(t, rootName, rootKey)
 	clerkID, oldKey := s.addUser(t, root, "clerk")
 	clerk := s.signIn(t, "clerk", oldKey)
+	_, secret, err := s.tokens.Create(t.Context(), s.userOf(t, clerk), "sync", auth.ScopeRead, auth.ExpiryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	newKey := wantUserKeyCard(t, s.postForUserKey(t, userPath(clerkID, "key"), url.Values{}, root), "clerk")
 	if s.signedInWith(t, clerk) {
 		t.Error("the user's session survived the new key")
+	}
+	if _, _, err := s.tokens.Lookup(t.Context(), secret); !errors.Is(err, auth.ErrNoToken) {
+		t.Errorf("the user's token after the new key: %v, want it revoked", err)
 	}
 	if !s.signInFails(t, "clerk", oldKey) {
 		t.Error("the old key still works")
@@ -696,5 +716,67 @@ func TestUserChangesReturnToTheirPage(t *testing.T) {
 			rec := s.do(t, http.MethodPost, userPath(id("user00"), "rename"), url.Values{"username": {"user00"}, "users.page": {value}}, root)
 			wantRedirect(t, rec, "/users")
 		})
+	}
+}
+
+// serveFailing sends a GET for target to h as the session token with
+// cookies, after the session is looked up, on a context already cancelled,
+// so every read the handler makes fails.
+func (s *testSite) serveFailing(t *testing.T, h http.HandlerFunc, target, token string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.AddCookie(session(token))
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	who, ok, err := s.site.lookup(req)
+	if err != nil || !ok {
+		t.Fatalf("lookup = %v, %v", ok, err)
+	}
+	ctx, cancel := context.WithCancel(context.WithValue(req.Context(), currentUserKey{}, who))
+	cancel()
+	rec := httptest.NewRecorder()
+	h(rec, req.WithContext(ctx))
+	return rec
+}
+
+func TestAFailedUsersPageLeavesTheKeyWaiting(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	clerkID, _ := s.addUser(t, root, "clerk")
+	issued := s.do(t, http.MethodPost, userPath(clerkID, "key"), url.Values{}, root)
+	c := keyCookieIn(issued)
+	if c == nil {
+		t.Fatal("no key cookie")
+	}
+
+	failed := s.serveFailing(t, s.site.listUsers, "/users", root, c)
+	if failed.Code != http.StatusInternalServerError || keyValue.MatchString(failed.Body.String()) {
+		t.Fatalf("got %d, want a 500 with no key", failed.Code)
+	}
+	if got := keyCookieIn(failed); got != nil {
+		t.Errorf("the failed page set the key cookie %v", got)
+	}
+
+	wantUserKeyCard(t, s.doWith(t, http.MethodGet, "/users", nil, session(root), c), "clerk")
+}
+
+// Opening Rename puts the cursor in the name field in every browser: the
+// field says so with autofocus instead of leaving it to the dialog's pick.
+func TestRenameFocusesTheName(t *testing.T) {
+	body := renderPage(t, usersPage{
+		viewer: viewer{Username: rootName, IsRoot: true},
+		Users:  []auth.User{{ID: 2, Name: "clerk"}},
+		Pager:  pager{Table: "users", Page: 1, Last: 1, Total: 1, From: 1, To: 1},
+	}).Body.String()
+	field := regexp.MustCompile(`<input type="text" id="rename-2-name"[^>]*>`).FindString(body)
+	if field == "" {
+		t.Fatal("no rename field")
+	}
+	if !regexp.MustCompile(`\sautofocus[\s>]`).MatchString(field) {
+		t.Errorf("rename field %s has no autofocus", field)
+	}
+	if n := strings.Count(body, "autofocus"); n != 1 {
+		t.Errorf("%d autofocus attributes, want only the rename field's", n)
 	}
 }

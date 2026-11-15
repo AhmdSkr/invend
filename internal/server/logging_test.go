@@ -297,3 +297,23 @@ func TestStatusRecorderLetsResponseControllerReachTheRealWriter(t *testing.T) {
 		t.Error("the flush never reached the real writer")
 	}
 }
+
+func TestLogPathReplacesThePathLogged(t *testing.T) {
+	var out bytes.Buffer
+	handler := logRequests(slog.New(slog.NewJSONHandler(&out, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		LogPath(r.Context(), "/api/v1/int_0f0f...")
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/int_0f0f0f0f0f", nil))
+
+	var line map[string]any
+	if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+		t.Fatalf("log line %q is not JSON: %v", out.String(), err)
+	}
+	if got := line["path"]; got != "/api/v1/int_0f0f..." {
+		t.Errorf("path = %v, want the one LogPath gave", got)
+	}
+}
+
+func TestLogPathOutsideARequestDoesNothing(t *testing.T) {
+	LogPath(t.Context(), "/") // must not panic
+}

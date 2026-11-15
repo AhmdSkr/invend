@@ -5,7 +5,7 @@
 (function () {
   var fmt = new Intl.DateTimeFormat(undefined, {
     day: "numeric", month: "short", year: "numeric",
-    hour: "2-digit", minute: "2-digit", hour12: false,
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   });
 
   function localize(root) {

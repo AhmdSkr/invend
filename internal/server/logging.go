@@ -11,8 +11,9 @@ import (
 // request's context, so middleware wrapping the response can't get in the way.
 type logControl struct {
 	skip    bool
-	userID  int64 // 0 while no one is signed in; IDs start at 1
-	tokenID int64 // 0 unless an API token was accepted
+	userID  int64  // 0 while no one is signed in; IDs start at 1
+	tokenID int64  // 0 unless an API token was accepted
+	path    string // replaces the path in the log line when set
 }
 
 type logControlKey struct{}
@@ -41,6 +42,14 @@ func LogToken(ctx context.Context, tokenID int64) {
 	}
 }
 
+// LogPath replaces the path in the current request's log line, for a handler
+// that found something secret in the path as sent.
+func LogPath(ctx context.Context, path string) {
+	if control, ok := ctx.Value(logControlKey{}).(*logControl); ok {
+		control.path = path
+	}
+}
+
 // logRequests logs one line per request with its status, size and duration, so
 // the ones that were rejected leave a trace too.
 //
@@ -48,7 +57,8 @@ func LogToken(ctx context.Context, tokenID int64) {
 // a client puts there must not reach the log.
 //
 // The method and path are read up front because the line must name the request
-// that arrived, whatever a handler then does to it.
+// that arrived, whatever a handler then does to it. Only LogPath changes the
+// path logged, to hide a secret in it.
 //
 // A panic passing through here writes no line: the response never finished, so
 // there is no status to report.
@@ -64,6 +74,9 @@ func logRequests(logger *slog.Logger) Middleware {
 
 			if control.skip {
 				return
+			}
+			if control.path != "" {
+				path = control.path
 			}
 			attrs := []any{
 				"method", method,

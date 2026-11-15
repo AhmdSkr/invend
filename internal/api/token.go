@@ -144,6 +144,24 @@ func tokenInQuery(rawQuery string) (string, bool) {
 	return "", false
 }
 
+// tokenInPath reports whether a segment of the unescaped path is shaped like
+// a token, which is refused as one in the query string is. It returns that
+// segment, for the refusal's log, and the path with the segment cut to the
+// prefix the log may show, for the request log.
+func tokenInPath(p string) (sent, logged string, found bool) {
+	segments := strings.Split(p, "/")
+	for i, segment := range segments {
+		if looksLikeToken(segment) {
+			sent, found = segment, true
+			segments[i] = auth.TokenPrefix(segment) + "..."
+		}
+	}
+	if !found {
+		return "", "", false
+	}
+	return sent, strings.Join(segments, "/"), true
+}
+
 // looksLikeToken reports whether s is the prefix and 64 hex characters, in
 // any case, as a token copied or retyped would be.
 func looksLikeToken(s string) bool {

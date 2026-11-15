@@ -289,8 +289,9 @@ func (u *Users) Reactivate(ctx context.Context, id int64) (string, error) {
 	return key, nil
 }
 
-// IssueKey gives another user a new key, returned once, and ends all their
-// sessions. It returns ErrIsRoot for root, whose key only root or the
+// IssueKey gives another user a new key, returned once, ends all their
+// sessions and revokes all their API tokens: whoever held the old key may
+// have made some. It returns ErrIsRoot for root, whose key only root or the
 // reset-key command replaces, and ErrDeactivated for a deactivated user.
 func (u *Users) IssueKey(ctx context.Context, id int64) (string, error) {
 	var key string
@@ -306,6 +307,9 @@ func (u *Users) IssueKey(ctx context.Context, id int64) (string, error) {
 			return ErrDeactivated
 		}
 		if key, _, err = replaceKey(ctx, tx, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, revokeAllTokensSQL, time.Now().UnixMilli(), id); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, endAllSessionsSQL, id)
@@ -348,7 +352,11 @@ func (u *Users) Authenticate(ctx context.Context, name, key string) (User, error
 
 // ReplaceKey gives a user a new key, returned once, and ends every session
 // but keepSessionID, so a leaked key stops working everywhere else. The kept
-// session moves to the new key. A deactivated user gets ErrDeactivated.
+// session moves to the new key. The user's API tokens keep working. A
+// deactivated user gets ErrDeactivated. If
+// the kept session has ended, or no longer carries the key being replaced
+// because another change got there first, nothing changes and the answer is
+// ErrNoSession: the new key would be tied to a session that cannot see it.
 func (u *Users) ReplaceKey(ctx context.Context, userID, keepSessionID int64) (string, error) {
 	var key string
 	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
@@ -366,8 +374,18 @@ func (u *Users) ReplaceKey(ctx context.Context, userID, keepSessionID int64) (st
 		if _, err := tx.ExecContext(ctx, endOtherSessionsSQL, userID, keepSessionID); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, moveSessionKeyVersionSQL, version, keepSessionID, userID)
-		return err
+		res, err := tx.ExecContext(ctx, moveSessionKeyVersionSQL, version, keepSessionID, userID, user.KeyVersion)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrNoSession
+		}
+		return nil
 	})
 	if err != nil {
 		return "", fmt.Errorf("replace key: %w", err)

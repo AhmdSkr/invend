@@ -48,8 +48,18 @@ func methodNotAllowed(w http.ResponseWriter, method string, allowed []string) *p
 }
 
 // fail answers err: a *problem as itself, and anything else as a 500 whose
-// cause goes to the log only.
+// cause goes to the log only. Once the response has started its status is
+// gone and a problem would only be appended to the body, so err is logged
+// and the connection aborted instead.
 func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if watched, ok := w.(*startWatcher); ok && watched.started {
+		a.o.Logger.ErrorContext(r.Context(), "api request failed after its response started",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"error", err,
+		)
+		panic(http.ErrAbortHandler)
+	}
 	if p, ok := errors.AsType[*problem](err); ok {
 		writeProblem(w, p)
 		return

@@ -6,26 +6,28 @@
 
      Every link is a real URL that loads the whole page. With htmx the <nav>
      boosts them instead: a page turn swaps only this table's container and
-     still pushes the URL, so Back, reload and shared links keep working. */}}
+     still pushes the URL, so Back, reload and shared links keep working.
+     Each control has an id of its table's, the same on every page, so htmx
+     puts focus back on the one pressed once the table is swapped. */}}
 {{define "pager"}}
 {{if .Total}}
 <nav class="flex flex-col items-center gap-3 px-4 py-3 border-t border-base-300 sm:flex-row sm:justify-between" aria-label="Pagination" hx-boost="true" hx-target="{{.Target}}" hx-swap="innerHTML show:top" hx-push-url="true">
   <span class="text-sm text-base-content/70">Showing {{.From}}–{{.To}} of {{.Total}}</span>
   <div class="join">
     {{if .PrevURL}}
-    <a href="{{.PrevURL}}" class="btn btn-sm join-item" rel="prev">{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></a>
+    <a href="{{.PrevURL}}" id="{{.ID}}-prev" class="btn btn-sm join-item" rel="prev">{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></a>
     {{else}}
-    <button type="button" class="btn btn-sm join-item" disabled>{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></button>
+    <button type="button" id="{{.ID}}-prev" class="btn btn-sm join-item" disabled>{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></button>
     {{end}}
     {{range .Pages}}
     {{if .Gap}}<button type="button" class="btn btn-sm join-item" disabled>…</button>
-    {{else if .Current}}<a href="{{.URL}}" class="btn btn-sm join-item btn-primary" aria-current="page">{{.Number}}</a>
-    {{else}}<a href="{{.URL}}" class="btn btn-sm join-item">{{.Number}}</a>{{end}}
+    {{else if .Current}}<a href="{{.URL}}" id="{{$.ID}}-page-{{.Number}}" class="btn btn-sm join-item btn-primary" aria-current="page">{{.Number}}</a>
+    {{else}}<a href="{{.URL}}" id="{{$.ID}}-page-{{.Number}}" class="btn btn-sm join-item">{{.Number}}</a>{{end}}
     {{end}}
     {{if .NextURL}}
-    <a href="{{.NextURL}}" class="btn btn-sm join-item" rel="next"><span class="max-sm:sr-only">Next</span>{{template "pager-chevron" "right"}}</a>
+    <a href="{{.NextURL}}" id="{{.ID}}-next" class="btn btn-sm join-item" rel="next"><span class="max-sm:sr-only">Next</span>{{template "pager-chevron" "right"}}</a>
     {{else}}
-    <button type="button" class="btn btn-sm join-item" disabled><span class="max-sm:sr-only">Next</span>{{template "pager-chevron" "right"}}</button>
+    <button type="button" id="{{.ID}}-next" class="btn btn-sm join-item" disabled><span class="max-sm:sr-only">Next</span>{{template "pager-chevron" "right"}}</button>
     {{end}}
   </div>
 </nav>

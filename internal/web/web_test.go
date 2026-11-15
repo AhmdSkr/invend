@@ -593,6 +593,37 @@ func TestUnknownPathsGetTheErrorPage(t *testing.T) {
 	}
 }
 
+// A path not in clean form is answered as an unknown page, never redirected,
+// so the answer doesn't show which of root's pages exist.
+func TestPathsNotInCleanFormGetTheErrorPage(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	clerkID, clerkKey := s.addUser(t, root, "clerk")
+	clerk := s.signIn(t, "clerk", clerkKey)
+	tests := []struct {
+		method string
+		target string
+	}{
+		{http.MethodGet, "/x/../users"},
+		{http.MethodGet, "/x/../nope"},
+		{http.MethodGet, "/users/"},
+		{http.MethodGet, "//account"},
+		{http.MethodPost, "/users/" + userPath(clerkID, "rename")[len("/users"):]},
+		{http.MethodPost, "/users/." + userPath(clerkID, "tokens")[len("/users"):]},
+		{http.MethodGet, "/static/../health"},
+	}
+	for _, tt := range tests {
+		for name, token := range map[string]string{"root": root, "another user": clerk, "signed out": ""} {
+			t.Run(tt.method+" "+tt.target+" as "+name, func(t *testing.T) {
+				rec := s.do(t, tt.method, tt.target, url.Values{}, token)
+				if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Page not found") {
+					t.Errorf("got %d to %q, want the 404 page", rec.Code, rec.Header().Get("Location"))
+				}
+			})
+		}
+	}
+}
+
 // A page asked for with a method it does not take gets the shared error page
 // as a 405, naming the methods it does take: inside the layout when signed
 // in, on the standalone card when not.

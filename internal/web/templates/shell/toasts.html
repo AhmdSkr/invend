@@ -6,8 +6,9 @@
      Each closes without script: its close button is a label holding a
      visually hidden checkbox, and the stylesheet hides a toast whose box is
      checked (.toast-close). toast-close.js, which a page showing toasts
-     loads, checks that box itself after a few seconds; without it a toast
-     stays until closed. An error is announced at once (role="alert"),
+     loads, swaps the label for a real button, closes a toast itself after a
+     few seconds, and keeps focus on the page when one closes; without it a
+     toast stays until closed. An error is announced at once (role="alert"),
      anything else politely (role="status"). */}}
 {{define "toasts"}}{{if .}}
 <div class="toast toast-bottom toast-end page-toasts">

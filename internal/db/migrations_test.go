@@ -90,3 +90,56 @@ func TestUsersMigrationChecksDeactivationAndKeyVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestNoUserBecomesRootOrStopsBeingRoot(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	_, err = d.ExecContext(t.Context(), `
+		INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('root', randomblob(32), 1, 0, 0);
+		INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('ann', randomblob(32), 0, 0, 0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		update  string
+		allowed bool
+	}{
+		{"a user becomes root", "UPDATE users SET is_root = 1 WHERE name = 'ann'", false},
+		{"root stops being root", "UPDATE users SET is_root = 0 WHERE name = 'root'", false},
+		{"root swaps with a user", "UPDATE users SET is_root = 1 - is_root", false},
+		{"is_root set to what it is", "UPDATE users SET is_root = is_root", true},
+		{"another column", "UPDATE users SET name = 'ann2' WHERE name = 'ann'", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := d.ExecContext(t.Context(), tt.update)
+			if got := err == nil; got != tt.allowed {
+				t.Errorf("allowed = %v (%v), want %v", got, err, tt.allowed)
+			}
+		})
+	}
+	var roots []string
+	rows, err := d.QueryContext(t.Context(), "SELECT name FROM users WHERE is_root = 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		roots = append(roots, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(roots) != 1 || roots[0] != "root" {
+		t.Errorf("roots = %v, want only root", roots)
+	}
+}

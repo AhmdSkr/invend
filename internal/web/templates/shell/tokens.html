@@ -34,8 +34,11 @@
     </thead>
     <tbody>
       {{range .Rows}}
-      <tr class="hover{{if not .Live}} opacity-60{{end}}">
-        <td>
+      {{/* A token that no longer works has its label and scope in the
+           dates' lighter tone, which still reads clearly; its status cell
+           says why. */}}
+      <tr class="row-hover">
+        <td{{if not .Live}} class="text-base-content/70"{{end}}>
           <span class="block truncate" title="{{.Label}}">{{.Label}}</span>
           {{/* On a phone the scope and time columns are hidden and their
                values stack here, wrapping rather than widening the table. */}}
@@ -47,7 +50,7 @@
           </div>
         </td>
         <td class="cell-tint {{.StatusTone}}">{{.StatusName}}</td>
-        <td class="hidden sm:table-cell">{{.ScopeName}}</td>
+        <td class="hidden sm:table-cell{{if not .Live}} text-base-content/70{{end}}">{{.ScopeName}}</td>
         <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .Created}}">{{when .Created}}</time></td>
         <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70">{{template "token-time" .Expires}}</td>
         <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70">{{template "token-time" .LastUsed}}</td>

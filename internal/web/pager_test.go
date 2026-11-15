@@ -277,7 +277,7 @@ func TestRenderTablesChoosesFragmentOrPage(t *testing.T) {
 			if !strings.Contains(body, tt.wantTable+" 1<") || strings.Contains(body, other+" 1<") {
 				t.Errorf("fragment holds the wrong rows: %s", body)
 			}
-			if strings.Contains(body, `id="table-`) {
+			if strings.Contains(body, `id="table-fruit"`) || strings.Contains(body, `id="table-veg"`) {
 				t.Error("fragment repeats its container")
 			}
 			if !strings.Contains(body, `hx-target="#table-`+tt.wantTable+`"`) {
@@ -289,8 +289,8 @@ func TestRenderTablesChoosesFragmentOrPage(t *testing.T) {
 
 var (
 	pagerNav      = regexp.MustCompile(`(?s)<nav [^>]*aria-label="Pagination".*?</nav>`)
-	disabledBtn   = regexp.MustCompile(`<button type="button" class="btn btn-sm join-item" disabled>`)
-	numberedLink  = regexp.MustCompile(`<a href="[^"]*" class="btn btn-sm join-item[^"]*"(?: aria-current="page")?>(\d+)</a>`)
+	disabledBtn   = regexp.MustCompile(`<button type="button"(?: id="[^"]*")? class="btn btn-sm join-item" disabled>`)
+	numberedLink  = regexp.MustCompile(`<a href="[^"]*"(?: id="[^"]*")? class="btn btn-sm join-item[^"]*"(?: aria-current="page")?>(\d+)</a>`)
 	currentNumber = regexp.MustCompile(`aria-current="page">(\d+)</a>`)
 )
 
@@ -338,10 +338,10 @@ func TestPagerOnManyPages(t *testing.T) {
 		`hx-target="#table-fruit"`,
 		`hx-swap="innerHTML show:top"`,
 		`hx-push-url="true"`,
-		`href="` + html.EscapeString("/list?fruit.page=4&q=x&veg.page=2") + `" class="btn btn-sm join-item" rel="prev"`,
-		`href="` + html.EscapeString("/list?fruit.page=6&q=x&veg.page=2") + `" class="btn btn-sm join-item" rel="next"`,
-		`href="` + html.EscapeString("/list?q=x&veg.page=2") + `" class="btn btn-sm join-item">1</a>`,
-		`class="btn btn-sm join-item btn-primary" aria-current="page">5</a>`,
+		`href="` + html.EscapeString("/list?fruit.page=4&q=x&veg.page=2") + `" id="table-fruit-prev" class="btn btn-sm join-item" rel="prev"`,
+		`href="` + html.EscapeString("/list?fruit.page=6&q=x&veg.page=2") + `" id="table-fruit-next" class="btn btn-sm join-item" rel="next"`,
+		`href="` + html.EscapeString("/list?q=x&veg.page=2") + `" id="table-fruit-page-1" class="btn btn-sm join-item">1</a>`,
+		`id="table-fruit-page-5" class="btn btn-sm join-item btn-primary" aria-current="page">5</a>`,
 		"Showing 81–100 of 200",
 	} {
 		if !strings.Contains(nav, want) {
@@ -404,5 +404,48 @@ func TestEachTableTurnsItsOwnPages(t *testing.T) {
 	}
 	if !strings.Contains(body, "fruit 21<") || !strings.Contains(body, "veg 1<") {
 		t.Error("the tables show the wrong rows")
+	}
+}
+
+// pagerIDs lists the ids in a pager, in order.
+var pagerID = regexp.MustCompile(` id="([^"]+)"`)
+
+func pagerIDs(nav string) []string {
+	var ids []string
+	for _, m := range pagerID.FindAllStringSubmatch(nav, -1) {
+		ids = append(ids, m[1])
+	}
+	return ids
+}
+
+// Every control but a gap has an id of its own table's that a page turn
+// keeps, so htmx can put focus back on the control that was pressed.
+func TestPagerControlsKeepTheirIDs(t *testing.T) {
+	five := pagerIDs(fruitPager(t, "/list?fruit.page=5", 200))
+	want := []string{
+		"table-fruit-prev", "table-fruit-page-1", "table-fruit-page-3", "table-fruit-page-4", "table-fruit-page-5",
+		"table-fruit-page-6", "table-fruit-page-7", "table-fruit-page-10", "table-fruit-next",
+	}
+	if !slices.Equal(five, want) {
+		t.Errorf("ids on page 5 %v, want %v", five, want)
+	}
+	// The ends keep previous and next as disabled buttons with the same ids.
+	first := pagerIDs(fruitPager(t, "/list", 5))
+	if want := []string{"table-fruit-prev", "table-fruit-next"}; !slices.Equal(first, want) {
+		t.Errorf("ids on a one-page table %v, want %v", first, want)
+	}
+	// Two tables on a page never share an id.
+	body := renderTwoTables(t, "/list?fruit.page=2", "", 45, 45).Body.String()
+	seen := map[string]bool{}
+	for _, nav := range pagerNav.FindAllString(body, -1) {
+		for _, id := range pagerIDs(nav) {
+			if seen[id] {
+				t.Errorf("id %q appears twice", id)
+			}
+			seen[id] = true
+		}
+	}
+	if !seen["table-veg-next"] || !seen["table-fruit-page-2"] {
+		t.Errorf("ids %v miss a table's controls", seen)
 	}
 }

@@ -117,6 +117,14 @@ func (f *fixture) withTestRoute(pattern string, h handlerFunc) {
 	f.api.handle(pattern, route{}, h)
 }
 
+func TestEveryRouteOnlyReads(t *testing.T) {
+	for pattern := range newAPI(Options{}).routes {
+		if !strings.HasPrefix(pattern, "GET /") {
+			t.Errorf("route %q is not a GET", pattern)
+		}
+	}
+}
+
 func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 	f := newFixture(t)
 	root := f.root()
@@ -264,28 +272,56 @@ func TestWritesNeedAReadWriteToken(t *testing.T) {
 	root := f.root()
 	readOnly, _ := f.token(root, auth.ScopeRead)
 	readWrite, _ := f.token(root, auth.ScopeReadWrite)
-	ran := 0
-	f.withTestRoute("POST /api/v1/test-write", func(w http.ResponseWriter, r *http.Request) error {
-		ran++
-		w.WriteHeader(http.StatusNoContent)
-		return nil
-	})
-
-	rec := f.send(http.MethodPost, "/api/v1/test-write", readOnly, nil)
-	readProblem(t, rec, http.StatusForbidden)
-	want := `Bearer realm="invend", error="insufficient_scope"`
-	if got := rec.Header().Get("WWW-Authenticate"); got != want {
-		t.Errorf("WWW-Authenticate = %q, want %q", got, want)
-	}
-	if ran != 0 {
-		t.Error("the write ran for a read token")
+	ran := map[string]int{}
+	for _, method := range []string{
+		http.MethodGet,
+		http.MethodPost,
+		http.MethodPut,
+		http.MethodPatch,
+		http.MethodDelete,
+	} {
+		f.withTestRoute(method+" /api/v1/test-"+strings.ToLower(method), func(w http.ResponseWriter, r *http.Request) error {
+			ran[r.Method]++
+			w.WriteHeader(http.StatusOK)
+			return nil
+		})
 	}
 
-	if rec := f.send(http.MethodPost, "/api/v1/test-write", readWrite, nil); rec.Code != http.StatusNoContent {
-		t.Errorf("read-write token: status = %d, want 204", rec.Code)
+	tests := []struct {
+		method string
+		target string
+		writes bool
+	}{
+		{http.MethodGet, "/api/v1/test-get", false},
+		{http.MethodHead, "/api/v1/test-get", false},
+		{http.MethodPost, "/api/v1/test-post", true},
+		{http.MethodPut, "/api/v1/test-put", true},
+		{http.MethodPatch, "/api/v1/test-patch", true},
+		{http.MethodDelete, "/api/v1/test-delete", true},
 	}
-	if rec := f.get("/api/v1/me", readOnly); rec.Code != http.StatusOK {
-		t.Errorf("read token reading: status = %d, want 200", rec.Code)
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			ran[tt.method] = 0
+			rec := f.send(tt.method, tt.target, readOnly, nil)
+			if !tt.writes {
+				if rec.Code != http.StatusOK || ran[tt.method] != 1 {
+					t.Fatalf("read token: status = %d, ran %d times; want 200, once", rec.Code, ran[tt.method])
+				}
+				return
+			}
+			readProblem(t, rec, http.StatusForbidden)
+			want := `Bearer realm="invend", error="insufficient_scope"`
+			if got := rec.Header().Get("WWW-Authenticate"); got != want {
+				t.Errorf("WWW-Authenticate = %q, want %q", got, want)
+			}
+			if ran[tt.method] != 0 {
+				t.Error("the write ran for a read token")
+			}
+
+			if rec := f.send(tt.method, tt.target, readWrite, nil); rec.Code != http.StatusOK || ran[tt.method] != 1 {
+				t.Errorf("read-write token: status = %d, ran %d times; want 200, once", rec.Code, ran[tt.method])
+			}
+		})
 	}
 }
 
@@ -316,6 +352,36 @@ func TestServerErrorsNeverShowTheirCause(t *testing.T) {
 	}
 }
 
+func TestAnErrorAfterTheResponseStartedAbortsIt(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	const cause = "disk on fire at /var/lib/invend"
+	f.withTestRoute("GET /api/v1/test-half", func(w http.ResponseWriter, r *http.Request) error {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[`))
+		return errors.New(cause)
+	})
+
+	rec := httptest.NewRecorder()
+	func() {
+		defer func() {
+			if got := recover(); got != http.ErrAbortHandler {
+				t.Errorf("panic = %v, want http.ErrAbortHandler", got)
+			}
+		}()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/test-half", nil)
+		r.Header.Set("Authorization", "Bearer "+secret)
+		f.api.ServeHTTP(rec, r)
+	}()
+
+	if body := rec.Body.String(); body != `{"items":[` {
+		t.Errorf("body = %q, want only what the handler wrote", body)
+	}
+	if !strings.Contains(f.log.String(), cause) {
+		t.Errorf("log %q is missing the cause", f.log)
+	}
+}
+
 func TestBodiesOverTheLimitAreRefused(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
@@ -328,11 +394,19 @@ func TestBodiesOverTheLimitAreRefused(t *testing.T) {
 		return nil
 	})
 
-	body := `{"Note":"` + strings.Repeat("x", maxBodyBytes) + `"}`
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/test-decode", strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer "+secret)
-	r.Header.Set("Content-Type", "application/json")
-	readProblem(t, f.serve(r), http.StatusRequestEntityTooLarge)
+	const limit = 1 << 20
+	post := func(size int) *httptest.ResponseRecorder {
+		body := `{"Note":"` + strings.Repeat("x", size-len(`{"Note":""}`)) + `"}`
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/test-decode", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+secret)
+		r.Header.Set("Content-Type", "application/json")
+		return f.serve(r)
+	}
+
+	if rec := post(limit); rec.Code != http.StatusNoContent {
+		t.Errorf("a body of exactly the limit: status = %d, want 204 (body %q)", rec.Code, rec.Body)
+	}
+	readProblem(t, post(limit+1), http.StatusRequestEntityTooLarge)
 }
 
 func headersEqual(a, b http.Header) bool {

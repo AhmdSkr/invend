@@ -201,7 +201,7 @@ func TestCreateTokenAllowsFiftyLiveTokens(t *testing.T) {
 		root, _ := newRoot(t, d)
 		ann, _ := newUser(t, d, "ann")
 		_, first := newAPIToken(t, d, ann)
-		for range MaxLiveTokens - 2 {
+		for range 50 - 2 {
 			newAPIToken(t, d, ann)
 		}
 		if _, _, err := tokens.Create(t.Context(), ann, "short", ScopeRead, Expiry30Days); err != nil {
@@ -328,7 +328,7 @@ func TestLookupTokenRecordsUseAtMostHourly(t *testing.T) {
 			t.Errorf("first use recorded as %v, want %v", tok.LastUsedAt, first)
 		}
 
-		time.Sleep(touchInterval)
+		time.Sleep(time.Hour)
 		if _, tok, err = tokens.Lookup(t.Context(), secret); err != nil {
 			t.Fatal(err)
 		}
@@ -588,5 +588,35 @@ func TestCheckLabel(t *testing.T) {
 				t.Errorf("CheckLabel(%q) = %v, want valid %v", tt.label, err, tt.valid)
 			}
 		})
+	}
+}
+
+func TestPruneTokensFindsTokensByIndex(t *testing.T) {
+	d := openDB(t)
+	rows, err := d.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+pruneTokensSQL, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(plan, "\n")
+	for _, index := range []string{"tokens_revoked_at", "tokens_expires_at"} {
+		if !strings.Contains(all, "USING INDEX "+index) {
+			t.Errorf("plan %q does not use %s", all, index)
+		}
+	}
+	if strings.Contains(all, "SCAN tokens") {
+		t.Errorf("plan %q reads every token", all)
 	}
 }

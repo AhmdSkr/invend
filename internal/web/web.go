@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"path"
 	"strings"
 	"time"
 
@@ -140,8 +141,14 @@ func (s *site) handler() http.Handler {
 // static files leads to /setup. A path no route has, under any method, gets
 // the error page; a page's path with the wrong method gets it too, as a 405
 // naming the methods it takes. /health and the static files are not pages,
-// so they keep the mux's plain-text 405.
+// so they keep the mux's plain-text 405. A path not in clean form gets the
+// error page too, before the mux could redirect it to the clean path: that
+// redirect would show anyone which of root's pages exist.
 func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if path.Clean(r.URL.Path) != r.URL.Path {
+		s.notFound(w, r)
+		return
+	}
 	if !s.setup.done.Load() && !servedBeforeSetup(r.URL.Path) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return

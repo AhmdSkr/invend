@@ -13,7 +13,7 @@ func TestDecodeJSON(t *testing.T) {
 		Text  string `json:"text"`
 		Count int    `json:"count"`
 	}
-	big := `{"text":"` + strings.Repeat("x", maxBodyBytes) + `"}`
+	big := `{"text":"` + strings.Repeat("x", 1<<20) + `"}`
 
 	tests := []struct {
 		name        string
@@ -40,8 +40,14 @@ func TestDecodeJSON(t *testing.T) {
 		{"empty", "application/json", ``, http.StatusBadRequest},
 		{"the wrong type", "application/json", `{"count":"two"}`, http.StatusBadRequest},
 		{"not an object", "application/json", `[1,2]`, http.StatusBadRequest},
+		{"null", "application/json", `null`, http.StatusBadRequest},
+		{"null after whitespace", "application/json", " \t\n null", http.StatusBadRequest},
+		{"a string", "application/json", `"hi"`, http.StatusBadRequest},
+		{"a number", "application/json", `2`, http.StatusBadRequest},
+		{"true", "application/json", `true`, http.StatusBadRequest},
+		{"leading whitespace", "application/json", " \t\n" + `{"text":"hi"}`, 0},
 		{"too large", "application/json", big, http.StatusRequestEntityTooLarge},
-		{"too large after a value", "application/json", `{"text":"hi"}` + strings.Repeat(" ", maxBodyBytes), http.StatusRequestEntityTooLarge},
+		{"too large after a value", "application/json", `{"text":"hi"}` + strings.Repeat(" ", 1<<20), http.StatusRequestEntityTooLarge},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

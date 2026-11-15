@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,9 +10,10 @@ import (
 )
 
 // decodeJSON reads r's body into dst, strictly: it must be sent as
-// application/json (415 otherwise) and hold exactly one JSON value with no
-// field dst lacks (400 otherwise). A body over the size limit gets 413. Every
-// refusal is a *problem.
+// application/json (415 otherwise) and hold exactly one JSON object with no
+// field dst lacks (400 otherwise; null, an array or any other value is not
+// an object). A body over the size limit gets 413. Every refusal is a
+// *problem.
 func decodeJSON(r *http.Request, dst any) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
@@ -21,9 +23,12 @@ func decodeJSON(r *http.Request, dst any) error {
 		}
 	}
 
+	// The value is read whole first, so its kind is known before it is
+	// decoded: null would otherwise decode into dst as nothing at all. The
+	// decoder starts a value at its first byte, past any whitespace.
 	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	var raw json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
 		return bodyProblem(err)
 	}
 	// Anything but the end of the body after the value is refused, a second
@@ -33,6 +38,14 @@ func decodeJSON(r *http.Request, dst any) error {
 			return bodyProblem(err)
 		}
 		return &problem{status: http.StatusBadRequest, detail: "The body must hold exactly one JSON value."}
+	}
+	if raw[0] != '{' {
+		return &problem{status: http.StatusBadRequest, detail: "The body must be a JSON object."}
+	}
+	strict := json.NewDecoder(bytes.NewReader(raw))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(dst); err != nil {
+		return bodyProblem(err)
 	}
 	return nil
 }

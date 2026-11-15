@@ -87,8 +87,12 @@ func (p pager) Offset() int { return (p.Page - 1) * tablePageSize }
 // Limit is how many rows the query that reads this page asks for.
 func (p pager) Limit() int { return tablePageSize }
 
+// ID is the id of the table's container, which also prefixes the ids of the
+// pager's controls.
+func (p pager) ID() string { return tableID(p.Table) }
+
 // Target is the selector of the table's container, which htmx swaps.
-func (p pager) Target() string { return "#" + tableID(p.Table) }
+func (p pager) Target() string { return "#" + p.ID() }
 
 // requestedPage reads the page r asks for in table, 1 when it names none or
 // none that can exist.

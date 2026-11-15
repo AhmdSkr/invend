@@ -13,20 +13,10 @@ func (s *site) home(w http.ResponseWriter, r *http.Request) {
 }
 
 // account shows the account page, saying why a new token was refused in a
-// toast when one waits to be shown.
+// toast when one waits to be shown. The refusal is taken only once the
+// tables are read, so a failed read leaves it waiting for the next try.
 func (s *site) account(w http.ResponseWriter, r *http.Request) {
 	who, _ := userFrom(r.Context())
-	p := accountPage{TokenScope: string(auth.ScopeRead), TokenExpiry: "90"}
-	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(accountPath)); ok {
-		p.Toasts = []toast{{Text: re.message, IsError: true}}
-		p.TokenLabel = re.refill
-		if scope, ok := re.picks["scope"]; ok {
-			p.TokenScope = scope
-		}
-		if expiry, ok := re.picks["expiry"]; ok {
-			p.TokenExpiry = expiry
-		}
-	}
 	sessions, err := s.sessions.List(r.Context(), who.user.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -47,9 +37,23 @@ func (s *site) account(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	p.viewer = viewerOf(r.Context())
-	p.Sessions = rows
-	p.Tokens = tokens
+	p := accountPage{
+		viewer:      viewerOf(r.Context()),
+		Sessions:    rows,
+		Tokens:      tokens,
+		TokenScope:  string(auth.ScopeRead),
+		TokenExpiry: "90",
+	}
+	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(accountPath)); ok {
+		p.Toasts = []toast{{Text: re.message, IsError: true}}
+		p.TokenLabel = re.refill
+		if scope, ok := re.picks["scope"]; ok {
+			p.TokenScope = scope
+		}
+		if expiry, ok := re.picks["expiry"]; ok {
+			p.TokenExpiry = expiry
+		}
+	}
 	s.showTables(w, r, http.StatusOK, p, tokensTable)
 }
 
@@ -72,7 +76,7 @@ func (s *site) endSession(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	http.Redirect(w, r, tableReturn(r, accountPath, tokensTable).String(), http.StatusSeeOther)
 }
 
 func (s *site) endOtherSessions(w http.ResponseWriter, r *http.Request) {
@@ -81,17 +85,23 @@ func (s *site) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	http.Redirect(w, r, tableReturn(r, accountPath, tokensTable).String(), http.StatusSeeOther)
 }
 
 // replaceKey issues a new key and ends every other session, so whoever held
-// the old key is signed out everywhere but here.
+// the old key is signed out everywhere but here. If this session ended first,
+// nothing changed and the browser goes to sign in, as for any ended session.
 func (s *site) replaceKey(w http.ResponseWriter, r *http.Request) {
 	who, _ := userFrom(r.Context())
 	key, err := s.users.ReplaceKey(r.Context(), who.user.ID, who.session.ID)
+	if errors.Is(err, auth.ErrNoSession) {
+		clearSessionCookie(w)
+		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.redirectToKey(w, r, who.session.ID, keyPage{newKey: newKey{Owner: who.user.Name, Key: key, IsOwn: true}, Next: "/account"})
+	s.redirectToKey(w, r, who.session.ID, keyPage{newKey: newKey{Owner: who.user.Name, Key: key, IsOwn: true}, Next: tableReturn(r, accountPath, tokensTable).String()})
 }

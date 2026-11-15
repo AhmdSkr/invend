@@ -122,8 +122,12 @@ func TestANewTokenIsShownOnce(t *testing.T) {
 			t.Errorf("token page is missing %q", want)
 		}
 	}
-	if strings.Contains(body, "<svg xmlns") && strings.Contains(body, `role="img"`) {
-		t.Error("the token page draws a QR code")
+	qr, err := qrSVG(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body, string(qr)) {
+		t.Error("the token page draws the token's QR code")
 	}
 	if tc := tokenCookieIn(page); tc == nil || tc.MaxAge >= 0 {
 		t.Errorf("token cookie %v was not cleared", tc)
@@ -188,10 +192,10 @@ func TestTokenRefusalsAreShownOnceOnTheAccountPage(t *testing.T) {
 
 	t.Run("too many tokens", func(t *testing.T) {
 		owner := s.userOf(t, root)
-		s.makeTokens(t, owner, auth.MaxLiveTokens)
+		s.makeTokens(t, owner, 50)
 		s.wantTokenRefused(t, s.do(t, http.MethodPost, "/account/tokens", valid, root), root, "Revoke one to make another.")
-		if _, total, err := s.tokens.List(t.Context(), owner.ID, 0, 1); err != nil || total != auth.MaxLiveTokens {
-			t.Errorf("%d tokens (%v), want %d", total, err, auth.MaxLiveTokens)
+		if _, total, err := s.tokens.List(t.Context(), owner.ID, 0, 1); err != nil || total != 50 {
+			t.Errorf("%d tokens (%v), want %d", total, err, 50)
 		}
 	})
 
@@ -346,11 +350,50 @@ func TestTokenRoutesForRootAreRootOnly(t *testing.T) {
 	}
 	for _, route := range routes {
 		t.Run(route.method+" "+route.target, func(t *testing.T) {
-			wantNotFound(t, s.do(t, route.method, route.target, url.Values{}, clerk))
+			s.wantUnknownPage(t, s.do(t, route.method, route.target, url.Values{}, clerk), clerk)
 		})
 	}
 	if s.statusOf(t, rootID, tok.ID) != auth.TokenLive {
 		t.Error("clerk revoked root's token")
+	}
+}
+
+func TestRootCannotMakeATokenForAnotherUser(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	rootID := s.userOf(t, root).ID
+	clerkID, _ := s.addUser(t, root, "clerk")
+	form := url.Values{"label": {"sync"}, "scope": {"read-write"}, "expiry": {"90"}}
+	countOf := func(id int64) int {
+		t.Helper()
+		_, total, err := s.tokens.List(t.Context(), id, 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return total
+	}
+
+	if rec := s.do(t, http.MethodPost, userTokensPath(clerkID), form, root); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST %s = %d, want 404 or 405", userTokensPath(clerkID), rec.Code)
+	}
+	if n := countOf(rootID); n != 0 {
+		t.Errorf("root has %d tokens after the refused post, want none", n)
+	}
+
+	withUser := url.Values{"user_id": {strconv.FormatInt(clerkID, 10)}}
+	for name, values := range form {
+		withUser[name] = values
+	}
+	rec := s.do(t, http.MethodPost, "/account/tokens", withUser, root)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/token" {
+		t.Fatalf("POST /account/tokens = %d to %q, want 303 to /token", rec.Code, rec.Header().Get("Location"))
+	}
+	if n := countOf(rootID); n != 1 {
+		t.Errorf("root has %d tokens, want the one just made", n)
+	}
+
+	if n := countOf(clerkID); n != 0 {
+		t.Errorf("clerk has %d tokens, want none", n)
 	}
 }
 

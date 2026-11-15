@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -75,7 +77,7 @@ func TestAccountChangesAreConfirmedInADialog(t *testing.T) {
 		}},
 		{name: "replace the key", dialog: confirmDialog{
 			id: "confirm-replace-key", trigger: "Replace key", title: "Replace your key",
-			says: "your current key stops working", action: "/account/key", confirm: "btn-primary",
+			says: "your current key stops working. Your API tokens keep working.", action: "/account/key", confirm: "btn-primary",
 		}},
 	}
 	for _, tt := range tests {
@@ -162,4 +164,74 @@ func TestReplacingTheKey(t *testing.T) {
 		t.Errorf("the old key got %d, want 401", rec.Code)
 	}
 	s.signIn(t, rootName, newKey)
+}
+
+func TestReplacingTheKeyAfterThisSessionEndedSignsIn(t *testing.T) {
+	s := newSite(t)
+	_, here := s.setUp(t)
+	req := httptest.NewRequest(http.MethodPost, "/account/key", nil)
+	req.AddCookie(session(here))
+	who, ok, err := s.site.lookup(req)
+	if err != nil || !ok {
+		t.Fatalf("lookup = %v, %v", ok, err)
+	}
+	// Another device ends this session after the request was let through.
+	if err := s.sessions.End(t.Context(), who.session.ID, who.user.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	s.site.replaceKey(rec, req.WithContext(context.WithValue(req.Context(), currentUserKey{}, who)))
+
+	wantRedirect(t, rec, "/sign-in")
+	if c := sessionCookieIn(rec); c == nil || c.MaxAge >= 0 {
+		t.Errorf("cookie %v was not cleared", c)
+	}
+	if keyCookieIn(rec) != nil {
+		t.Error("a key waits for a session that has ended")
+	}
+}
+
+func TestAFailedAccountPageLeavesTheRefusalWaiting(t *testing.T) {
+	s := newSite(t)
+	_, here := s.setUp(t)
+	refused := s.do(t, http.MethodPost, "/account/tokens", url.Values{"label": {" "}, "scope": {"read"}, "expiry": {"30"}}, here)
+	c := refusalCookieIn(refused)
+	if c == nil {
+		t.Fatal("no refusal cookie")
+	}
+
+	failed := s.serveFailing(t, s.site.account, "/account", here, c)
+	if failed.Code != http.StatusInternalServerError {
+		t.Fatalf("got %d, want 500", failed.Code)
+	}
+	if got := refusalCookieIn(failed); got != nil {
+		t.Errorf("the failed page set the refusal cookie %v", got)
+	}
+
+	s.wantTokenRefused(t, refused, here, "A label is 1 to 64 characters")
+}
+
+func TestAccountChangesKeepTheTokensTablePage(t *testing.T) {
+	s := newSite(t)
+	key, here := s.setUp(t)
+	s.makeTokens(t, s.userOf(t, here), tablePageSize+5)
+	other := s.signIn(t, rootName, key)
+
+	body := s.do(t, http.MethodGet, "/account?tokens.page=2", nil, here).Body.String()
+	field := `<input type="hidden" name="tokens.page" value="2">`
+	for _, action := range []string{"/account/sessions/end-others", endPath(sessionID(t, s, other)), "/account/key"} {
+		if !strings.Contains(body, `action="`+action+`">`+field) {
+			t.Errorf("the form for %s does not send the tokens table's page", action)
+		}
+	}
+
+	page := url.Values{"tokens.page": {"2"}}
+	wantRedirect(t, s.do(t, http.MethodPost, endPath(sessionID(t, s, other)), page, here), "/account?tokens.page=2")
+	s.signIn(t, rootName, key)
+	wantRedirect(t, s.do(t, http.MethodPost, "/account/sessions/end-others", page, here), "/account?tokens.page=2")
+	rec := s.postForKey(t, "/account/key", page, here)
+	if !strings.Contains(rec.Body.String(), `<a href="/account?tokens.page=2" class="btn btn-primary btn-sm">Continue</a>`) {
+		t.Error("Continue after a new key does not lead back to the tokens table's page")
+	}
 }

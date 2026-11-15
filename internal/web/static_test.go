@@ -268,3 +268,29 @@ func TestHTMXIsServedHashed(t *testing.T) {
 		t.Error("served htmx is not version 2.0.4")
 	}
 }
+
+// Local times use the 0–23 hour cycle: hour12:false lets some engines pick
+// 1–24 and show a few minutes past midnight as 24:05.
+func TestLocalTimeUsesTheZeroBasedClock(t *testing.T) {
+	js := string(embeddedFile(t, "local-time.js"))
+	if !strings.Contains(js, `hourCycle: "h23"`) {
+		t.Error(`local-time.js does not format with hourCycle "h23"`)
+	}
+	if strings.Contains(js, "hour12") {
+		t.Error("local-time.js still sets hour12")
+	}
+}
+
+// With script, a message's close control is a real button rather than the
+// checkbox that works without it, and closing it keeps focus on the page.
+func TestToastCloseIsAButton(t *testing.T) {
+	js := string(embeddedFile(t, "toast-close.js"))
+	for _, want := range []string{
+		`document.createElement("button")`, `button.type = "button"`, `label.replaceWith(button)`,
+		`button.addEventListener("click", close)`, `toast.hidden = true`, `.focus(`, `document.querySelector("main")`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("toast-close.js is missing %s", want)
+		}
+	}
+}

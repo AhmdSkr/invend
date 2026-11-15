@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/base64"
 	"net/http"
+	"net/url"
 	"strconv"
 )
 
@@ -26,6 +27,10 @@ type page[T any] struct {
 }
 
 var (
+	errBadQuery = &problem{
+		status: http.StatusBadRequest,
+		detail: "The query string could not be read: it has a bad escape or a semicolon.",
+	}
 	errBadLimit = &problem{
 		status: http.StatusBadRequest,
 		detail: "limit must be a whole number from 1 to 100, given once.",
@@ -37,9 +42,14 @@ var (
 )
 
 // readPage reads limit and cursor from r's query. Either may be left out;
-// one given but unreadable, or given twice, is a 400 problem.
+// one given but unreadable, or given twice, is a 400 problem, and so is a
+// query string that can't be read at all, rather than its bad parts being
+// dropped unseen.
 func readPage(r *http.Request) (pageRequest, error) {
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return pageRequest{}, errBadQuery
+	}
 	p := pageRequest{limit: defaultLimit}
 	if values, ok := q["limit"]; ok {
 		n, err := strconv.Atoi(values[0])

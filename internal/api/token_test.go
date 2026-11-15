@@ -30,6 +30,32 @@ func TestMissingTokenGetsTheBareChallenge(t *testing.T) {
 	}
 }
 
+func TestOnlyTheDocumentIsServedWithoutAToken(t *testing.T) {
+	f := newFixture(t)
+	f.root()
+
+	for pattern, rt := range f.api.routes {
+		t.Run(pattern, func(t *testing.T) {
+			if pattern == "GET /api/v1/openapi.json" {
+				if !rt.isPublic {
+					t.Error("the document is not public")
+				}
+				return
+			}
+			if rt.isPublic {
+				t.Fatal("the route is public")
+			}
+			method, target, _ := strings.Cut(pattern, " ")
+			target = strings.ReplaceAll(target, "{id}", "1")
+			rec := f.send(method, target, "", nil)
+			readProblem(t, rec, http.StatusUnauthorized)
+			if got := rec.Header().Get("WWW-Authenticate"); got != `Bearer realm="invend"` {
+				t.Errorf("WWW-Authenticate = %q, want the bare challenge", got)
+			}
+		})
+	}
+}
+
 func TestEveryRefusedTokenGetsTheSame401(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
@@ -80,6 +106,9 @@ func TestEveryRefusedTokenGetsTheSame401(t *testing.T) {
 			{"after a semicolon", "/api/v1/me?a=1;token=x", []string{"Bearer " + good}},
 			{"on the document", "/api/v1/openapi.json?token=x", nil},
 			{"on an unknown path", "/api/v1/nope", []string{"Bearer " + revoked}},
+			{"a token in the path", "/api/v1/me/" + good, []string{"Bearer " + good}},
+			{"an escaped token in the path", "/api/v1/users/%69" + good[1:], []string{"Bearer " + good}},
+			{"a token in the path of the document", "/api/v1/" + good + "/openapi.json", nil},
 		}
 		var first *httptest.ResponseRecorder
 		// Subtests cannot run inside a synctest bubble, so each failure names
@@ -176,6 +205,7 @@ func TestRefusedTokensAreLoggedByAddressAndPrefixOnly(t *testing.T) {
 		{"an untrusted forwarder", "192.0.2.7:4000", "198.51.100.9", "/api/v1/me", "Bearer " + unknown, "192.0.2.7", "int_abab"},
 		{"another scheme", "192.0.2.7:4000", "", "/api/v1/me", "Basic dXNlcjpwYXNzd29yZA==", "192.0.2.7", "dXNlcjpw"},
 		{"a token in the query", "192.0.2.7:4000", "", "/api/v1/me?token=" + good, "Bearer " + good, "192.0.2.7", good[:8]},
+		{"a token in the path", "192.0.2.7:4000", "", "/api/v1/me/" + good, "Bearer " + good, "192.0.2.7", good[:8]},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -248,6 +278,34 @@ func TestTokenInQuery(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if _, got := tokenInQuery(tt.rawQuery); got != tt.want {
 				t.Errorf("tokenInQuery(%q) = %v, want %v", tt.rawQuery, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTokenInPath(t *testing.T) {
+	tok := "int_" + strings.Repeat("0f", 32)
+	tests := []struct {
+		name       string
+		path       string
+		wantFound  bool
+		wantLogged string
+	}{
+		{"none", "/api/v1/users/7", false, ""},
+		{"a word starting with the prefix", "/api/v1/int_cable", false, ""},
+		{"a token one character short", "/api/v1/" + tok[:len(tok)-1], false, ""},
+		{"a token", "/api/v1/me/" + tok, true, "/api/v1/me/int_0f0f..."},
+		{"a token in upper case", "/api/" + strings.ToUpper(tok) + "/me", true, "/api/INT_0F0F.../me"},
+		{"two tokens", "/api/" + tok + "/" + tok, true, "/api/int_0f0f.../int_0f0f..."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sent, logged, found := tokenInPath(tt.path)
+			if found != tt.wantFound || logged != tt.wantLogged {
+				t.Errorf("tokenInPath(%q) = %q, %v; want %q, %v", tt.path, logged, found, tt.wantLogged, tt.wantFound)
+			}
+			if found && !looksLikeToken(sent) {
+				t.Errorf("sent = %q, want the segment that looked like a token", sent)
 			}
 		})
 	}

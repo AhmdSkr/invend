@@ -24,7 +24,7 @@
         <p class="py-4 break-words">Every device but this one is signed out.</p>
         <div class="modal-action">
           <button type="button" command="close" commandfor="confirm-end-others" class="btn btn-sm">Cancel</button>
-          <form method="post" action="/account/sessions/end-others"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+          <form method="post" action="/account/sessions/end-others"><input type="hidden" name="tokens.page" value="{{$.Tokens.Pager.Page}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
         </div>
       </div>
       <form method="dialog" class="modal-backdrop"><button>Close</button></form>
@@ -43,7 +43,7 @@
     </thead>
     <tbody>
       {{range .Sessions}}
-      <tr class="hover">
+      <tr class="row-hover">
         <td>
           <div class="flex items-center gap-2">
             <span class="max-w-64 truncate" title="{{.Device}}">{{.Device}}</span>
@@ -68,7 +68,7 @@
               <p class="py-4 break-words">{{.Device}}, started <time datetime="{{rfc3339 .Started}}">{{when .Started}}</time> and last used <time datetime="{{rfc3339 .LastUsed}}">{{when .LastUsed}}</time>, will be signed out.</p>
               <div class="modal-action">
                 <button type="button" command="close" commandfor="confirm-end-{{.ID}}" class="btn btn-sm">Cancel</button>
-                <form method="post" action="/account/sessions/{{.ID}}/end"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+                <form method="post" action="/account/sessions/{{.ID}}/end"><input type="hidden" name="tokens.page" value="{{$.Tokens.Pager.Page}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
               </div>
             </div>
             <form method="dialog" class="modal-backdrop"><button>Close</button></form>
@@ -117,7 +117,7 @@
       <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">Make token</button>
     </div>
   </form>
-  <div id="table-tokens">{{template "table-tokens" .}}</div>
+  <div id="table-tokens" class="scroll-mt-20">{{template "table-tokens" .}}</div>
 </div>
 
 <div class="card bg-base-100 border border-base-300 shadow-sm">
@@ -130,10 +130,10 @@
     <dialog id="confirm-replace-key" class="modal" aria-labelledby="confirm-replace-key-title">
       <div class="modal-box whitespace-normal text-left">
         <h3 id="confirm-replace-key-title" class="text-lg font-bold">Replace your key</h3>
-        <p class="py-4 break-words">Every other device is signed out, and your current key stops working.</p>
+        <p class="py-4 break-words">Every other device is signed out, and your current key stops working. Your API tokens keep working.</p>
         <div class="modal-action">
           <button type="button" command="close" commandfor="confirm-replace-key" class="btn btn-sm">Cancel</button>
-          <form method="post" action="/account/key"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+          <form method="post" action="/account/key"><input type="hidden" name="tokens.page" value="{{$.Tokens.Pager.Page}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
         </div>
       </div>
       <form method="dialog" class="modal-backdrop"><button>Close</button></form>

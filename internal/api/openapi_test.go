@@ -47,28 +47,38 @@ func TestOpenAPIDocumentNamesExactlyTheRegisteredRoutes(t *testing.T) {
 		t.Fatalf("servers = %+v, want the one /api/v1", doc.Servers)
 	}
 
+	// documented maps each operation to whether it says "security": [],
+	// which is what makes it public.
 	documented := map[string]bool{}
 	for path, operations := range doc.Paths {
-		for method := range operations {
+		for method, raw := range operations {
 			if !slices.Contains(httpMethods, method) {
 				continue
 			}
-			documented[strings.ToUpper(method)+" /api/v1"+path] = true
+			var op struct {
+				Security *[]json.RawMessage `json:"security"`
+			}
+			if err := json.Unmarshal(raw, &op); err != nil {
+				t.Fatalf("%s %s: %v", method, path, err)
+			}
+			documented[strings.ToUpper(method)+" /api/v1"+path] = op.Security != nil && len(*op.Security) == 0
 		}
 	}
-	registered := map[string]bool{}
-	for pattern := range newAPI(Options{}).routes {
-		registered[pattern] = true
-	}
+	registered := newAPI(Options{}).routes
 
-	for _, route := range slices.Sorted(maps.Keys(registered)) {
-		if !documented[route] {
-			t.Errorf("route %s is missing from the document", route)
+	for _, pattern := range slices.Sorted(maps.Keys(registered)) {
+		public, ok := documented[pattern]
+		if !ok {
+			t.Errorf("route %s is missing from the document", pattern)
+			continue
+		}
+		if public != registered[pattern].isPublic {
+			t.Errorf("route %s: the document says public = %v, the route %v", pattern, public, registered[pattern].isPublic)
 		}
 	}
-	for _, route := range slices.Sorted(maps.Keys(documented)) {
-		if !registered[route] {
-			t.Errorf("the document names %s, which is not a route", route)
+	for _, pattern := range slices.Sorted(maps.Keys(documented)) {
+		if _, ok := registered[pattern]; !ok {
+			t.Errorf("the document names %s, which is not a route", pattern)
 		}
 	}
 }

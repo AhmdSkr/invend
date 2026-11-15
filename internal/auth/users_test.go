@@ -388,6 +388,15 @@ func TestIssueKeyReplacesAnotherUsersKeyAndEndsTheirSessions(t *testing.T) {
 	newSession(t, d, ann)
 	newSession(t, d, ann)
 	newSession(t, d, root)
+	tokens := NewTokens(d)
+	_, annSecret, err := tokens.Create(t.Context(), ann, "sync", ScopeRead, ExpiryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rootSecret, err := tokens.Create(t.Context(), root, "sync", ScopeRead, ExpiryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	key, err := users.IssueKey(t.Context(), ann.ID)
 	if err != nil {
@@ -405,6 +414,12 @@ func TestIssueKeyReplacesAnotherUsersKeyAndEndsTheirSessions(t *testing.T) {
 	}
 	if n := count(t, d, "sessions"); n != 1 {
 		t.Errorf("%d sessions left, want only root's", n)
+	}
+	if _, _, err := tokens.Lookup(t.Context(), annSecret); !errors.Is(err, ErrNoToken) {
+		t.Errorf("the user's token: %v, want ErrNoToken", err)
+	}
+	if _, _, err := tokens.Lookup(t.Context(), rootSecret); err != nil {
+		t.Errorf("root's token: %v, want it still working", err)
 	}
 
 	if err := users.Deactivate(t.Context(), bob.ID); err != nil {
@@ -474,9 +489,17 @@ func TestReplaceKeyEndsEveryOtherSession(t *testing.T) {
 	keepToken, keep := newSession(t, d, root)
 	otherToken, _ := newSession(t, d, root)
 
+	_, secret, err := NewTokens(d).Create(t.Context(), root, "sync", ScopeRead, ExpiryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	fresh, err := users.ReplaceKey(t.Context(), root.ID, keep.ID)
 	if err != nil {
 		t.Fatalf("ReplaceKey: %v", err)
+	}
+	if _, _, err := NewTokens(d).Lookup(t.Context(), secret); err != nil {
+		t.Errorf("token after replacing the key: %v, want it still working", err)
 	}
 	if !keyPattern.MatchString(fresh) || fresh == oldKey {
 		t.Errorf("new key %q is malformed or unchanged", fresh)
@@ -506,6 +529,29 @@ func TestReplaceKeyEndsEveryOtherSession(t *testing.T) {
 	}
 	if _, err := users.ReplaceKey(t.Context(), gone.ID+1, 0); !errors.Is(err, ErrNoUser) {
 		t.Errorf("ReplaceKey for an unknown user = %v, want ErrNoUser", err)
+	}
+}
+
+func TestReplaceKeyRefusesASessionAnotherChangeEnded(t *testing.T) {
+	d := openDB(t)
+	users, sessions := NewUsers(d), NewSessions(d)
+	root, _ := newRoot(t, d)
+	_, first := newSession(t, d, root)
+	secondToken, second := newSession(t, d, root)
+
+	// The second device replaces the key first, which ends the first session.
+	won, err := users.ReplaceKey(t.Context(), root.ID, second.ID)
+	if err != nil {
+		t.Fatalf("ReplaceKey: %v", err)
+	}
+	if _, err := users.ReplaceKey(t.Context(), root.ID, first.ID); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("ReplaceKey keeping an ended session = %v, want ErrNoSession", err)
+	}
+	if _, err := users.Authenticate(t.Context(), "root", won); err != nil {
+		t.Errorf("the key that won: %v, want it still working", err)
+	}
+	if _, _, err := sessions.Lookup(t.Context(), secondToken); err != nil {
+		t.Errorf("the session that won: %v, want it still signed in", err)
 	}
 }
 

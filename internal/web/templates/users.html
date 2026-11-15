@@ -40,7 +40,7 @@
       </button>
     </form>
   </div>
-  <div id="table-users">{{template "table-users" .}}</div>
+  <div id="table-users" class="scroll-mt-20">{{template "table-users" .}}</div>
 </div>
 {{end}}
 
@@ -68,9 +68,11 @@
     </thead>
     <tbody>
       {{range .Users}}
-      <tr class="hover{{if not .Active}} opacity-60{{end}}">
-        <td class="font-mono font-semibold">#{{.ID}}</td>
-        <td>
+      {{/* A deactivated user's ID and name take the dates' lighter tone,
+           which still reads clearly; its buttons keep their full colour. */}}
+      <tr class="row-hover">
+        <td class="font-mono font-semibold{{if not .Active}} text-base-content/70{{end}}">#{{.ID}}</td>
+        <td{{if not .Active}} class="text-base-content/70"{{end}}>
           <div class="flex items-center gap-2">
             <span class="max-w-64 truncate" title="{{.Name}}">{{.Name}}</span>
             {{if .IsRoot}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">Root</span>{{end}}
@@ -97,8 +99,8 @@
           <div class="flex justify-end gap-1">
             <a href="/users/{{.ID}}/tokens" class="btn btn-xs btn-ghost">Tokens</a>
             {{/* A dialog inherits the cell's nowrap and right alignment, so its
-                 box resets both. Opening rename focuses the name, its first
-                 field. */}}
+                 box resets both. Opening rename focuses the name field, which
+                 autofocus names rather than leaving it to the browser's pick. */}}
             <button type="button" command="show-modal" commandfor="rename-{{.ID}}" class="btn btn-xs btn-ghost">Rename</button>
             <dialog id="rename-{{.ID}}" class="modal" aria-labelledby="rename-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
@@ -106,7 +108,7 @@
                 <form method="post" action="/users/{{.ID}}/rename" class="fieldset pt-2">{{template "users-page-field" $.Pager.Page}}
                   <label for="rename-{{.ID}}-name" class="fieldset-legend break-words">New name for {{.Name}}</label>
                   <input type="text" id="rename-{{.ID}}-name" name="username" value="{{.Name}}" autocomplete="off" autocapitalize="none" spellcheck="false"
-                         maxlength="32" required class="input w-full">
+                         maxlength="32" required autofocus class="input w-full">
                   <div class="modal-action">
                     <button type="button" command="close" commandfor="rename-{{.ID}}" class="btn btn-sm">Cancel</button>
                     <button type="submit" class="btn btn-primary btn-sm">Save</button>
@@ -120,7 +122,7 @@
             <dialog id="confirm-new-key-{{.ID}}" class="modal" aria-labelledby="confirm-new-key-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="confirm-new-key-{{.ID}}-title" class="text-lg font-bold">Issue a new key</h3>
-                <p class="py-4 break-words">{{.Name}} gets a new key, and their current one stops working and signs them out everywhere.</p>
+                <p class="py-4 break-words">{{.Name}} gets a new key, and their current one stops working and signs them out everywhere. Their API tokens are revoked.</p>
                 <div class="modal-action">
                   <button type="button" command="close" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm">Cancel</button>
                   <form method="post" action="/users/{{.ID}}/key">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>

@@ -392,13 +392,12 @@ func TestMountSendsOnlyAPIPathsToTheAPI(t *testing.T) {
 }
 
 func TestServeAnswersTheAPIAndLogsTokensByIDOnly(t *testing.T) {
-	port := freePort(t)
 	dbPath := filepath.Join(t.TempDir(), "invend.db")
 	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	root, _, err := auth.NewUsers(database).CreateRoot(t.Context(), "root")
+	root, rootKey, err := auth.NewUsers(database).CreateRoot(t.Context(), "root")
 	if err != nil {
 		t.Fatalf("create root: %v", err)
 	}
@@ -410,22 +409,16 @@ func TestServeAnswersTheAPIAndLogsTokensByIDOnly(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	vars := env(map[string]string{"INVEND_HOST": "127.0.0.1", "INVEND_PORT": port, "INVEND_DB_PATH": dbPath})
-	stop := make(chan os.Signal, 2)
-	var stdout, stderr bytes.Buffer
-	codes := make(chan int, 1)
-	go func() { codes <- run(stop, nil, vars, &stdout, &stderr) }()
-	deadline := time.Now().Add(stopLimit)
-	for healthcheck(t.Context(), vars, time.Second) != nil {
-		if time.Now().After(deadline) {
-			stop <- os.Interrupt
-			<-codes
-			t.Fatal("the server never became healthy")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	srv := serveOnFreePort(t, dbPath)
+	port := srv.port
 
-	client := &http.Client{Transport: &http.Transport{}, Timeout: stopLimit}
+	client := &http.Client{
+		Transport: &http.Transport{},
+		Timeout:   stopLimit,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	wrong := secret[:len(secret)-1] + "x"
 	tests := []struct {
 		name        string
@@ -439,6 +432,7 @@ func TestServeAnswersTheAPIAndLogsTokensByIDOnly(t *testing.T) {
 		{"an unknown path", "/api/v1/nope", secret, http.StatusNotFound, "application/problem+json"},
 		{"a wrong token", "/api/v1/me", wrong, http.StatusUnauthorized, "application/problem+json"},
 		{"a token in the query", "/api/v1/me?token=" + secret, "", http.StatusUnauthorized, "application/problem+json"},
+		{"a token in the path", "/api/v1/me/" + secret, secret, http.StatusUnauthorized, "application/problem+json"},
 	}
 	for _, tt := range tests {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:"+port+tt.path, nil)
@@ -464,12 +458,26 @@ func TestServeAnswersTheAPIAndLogsTokensByIDOnly(t *testing.T) {
 			)
 		}
 	}
-	stop <- os.Interrupt
 
-	if code := <-codes; code != 0 {
-		t.Errorf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	t.Run("a session cookie alone", func(t *testing.T) {
+		cookies := signIn(t, client, port, "root", rootKey)
+		if code := getWith(t, client, port, "/account", cookies).StatusCode; code != http.StatusOK {
+			t.Fatalf("GET /account with the session = %d, want 200", code)
+		}
+		resp := getWith(t, client, port, "/api/v1/me", cookies)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", resp.StatusCode)
+		}
+		if got := resp.Header.Get("WWW-Authenticate"); got != `Bearer realm="invend"` {
+			t.Errorf("WWW-Authenticate = %q, want the bare challenge", got)
+		}
+	})
+	srv.stop <- os.Interrupt
+
+	if code := <-srv.codes; code != 0 {
+		t.Errorf("exit code = %d, want 0 (stderr %q)", code, srv.stderr.String())
 	}
-	logs := stdout.String()
+	logs := srv.stdout.String()
 	for _, want := range []string{
 		fmt.Sprintf("token_id=%d", tok.ID),
 		fmt.Sprintf("user_id=%d", root.ID),
@@ -484,6 +492,98 @@ func TestServeAnswersTheAPIAndLogsTokensByIDOnly(t *testing.T) {
 			t.Errorf("log %q contains %q", logs, secretPart)
 		}
 	}
+}
+
+// signIn signs in to the server on port as name with key and returns the
+// cookies it sets.
+func signIn(t *testing.T, client *http.Client, port, name, key string) []*http.Cookie {
+	t.Helper()
+	form := url.Values{"username": {name}, "key": {key}}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://127.0.0.1:"+port+"/sign-in", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("sign in: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || len(resp.Cookies()) == 0 {
+		t.Fatalf("sign in = %d with cookies %v, want 303 with a session", resp.StatusCode, resp.Cookies())
+	}
+	return resp.Cookies()
+}
+
+// getWith sends a GET to the server on port with only cookies, and returns
+// the answer with its body closed.
+func getWith(t *testing.T, client *http.Client, port, path string, cookies []*http.Cookie) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:"+port+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	resp.Body.Close()
+	return resp
+}
+
+// servedServer is run serving in this process.
+type servedServer struct {
+	port           string
+	stop           chan os.Signal
+	codes          chan int
+	stdout, stderr *lockedBuffer
+}
+
+// serveOnFreePort runs the server on the database at dbPath and returns once
+// it has logged that it is listening. It retries on another port when the
+// one it was given is taken before it binds, as bootOnFreePort does.
+func serveOnFreePort(t *testing.T, dbPath string) *servedServer {
+	t.Helper()
+	for range bootAttempts {
+		srv := &servedServer{
+			port:   freePort(t),
+			stop:   make(chan os.Signal, 2),
+			codes:  make(chan int, 1),
+			stdout: &lockedBuffer{},
+			stderr: &lockedBuffer{},
+		}
+		vars := env(map[string]string{
+			"INVEND_HOST": "127.0.0.1", "INVEND_PORT": srv.port, "INVEND_DB_PATH": dbPath, "INVEND_LOG_FORMAT": "text",
+		})
+		go func() { srv.codes <- run(srv.stop, nil, vars, srv.stdout, srv.stderr) }()
+
+		want := "msg=listening addr=127.0.0.1:" + srv.port
+		deadline := time.After(stopLimit)
+	wait:
+		for !strings.Contains(srv.stdout.String(), want) {
+			select {
+			case <-srv.codes:
+				if strings.Contains(srv.stdout.String(), "start server") {
+					t.Logf("port %s was taken, trying another", srv.port)
+					break wait
+				}
+				t.Fatalf("the server exited before listening\n%s%s", srv.stdout, srv.stderr)
+			case <-deadline:
+				srv.stop <- os.Interrupt
+				<-srv.codes
+				t.Fatalf("the server never logged that it was listening\n%s", srv.stdout)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		if strings.Contains(srv.stdout.String(), want) {
+			return srv
+		}
+	}
+	t.Fatalf("no free port in %d attempts", bootAttempts)
+	return nil
 }
 
 func TestServeReportsAPortItCannotBind(t *testing.T) {

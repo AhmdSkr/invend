@@ -60,7 +60,15 @@ func TestCreateRefusesASignInOvertakenByAChange(t *testing.T) {
 			}
 		}, ErrKeyChanged},
 		{"own key replaced", func(t *testing.T, users *Users, id int64) {
-			if _, err := users.ReplaceKey(t.Context(), id, 0); err != nil {
+			user, err := users.Get(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, kept := newSession(t, users.db, user)
+			if _, err := users.ReplaceKey(t.Context(), id, kept.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := NewSessions(users.db).End(t.Context(), kept.ID, id); err != nil {
 				t.Fatal(err)
 			}
 		}, ErrKeyChanged},
@@ -191,7 +199,7 @@ func TestLookupRecordsUseAtMostHourly(t *testing.T) {
 		root, _ := newRoot(t, d)
 		token, created := newSession(t, d, root)
 
-		time.Sleep(touchInterval)
+		time.Sleep(time.Hour)
 		_, sess, err := sessions.Lookup(t.Context(), token)
 		if err != nil {
 			t.Fatal(err)

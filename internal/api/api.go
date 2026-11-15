@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/server"
 )
 
 // Options is what the API needs from the rest of the program.
@@ -73,8 +74,8 @@ func (a *api) handle(pattern string, rt route, h handlerFunc) {
 	})
 }
 
-// ServeHTTP checks a request in this order: a token in the query string, the
-// token in the header, whether the caller may know the path exists, the
+// ServeHTTP checks a request in this order: a token in the query string or
+// the path, the token in the header, whether the caller may know the path exists, the
 // method, and the token's scope. A root-only path is checked before the
 // method so that a 405 can't reveal it to anyone else.
 func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +86,11 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer a.recoverPanic(watched, r)
 
 	if sent, found := tokenInQuery(r.URL.RawQuery); found {
+		a.refuse(w, r, sent)
+		return
+	}
+	if sent, logged, found := tokenInPath(r.URL.Path); found {
+		server.LogPath(r.Context(), logged)
 		a.refuse(w, r, sent)
 		return
 	}

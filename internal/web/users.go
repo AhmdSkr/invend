@@ -72,14 +72,9 @@ func (s *site) requireRoot(next http.HandlerFunc) http.Handler {
 
 // listUsers shows the users page, with the key root just issued to someone
 // above the table, or why a change was refused in a toast, when one waits to
-// be shown.
+// be shown. Both are taken only once the table is read, so a failed read
+// leaves them waiting for the next try.
 func (s *site) listUsers(w http.ResponseWriter, r *http.Request) {
-	p := usersPage{NewKey: s.takeUserKey(w, r)}
-	who, _ := userFrom(r.Context())
-	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(usersPath)); ok {
-		p.Toasts = []toast{{Text: re.message, IsError: true}}
-		p.AddName = re.refill
-	}
 	// The first page is read straight away: it is the one usually asked for,
 	// and its count places the pager for any other.
 	users, total, err := s.users.List(r.Context(), 0, tablePageSize)
@@ -94,9 +89,12 @@ func (s *site) listUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p.viewer = viewerOf(r.Context())
-	p.Users = users
-	p.Pager = pg
+	p := usersPage{viewer: viewerOf(r.Context()), Users: users, Pager: pg, NewKey: s.takeUserKey(w, r)}
+	who, _ := userFrom(r.Context())
+	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(usersPath)); ok {
+		p.Toasts = []toast{{Text: re.message, IsError: true}}
+		p.AddName = re.refill
+	}
 	s.showTables(w, r, http.StatusOK, p, usersTable)
 }
 

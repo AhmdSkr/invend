@@ -35,6 +35,10 @@ func TestReadPage(t *testing.T) {
 		{"a cursor for a negative id", "cursor=" + encodeCursorText("-5"), pageRequest{}, true},
 		{"a cursor with a leading zero", "cursor=" + encodeCursorText("042"), pageRequest{}, true},
 		{"two cursors", "cursor=" + encodeCursor(1) + "&cursor=" + encodeCursor(2), pageRequest{}, true},
+		{"a cursor after a semicolon", "cursor=" + encodeCursor(1) + ";", pageRequest{}, true},
+		{"a bad escape in the cursor", "cursor=%zz", pageRequest{}, true},
+		{"a limit before a semicolon", "limit=500;x=1", pageRequest{}, true},
+		{"a bad escape elsewhere", "limit=5&q=%zz", pageRequest{}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

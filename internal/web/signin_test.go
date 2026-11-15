@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/AhmdSkr/invend/internal/auth"
 )
 
 func TestSignInWithTheKeyStartsANewSession(t *testing.T) {
@@ -38,7 +40,13 @@ func TestSignInIgnoresSpaceAroundTheUsername(t *testing.T) {
 
 func TestSignInFailuresAllLookTheSame(t *testing.T) {
 	s := newSite(t)
-	key, _ := s.setUp(t)
+	key, root := s.setUp(t)
+	goneID, goneKey := s.addUser(t, root, "xyzzy")
+	wantRedirect(t, s.do(t, http.MethodPost, userPath(goneID, "deactivate"), url.Values{}, root), "/users")
+	_, apiToken, err := s.tokens.Create(t.Context(), s.userOf(t, root), "ci", auth.ScopeReadWrite, auth.ExpiryNone)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name     string
 		username string
@@ -46,6 +54,8 @@ func TestSignInFailuresAllLookTheSame(t *testing.T) {
 	}{
 		{name: "a wrong key", username: rootName, key: "inu_" + strings.Repeat("0", 64)},
 		{name: "a wrong username", username: "nobody", key: key},
+		{name: "a deactivated user's right key", username: "xyzzy", key: goneKey},
+		{name: "the owner's API token as the key", username: rootName, key: apiToken},
 	}
 	var bodies []string
 	for _, tt := range tests {
