@@ -69,7 +69,7 @@
     {{/* A bar flush to the card's edges, split 60 / 40 when there is an
          image to remove. Both forms carry the version the page was read at,
          so a change made meanwhile is refused rather than overwritten.
-         file-limit.js warns at once about a file too large; the server
+         file-limit.js shrinks a file too large, or warns at once; the server
          checks again. */}}
     {{if .HasImage}}
     <div class="flex w-full">

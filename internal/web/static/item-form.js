@@ -29,7 +29,7 @@
 
   // A dropped or pasted file is handed to the real input, so the form sends
   // it as if it had been chosen. The preview is read as a data: URL, which
-  // the page's policy allows where blob: is not. file-limit.js refuses a
+  // the page's policy allows where blob: is not. file-limit.js shrinks or refuses a
   // file too large; the server checks the type and size again.
   function enhanceImage(root) {
     if (!root) return;

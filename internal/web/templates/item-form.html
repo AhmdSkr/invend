@@ -43,8 +43,8 @@
       {{if .IsNew}}
       {{/* The box is the file input's label, so a click browses; with
            item-form.js a file can also be dropped on it or pasted, and the
-           chosen image shows in it. file-limit.js warns at once about a file
-           too large; the server checks again. A refused form can't give the
+           chosen image shows in it. file-limit.js shrinks a file
+           too large, or warns at once if it can't; the server checks again. A refused form can't give the
            file back, so it says the image was not kept. */}}
       <div class="shrink-0 sm:w-44" data-image-picker>
         <div class="indicator w-full">
