@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/currency"
 )
 
 // hostile is markup a user could put in a field. Every page renders it, so the
@@ -29,7 +31,9 @@ var samplePages = []struct {
 }{
 	{name: "sign-in", page: signInPage{}, want: []string{`action="/sign-in"`, `name="username"`, `name="key"`, "<title>Sign in · Invend</title>"}},
 	{name: "sign-in after a failure", page: signInPage{Username: hostile, Error: hostile}, want: []string{`role="alert"`, "&lt;script&gt;"}},
-	{name: "setup", page: setupPage{Error: hostile}, want: []string{`action="/setup"`, `name="code"`, `name="username"`}},
+	{name: "setup", page: setupPage{Error: hostile, Currency: "EUR"}, want: []string{
+		`action="/setup"`, `name="code"`, `name="username"`, `name="currency"`, `<option value="EUR" selected>EUR</option>`,
+	}},
 	{name: "own key", page: keyPage{
 		viewer: viewer{Username: hostile}, newKey: newKey{Owner: hostile, Key: "inu_" + strings.Repeat("cd", 32), IsOwn: true}, Next: "/account",
 	}, want: []string{
@@ -110,6 +114,107 @@ var samplePages = []struct {
 		"Access key for &#34;&gt;&lt;script&gt;", "Give it to &#34;&gt;&lt;script&gt;",
 		`<button type="button" data-copy class="btn join-item">Copy</button>`, `id="table-users"`, "Users · Invend",
 	}},
+	{name: "currency", page: currencyPage{
+		viewer:  viewer{Username: hostile, IsRoot: true},
+		Setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "LBP"}, Symbol: hostile, Version: 3, HasPrices: true},
+		Code:    "LBP",
+		Symbol:  hostile,
+		Toasts:  []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"Currency · Invend", "<bdi>&#34;&gt;&lt;script&gt;", `value="3"`,
+		`<option value="LBP" selected>LBP</option>`, "The code is locked", `action="/currency/symbol"`, toastStack,
+	}},
+	{name: "currency not set", page: currencyPage{viewer: viewer{Username: "root", IsRoot: true}}, want: []string{
+		`action="/currency/code"`, `value="0"`, "No price can be entered until the currency is set.", "Set currency",
+	}},
+	{name: "items", page: itemsPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},
+		Items: []catalog.Item{
+			{ID: 4, SKU: hostile, Name: hostile, Category: hostile, SellingPrice: new(int64(123456789)), HasImage: true, Tags: []string{}},
+			{ID: 5, SKU: "OLD-1", Name: "Old lamp", Tags: []string{}, ArchivedAt: signedIn},
+		},
+		Pager:      pager{Table: "items", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+		Filter:     catalog.Filter{Q: hostile, Category: "Lamps", IncludeArchived: true},
+		Categories: []string{"Bulbs", "Lamps"},
+		Toasts:     []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		`href="/items"`, "menu-active", "Items · Invend", `id="table-items"`, `href="/items/new"`, `name="q"`, `maxlength="200"`,
+		`<option value="Lamps" selected>Lamps</option>`, `<option value="Bulbs">Bulbs</option>`, `name="archived" value="include" checked`,
+		`<img src="/items/4/image" alt=""`, `href="/items/4"`, "<bdi>&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89",
+		`<td class="max-w-xs truncate text-base-content/70" title="Old lamp">Old lamp</td>`, `data-tip="Archived"`, "Selling price (USD)", `<td class="max-w-40 truncate text-base-content/70">—</td>`,
+		`<noscript><button type="submit" class="btn btn-sm">Search</button></noscript>`, `hx-get="/items"`, `hx-target="#table-items"`, `hx-push-url="true"`,
+		`<div id="items-toasts">`, toastStack, "Showing 1–2 of 2",
+		`hx-trigger="input changed delay:300ms from:#items-q, change from:#items-category, change from:#items-archived"`,
+		`<div class="w-full sm:w-52" data-picker="filter">`, `<select id="items-category" name="category" aria-label="Category"`,
+		`data-combobox hidden`, `aria-controls="items-category-options"`, `placeholder="All categories" class="input input-sm w-full`,
+	}},
+	{name: "items, none yet, no currency", page: itemsPage{
+		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Pager: pager{Table: "items", Page: 1, Last: 1},
+	}, want: []string{"No items match this filter.", `<th class="text-right">Selling price</th>`, `href="/currency"`, "No currency is set"}},
+	{name: "item", page: itemPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		Item: catalog.Item{
+			ID: 4, SKU: hostile, Name: hostile, Description: "First line\nSecond line", Unit: "box", Category: "Lamps",
+			Tags: []string{hostile, "warm"}, SellingPrice: new(int64(1250)), HasImage: true, Version: 3, CreatedAt: signedIn, UpdatedAt: signedIn,
+		},
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		`href="/items"`, "menu-active", `href="/items/4/edit"`, `action="/items/4/archive"`, `<img src="/items/4/image"`,
+		`action="/items/4/image"`, `enctype="multipart/form-data"`, `accept="image/png,image/jpeg,image/webp"`, `name="version" value="3"`,
+		`action="/items/4/image/remove"`, "<bdi>$</bdi>&nbsp;12.50", `whitespace-pre-line`, "First line\nSecond line", ">warm</span>", "box", "Lamps", toastStack,
+	}},
+	{name: "item archived", page: itemPage{
+		viewer: viewer{Username: "clerk"},
+		Item:   catalog.Item{ID: 6, SKU: "OLD-1", Name: "Old lamp", Tags: []string{}, Version: 2, ArchivedAt: signedIn, CreatedAt: signedIn, UpdatedAt: signedIn},
+	}, want: []string{`action="/items/6/unarchive"`, `<span class="badge bg-base-100 border-base-300 align-middle ml-1">archived</span>`, "No image yet", `<h1 class="text-xl font-bold truncate">Items</h1>`}},
+	{name: "item with no image", page: itemPage{
+		viewer: viewer{Username: "clerk"},
+		Item:   catalog.Item{ID: 8, SKU: "BLB", Name: "Bulb", Tags: []string{}, Version: 1, CreatedAt: signedIn, UpdatedAt: signedIn},
+	}, want: []string{`action="/items/8/image"`, ">Upload image<", "No image yet"}},
+	{name: "new item", page: itemFormPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},
+		Fields: itemFields{SKU: hostile, Name: hostile, Description: hostile, Unit: hostile, Category: "Lamps", Tags: hostile, Price: hostile},
+		Reasons: map[string]string{
+			catalog.FieldSKU: hostile, catalog.FieldName: "a name is required", catalog.FieldDescription: "too long",
+			catalog.FieldUnit: "bad unit", catalog.FieldCategory: "bad category", catalog.FieldTags: "bad tag", catalog.FieldSellingPrice: "bad price",
+		},
+		Categories:     []string{"Bulbs", "Lamps"},
+		Units:          []string{"box"},
+		TagSuggestions: []string{hostile, "warm"},
+		Toasts:         []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"New item · Invend", `href="/items"`, "menu-active", `action="/items/new"`, `enctype="multipart/form-data"`,
+		`name="image" accept="image/png,image/jpeg,image/webp" data-max-bytes="512000"`, `name="sku"`, `name="name"`,
+		`name="description"`, `name="tags"`, `name="new_category"`, `name="new_unit"`, `<option value="Lamps" selected>Lamps</option>`,
+		`<option value="Bulbs">Bulbs</option>`, `<option value="box">box</option>`, `<span class="label font-mono">USD</span>`, "In USD, e.g. 12.50.",
+		`name="selling_price" value="&#34;&gt;&lt;script&gt;`, `inputmode="decimal"`, `placeholder="12.50"`,
+		`aria-describedby="sku-error"`, `<p id="sku-error" class="text-xs text-error">&#34;&gt;&lt;script&gt;`,
+		`<p id="price-error" class="text-xs text-error">bad price</p>`, `<p id="tags-error" class="text-xs text-error">bad tag</p>`, toastStack,
+		`data-combobox hidden`, `aria-controls="category-options"`, `aria-controls="unit-options"`, `data-tags-box hidden`,
+		`placeholder="No category" class="input w-full pr-9 cursor-pointer placeholder:text-base-content`, `<div class="breadcrumbs text-sm mb-5">`,
+		`list="tag-suggestions"`, `<datalist id="tag-suggestions"><option value="&#34;&gt;&lt;script&gt;`, `<option value="warm"></option></datalist>`,
+		`<label for="image" data-image-drop`, `data-image-preview`, `required autofocus`, `<span data-submit-busy hidden`, `<span data-submit-keys hidden`,
+	}},
+	{name: "edit item", page: itemFormPage{
+		viewer:   viewer{Username: "clerk"},
+		prices:   prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		ItemID:   4,
+		ItemName: hostile,
+		ItemSKU:  "LMP-1",
+		Version:  3,
+		Fields:   itemFields{SKU: "LMP-1", Name: "Desk lamp", Unit: "box", Category: "Gone", Tags: "office, warm", Price: "12.50"},
+		Units:    []string{"box"},
+	}, want: []string{
+		"Edit item · Invend", `action="/items/4/edit"`, `name="version" value="3"`, `href="/items/4"`, `value="12.50"`, `value="office, warm"`,
+		`<option value="Gone" selected>Gone</option>`, `<option value="box" selected>box</option>`, "Save changes",
+		`<p class="text-xl font-bold break-words">&#34;&gt;&lt;script&gt;`, `break-all">LMP-1</p>`,
+	}},
+	{name: "new item, no currency", page: itemFormPage{viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true}, want: []string{
+		`name="selling_price" inputmode="decimal" disabled`, "Root hasn't set the currency yet", `<a href="/currency" class="link">Set the currency</a>`,
+	}},
 	{name: "error, signed in", page: errorPage{viewer: viewer{Username: "root"}, Status: http.StatusNotFound, Message: hostile}, want: []string{
 		"Page not found", `action="/sign-out"`, "&lt;script&gt;", "Page not found · Invend",
 	}},
@@ -155,6 +260,10 @@ var pageScripts = map[string][]string{
 	"users":       {"htmx.min.js", "local-time.js", "dialog-commands.js"},
 	"token":       {"htmx.min.js", "copy-key.js"},
 	"user-tokens": {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"currency":    {"htmx.min.js"},
+	"items":       {"htmx.min.js", "combobox.js"},
+	"item":        {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
+	"item-form":   {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
 }
 
 var sampleScripts = map[string][]string{
@@ -162,6 +271,12 @@ var sampleScripts = map[string][]string{
 	"users":                {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
 	"error, signed out":    {},
 	"users with a new key": {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
+	"currency":             {"htmx.min.js", "toast-close.js"},
+	"items":                {"htmx.min.js", "combobox.js", "toast-close.js"},
+	"item":                 {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
+	"item archived":        {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"new item":             {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
+	"edit item":            {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
 }
 
 // eventHandler finds an on*= attribute, such as onclick, inside a tag.
@@ -171,7 +286,7 @@ var eventHandler = regexp.MustCompile(`(?i)<[^>]*\son[a-z]+\s*=`)
 // where Cancel closes it and only Confirm posts.
 type confirmDialog struct {
 	id      string // the dialog's id, unique on the page
-	trigger string // the label of the button that opens it
+	trigger string // the label of the button that opens it: its text, or the aria-label of an icon button
 	title   string
 	says    string // text the dialog's sentence must hold, such as the user's name
 	action  string // the route Confirm posts to
@@ -182,8 +297,9 @@ type confirmDialog struct {
 func wantConfirmDialog(t *testing.T, body string, d confirmDialog) {
 	t.Helper()
 	id := regexp.QuoteMeta(d.id)
-	trigger := regexp.MustCompile(`<button type="button" command="show-modal" commandfor="` + id + `" class="btn [^"]*">` +
-		regexp.QuoteMeta(d.trigger) + `</button>`)
+	label := regexp.QuoteMeta(d.trigger)
+	trigger := regexp.MustCompile(`<button type="button" command="show-modal" commandfor="` + id + `" class="btn [^"]*"` +
+		`(?:>` + label + `| data-tip="[^"]*" aria-label="` + label + `"><svg [^>]*>.*?</svg>)</button>`)
 	if n := len(trigger.FindAllString(body, -1)); n != 1 {
 		t.Errorf("%d buttons %q open #%s, want 1", n, d.trigger, d.id)
 	}
@@ -194,7 +310,7 @@ func wantConfirmDialog(t *testing.T, body string, d confirmDialog) {
 		`<div class="modal-action">\s*` +
 		`<button type="button" command="close" commandfor="` + id + `" class="btn[^"]*">Cancel</button>\s*` +
 		`<form method="post" action="` + regexp.QuoteMeta(d.action) + `">` +
-		`(?:<input type="hidden" name="[a-z]+\.page" value="\d+">)?` +
+		`(?:<input type="hidden" name="[a-z.]+" value="\d+">)?` +
 		`<button type="submit" class="btn ` + regexp.QuoteMeta(d.confirm) + ` btn-sm">Confirm</button></form>\s*` +
 		`</div>\s*</div>\s*` +
 		`<form method="dialog" class="modal-backdrop"><button>Close</button></form>\s*</dialog>`)
@@ -461,13 +577,17 @@ func TestEveryPageTitleEndsWithInvend(t *testing.T) {
 
 // dotGridSamples are the sample pages that show the animated dot grid in
 // place of the floating blobs: the users page, with or without a new key,
-// and root's page of a user's tokens.
-var dotGridSamples = map[string]bool{"users": true, "users with a new key": true, "user tokens": true}
+// root's page of a user's tokens, the currency page, and the items list. An
+// item's own page and its forms keep the blobs, as the original did.
+var dotGridSamples = map[string]bool{
+	"users": true, "users with a new key": true, "user tokens": true, "currency": true, "currency not set": true,
+	"items": true, "items, none yet, no currency": true,
+}
 
 // A page opts into the dot grid by holding it, and the stylesheet then hides
 // the blobs, which only the layout draws.
 func TestDotGridReplacesTheBlobs(t *testing.T) {
-	const grid = `<div class="dot-grid" aria-hidden="true"></div>`
+	const grid = `<div class="dot-grid" aria-hidden="true"><span></span></div>`
 	for _, tt := range samplePages {
 		t.Run(tt.name, func(t *testing.T) {
 			body := renderPage(t, tt.page).Body.String()
@@ -482,6 +602,18 @@ func TestDotGridReplacesTheBlobs(t *testing.T) {
 	}
 	if css := string(embeddedFile(t, "app.css")); !strings.Contains(css, "body:has(.dot-grid) .bg-blobs{display:none}") {
 		t.Error("the stylesheet does not hide the blobs on a page with the dot grid")
+	}
+}
+
+// On the item form, anything scrolled into view clears the sticky Save bar.
+func TestTheItemFormScrollsClearOfTheSaveBar(t *testing.T) {
+	if css := string(embeddedFile(t, "app.css")); !strings.Contains(css, "html:has([data-item-form]){scroll-padding-bottom:5.0625rem}") {
+		t.Error("app.css does not pad the item form's scrolling for the Save bar")
+	}
+	for _, name := range []string{"new item", "edit item"} {
+		if body := sampleBody(t, name); !strings.Contains(body, "data-item-form") || !strings.Contains(body, `class="sticky bottom-0`) {
+			t.Errorf("%s: no item form with a sticky bar", name)
+		}
 	}
 }
 

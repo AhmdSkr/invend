@@ -13,7 +13,7 @@
 @plugin "../../../.css-tools/daisyui" {
   themes: false;
   include: rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
-    alert, badge, button, card, drawer, fieldset, input, join, link, menu, modal, navbar, select, table, toast, tooltip;
+    alert, badge, breadcrumbs, button, card, drawer, fieldset, fileinput, indicator, input, join, kbd, label, link, loading, menu, modal, navbar, select, stat, table, textarea, toast, toggle, tooltip;
 }
 
 /* The one theme. A soft slate page (base-200) carrying white surfaces
@@ -75,6 +75,16 @@ html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
   --input-color: var(--color-primary);
 }
 
+/* The item form's Save bar sticks to the bottom of the window, which is
+   what scrolls. Anything scrolled into view, a focused field included,
+   stops clear of it: the bar is a 2.5rem button, 0.75rem padding above and
+   below and a 1px top border (4.0625rem), and 1rem more leaves room for a
+   field's message below it. Keep this in step with the bar in
+   item-form.html. */
+html:has([data-item-form]) {
+  scroll-padding-bottom: 5.0625rem;
+}
+
 /* Page messages (shell/toasts.html). The stack sits at the bottom end, away
    from the top bar's buttons, clear of the home indicator and any notch,
    above the top bar but under the opened sidebar. It keeps a 1rem gutter on
@@ -132,21 +142,18 @@ html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
 }
 
 /* Animated dot grid, which a page opts into by holding a
-   <div class="dot-grid" aria-hidden="true">; such a page does not get the
-   floating blobs (see below). Coloured only from theme tokens. Two layers of
-   the same dot tile: a faint one, and a brighter one seen only through a
-   fixed diagonal band. A radial mask fades the whole into the page.
+   <div class="dot-grid" aria-hidden="true"><span></span></div>; such a page
+   does not get the floating blobs (see below). Coloured only from theme
+   tokens.
 
-   Both layers animate `translate` only, never `background-position` or
-   `mask-position`: those repaint the whole fixed, viewport-sized layer every
-   frame, while a translate stays on the compositor and each layer is painted
-   once. Each layer is one tile larger than the viewport and moves by exactly
-   one tile, where the pattern repeats, so the loop is seamless. The band
-   stays put and the dots drift through it: moving the band against the dots
-   would need mask-position, and so a repaint per frame. */
+   The dots never move. A brighter band sweeps across them, and the
+   dots inside it are larger. The band is the span: its mask slides across
+   the grid, and the bright dots it carries (its ::before) slide the opposite
+   way by the same amount, so they stay on top of the faint dots beneath.
+   Only `translate` animates, so the browser paints each layer once. */
 .dot-grid {
-  --dot-size: 1.5px;
   --dot-gap: 22px;
+  --dot-sweep: 10s;
   position: fixed;
   inset: 0;
   z-index: -1;
@@ -156,36 +163,44 @@ html :is(.input, .select, .textarea, .file-input):is(:focus, :focus-within) {
   mask-image: radial-gradient(ellipse 80% 70% at 60% 30%, #000 20%, transparent 100%);
 }
 .dot-grid::before,
-.dot-grid::after {
+.dot-grid > span::before {
   content: "";
   position: absolute;
-  /* One tile of slack on the right and bottom, so moving by a tile never
-     shows an unpainted edge. */
-  top: 0;
-  left: 0;
-  width: calc(100% + var(--dot-gap));
-  height: calc(100% + var(--dot-gap));
-  background-image: radial-gradient(circle, var(--color-primary) var(--dot-size), transparent calc(var(--dot-size) + 0.5px));
+  inset: 0;
   background-size: var(--dot-gap) var(--dot-gap);
-  will-change: translate;
-  animation: dot-grid-drift 40s linear infinite;
 }
 .dot-grid::before {
-  opacity: 0.18;
+  background-image: radial-gradient(circle, var(--color-primary) 1.5px, transparent 2px);
+  opacity: 0.2;
 }
-/* The brighter layer, showing only inside the band. */
-.dot-grid::after {
-  opacity: 0.7;
-  -webkit-mask-image: linear-gradient(115deg, transparent 30%, #000 50%, transparent 70%);
-  mask-image: linear-gradient(115deg, transparent 30%, #000 50%, transparent 70%);
+.dot-grid > span {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(105deg, transparent 20%, #000 50%, transparent 80%);
+  mask-image: linear-gradient(105deg, transparent 20%, #000 50%, transparent 80%);
+  will-change: translate;
+  animation: dot-grid-sweep var(--dot-sweep) ease-in-out infinite;
 }
-@keyframes dot-grid-drift {
-  from { translate: 0 0; }
-  to { translate: calc(-1 * var(--dot-gap)) calc(-1 * var(--dot-gap)); }
+.dot-grid > span::before {
+  background-image: radial-gradient(circle, var(--color-primary) 2px, transparent 2.5px);
+  opacity: 0.35;
+  will-change: translate;
+  animation: dot-grid-unsweep var(--dot-sweep) ease-in-out infinite;
+}
+/* Cross the grid, then rest for the last third; the second is the first
+   negated. */
+@keyframes dot-grid-sweep {
+  from { translate: -100% 0; }
+  65%, to { translate: 100% 0; }
+}
+@keyframes dot-grid-unsweep {
+  from { translate: 100% 0; }
+  65%, to { translate: -100% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dot-grid::before,
-  .dot-grid::after { animation: none; }
+  .dot-grid > span,
+  .dot-grid > span::before { animation: none; }
+  .dot-grid > span { display: none; }
 }
 
 /* Floating background blobs behind every page without the dot grid. Soft,

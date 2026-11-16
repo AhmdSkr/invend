@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
 )
 
 func TestSessionCookieAttributes(t *testing.T) {
 	s := newSite(t)
 	code := s.setupCode(t)
-	rec := s.do(t, http.MethodPost, "/setup", map[string][]string{"code": {code}, "username": {rootName}}, "")
+	rec := s.do(t, http.MethodPost, "/setup", map[string][]string{"code": {code}, "username": {rootName}, "currency": {"USD"}}, "")
 
 	tests := []struct {
 		name   string
@@ -106,6 +107,7 @@ func TestUnreadableForwardedForIsLoggedWithoutTheHeader(t *testing.T) {
 		Check:    d.Check,
 		Users:    auth.NewUsers(d),
 		Sessions: auth.NewSessions(d),
+		Currency: catalog.NewCurrency(d),
 		// httptest requests come from 192.0.2.1.
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
 		Logger:         slog.New(slog.NewTextHandler(&logs, nil)),
@@ -114,7 +116,7 @@ func TestUnreadableForwardedForIsLoggedWithoutTheHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	const header = "203.0.113.7, sent-by-a-client"
-	form := url.Values{"code": {"WRONGWRONGWRONGWRONG"}, "username": {rootName}}
+	form := url.Values{"code": {"WRONGWRONGWRONGWRONG"}, "username": {rootName}, "currency": {"USD"}}
 	req := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-Forwarded-For", header)

@@ -3,9 +3,12 @@ package web
 import (
 	"html/template"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/currency"
 )
 
 // viewer is who a page inside the layout is shown to. Every layout page
@@ -32,14 +35,19 @@ type signInPage struct {
 func (signInPage) templateName() string { return "sign-in" }
 func (signInPage) Title() string        { return "Sign in" }
 
-// setupPage creates the root account on first run.
+// setupPage creates the root account on first run. Currency is the code
+// chosen, kept after a failed attempt only when it is one the form offers.
 type setupPage struct {
 	Username string
+	Currency string
 	Error    string
 }
 
 func (setupPage) templateName() string { return "setup" }
 func (setupPage) Title() string        { return "Set up" }
+
+// Codes are the currency codes the form offers.
+func (setupPage) Codes() []string { return currency.Codes() }
 
 // newKey is a key just issued, the only time it is ever shown. Owner is
 // whose key it is. IsOwn says it is the viewer's own, which the key page
@@ -327,3 +335,247 @@ type userTokensPage struct {
 func (userTokensPage) templateName() string { return "user-tokens" }
 func (p userTokensPage) Title() string      { return "Tokens of " + p.User.Name }
 func (userTokensPage) Section() string      { return "users" }
+
+// prices shows prices in the stored currency, for a page that embeds it.
+// setting is nil while no currency is set, when no price can be stored.
+type prices struct {
+	setting *catalog.CurrencySetting
+}
+
+// shownPrice is a price as the "price" template draws it: the symbol, then
+// the amount grouped for reading.
+type shownPrice struct {
+	Symbol string
+	Amount string
+}
+
+// Price is minor units of the stored currency as shown, nil when there is
+// no price to show.
+func (p prices) Price(minorUnits *int64) *shownPrice {
+	if minorUnits == nil || p.setting == nil {
+		return nil
+	}
+	return &shownPrice{Symbol: p.setting.Symbol, Amount: p.setting.Currency.Display(*minorUnits)}
+}
+
+// CurrencyCode is the stored currency's code, for a price column's header;
+// empty when none is set.
+func (p prices) CurrencyCode() string {
+	if p.setting == nil {
+		return ""
+	}
+	return p.setting.Currency.Code
+}
+
+// itemsPage lists items, a page at a time, as Filter picks them. Categories
+// are the ones the filter offers: those of active items, and of archived
+// ones too while the list includes them. NeedsCurrency shows root the banner that
+// leads to the currency page. Toasts are its messages. IsFragment says htmx
+// asked for the results alone, which then carry the toasts out of band.
+type itemsPage struct {
+	viewer
+	prices
+	Items         []catalog.Item
+	Pager         pager
+	Filter        catalog.Filter
+	Categories    []string
+	NeedsCurrency bool
+	Toasts        []toast
+	IsFragment    bool
+}
+
+func (itemsPage) templateName() string { return "items" }
+func (itemsPage) Title() string        { return "Items" }
+func (itemsPage) Section() string      { return "items" }
+
+// IsFiltered says the list is narrowed, so Clear has something to clear.
+func (p itemsPage) IsFiltered() bool {
+	return p.Filter.Q != "" || p.Filter.Category != "" || p.Filter.IncludeArchived
+}
+
+// CategoryChoices are the categories the filter offers, with the one asked
+// for even when no listed item has it, so the select shows what the list is
+// filtered by.
+func (p itemsPage) CategoryChoices() []string {
+	return withChoice(p.Categories, p.Filter.Category)
+}
+
+// CategoryCombobox is the search box over the category filter.
+func (itemsPage) CategoryCombobox() combobox {
+	return combobox{ID: "items-category", Label: "Category", Placeholder: "All categories", IsSmall: true}
+}
+
+// withChoice is choices with current added when it is not among them, so a
+// select can show it picked.
+func withChoice(choices []string, current string) []string {
+	if current == "" || slices.Contains(choices, current) {
+		return choices
+	}
+	return append(slices.Clone(choices), current)
+}
+
+// itemPage shows one item and the changes that can be made to it.
+// NeedsCurrency and Toasts are as on itemsPage.
+type itemPage struct {
+	viewer
+	prices
+	Item          catalog.Item
+	NeedsCurrency bool
+	Toasts        []toast
+}
+
+func (itemPage) templateName() string { return "item" }
+func (p itemPage) Title() string      { return p.Item.Name }
+func (itemPage) Section() string      { return "items" }
+
+// itemFormPage is the new item form, or the edit form of item ItemID, read
+// at Version. ItemName and ItemSKU are the stored ones, heading the edit
+// form and leading back to the item.
+// Fields fill the form; Reasons say why each refused field was refused, by
+// its field name; ImageReason says a refused new form's image was not kept.
+// Categories, Units and TagSuggestions are the ones in use, which the
+// pickers offer. NeedsCurrency and Toasts are as on itemsPage.
+type itemFormPage struct {
+	viewer
+	prices
+	ItemID         int64
+	ItemName       string
+	ItemSKU        string
+	Version        int64
+	Fields         itemFields
+	Reasons        map[string]string
+	ImageReason    string
+	Categories     []string
+	Units          []string
+	TagSuggestions []string
+	NeedsCurrency  bool
+	Toasts         []toast
+}
+
+func (itemFormPage) templateName() string { return "item-form" }
+func (itemFormPage) Section() string      { return "items" }
+
+func (p itemFormPage) Title() string {
+	if p.IsNew() {
+		return "New item"
+	}
+	return "Edit item"
+}
+
+// IsNew says the form creates an item rather than editing one.
+func (p itemFormPage) IsNew() bool { return p.ItemID == 0 }
+
+// Reason is why field was refused, or "" when it was not.
+func (p itemFormPage) Reason(field string) string { return p.Reasons[field] }
+
+// formFields are the item form's fields in the order it shows them.
+var formFields = []string{
+	catalog.FieldName, catalog.FieldSKU, catalog.FieldCategory, catalog.FieldUnit,
+	catalog.FieldTags, catalog.FieldDescription, catalog.FieldSellingPrice,
+}
+
+// Autofocus says field takes the focus when the form shows: the first
+// refused field, or else the name on a fresh new form.
+func (p itemFormPage) Autofocus(field string) bool {
+	for _, f := range formFields {
+		if p.Reasons[f] != "" {
+			return f == field
+		}
+	}
+	return p.IsNew() && field == catalog.FieldName
+}
+
+// HasCurrency says a price can be entered: none can until a currency is set.
+func (p itemFormPage) HasCurrency() bool { return p.setting != nil }
+
+// PriceExample is a price written as the field reads it, in the stored
+// currency: 12.50 in USD, 1250 in JPY.
+func (p itemFormPage) PriceExample() string {
+	if p.setting == nil {
+		return ""
+	}
+	return p.setting.Currency.Format(1250)
+}
+
+// CategoryPicker is the category picker, offering the categories in use
+// and the form's own even when no active item has it.
+func (p itemFormPage) CategoryPicker() picker {
+	return picker{
+		Field: catalog.FieldCategory, Label: "Category", None: "No category", NewHint: "Or type a new category",
+		MaxLength: 100, Choices: withChoice(p.Categories, p.Fields.Category), Value: p.Fields.Category,
+		Reason: p.Reason(catalog.FieldCategory), Autofocus: p.Autofocus(catalog.FieldCategory),
+	}
+}
+
+// UnitPicker is the unit picker, as CategoryPicker.
+func (p itemFormPage) UnitPicker() picker {
+	return picker{
+		Field: catalog.FieldUnit, Label: "Unit", None: "No unit", NewHint: "Or type a new unit, e.g. box, kg",
+		MaxLength: 50, Choices: withChoice(p.Units, p.Fields.Unit), Value: p.Fields.Unit,
+		Reason: p.Reason(catalog.FieldUnit), Autofocus: p.Autofocus(catalog.FieldUnit),
+	}
+}
+
+// picker is a field picked from the values in use or typed new, as the
+// item form draws it: a select named Field, and a box named new_<Field>
+// that wins when filled. None labels the empty choice. Reason is why the
+// field was refused, if it was, and Autofocus says it takes the focus.
+type picker struct {
+	Field     string
+	Label     string
+	None      string
+	NewHint   string
+	MaxLength int
+	Choices   []string
+	Value     string
+	Reason    string
+	Autofocus bool
+}
+
+// Combobox is the picker's search box.
+func (p picker) Combobox() combobox {
+	return combobox{ID: p.Field, Label: p.Label, Placeholder: p.None, MaxLength: p.MaxLength, IsInvalid: p.Reason != ""}
+}
+
+// combobox is the search box combobox.js shows in place of a select. ID
+// names its list of options, and Label names the list. Placeholder shows
+// while nothing is picked; MaxLength, when not 0, caps what can be typed.
+// IsInvalid marks it refused, and IsSmall draws it small.
+type combobox struct {
+	ID          string
+	Label       string
+	Placeholder string
+	MaxLength   int
+	IsInvalid   bool
+	IsSmall     bool
+}
+
+// currencyPage shows root the currency and the forms that change it. Setting
+// is nil until a currency is set. Code and Symbol fill the forms: the stored
+// ones, or what a refused change sent; a code is kept only when it is one the
+// form offers. Toasts are its messages.
+type currencyPage struct {
+	viewer
+	Setting *catalog.CurrencySetting
+	Code    string
+	Symbol  string
+	Toasts  []toast
+}
+
+func (currencyPage) templateName() string { return "currency" }
+func (currencyPage) Title() string        { return "Currency" }
+func (currencyPage) Section() string      { return "currency" }
+
+// Codes are the currency codes the code form offers.
+func (currencyPage) Codes() []string { return currency.Codes() }
+
+// Version is the version the forms carry: 0 before a currency is set.
+func (p currencyPage) Version() int64 {
+	if p.Setting == nil {
+		return 0
+	}
+	return p.Setting.Version
+}
+
+// IsLocked says the code can no longer change, as a price is stored.
+func (p currencyPage) IsLocked() bool { return p.Setting != nil && p.Setting.HasPrices }

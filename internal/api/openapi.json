@@ -3,7 +3,7 @@
   "info": {
     "title": "Invend API",
     "version": "1",
-    "description": "Invend's REST API. Every request but the one for this document needs an API token, made on the account page, sent as `Authorization: Bearer <token>`. A token MUST only be sent over HTTPS: never send one over plain HTTP, and never put one in the query string, where it is refused.\n\nA token acts as the user who made it. A `read` token may only read; a request that changes data needs a `read-write` token, and a `read` token gets 403 with `WWW-Authenticate: Bearer realm=\"invend\", error=\"insufficient_scope\"`.\n\nErrors are RFC 9457 `application/problem+json`. An unknown path gets 404, and a known path with the wrong method gets 405 with `Allow`. A resource only root may read answers 404 to any other token, as an unknown path does.\n\nA request body must be sent as `Content-Type: application/json` (415 otherwise) and hold exactly one JSON value with no unknown fields (400 otherwise), up to 1 MB (413 otherwise).\n\nLists are paged: `limit` is 1 to 100, default 50, and `next` holds the path and query of the following page, absent on the last. Times are RFC 3339 in UTC."
+    "description": "Invend's REST API. Every request but the one for this document needs an API token, made on the account page, sent as `Authorization: Bearer <token>`. A token MUST only be sent over HTTPS: never send one over plain HTTP, and never put one in the query string, where it is refused.\n\nA token acts as the user who made it. A `read` token may only read; a request that changes data needs a `read-write` token, and a `read` token gets 403 with `WWW-Authenticate: Bearer realm=\"invend\", error=\"insufficient_scope\"`.\n\nErrors are RFC 9457 `application/problem+json`. An unknown path gets 404, and a known path with the wrong method gets 405 with `Allow`. A resource only root may read answers 404 to any other token, as an unknown path does.\n\nA request body other than an image must be sent as `Content-Type: application/json` (415 otherwise) and hold exactly one JSON value with no unknown fields (400 otherwise), up to 1 MB (413 otherwise).\n\nLists are paged: `limit` is 1 to 100, default 50, and `next` holds the path and query of the following page, absent on the last. Times are RFC 3339 in UTC."
   },
   "servers": [
     {
@@ -144,6 +144,517 @@
           }
         }
       }
+    },
+    "/items": {
+      "get": {
+        "operationId": "listItems",
+        "summary": "Every item",
+        "description": "Items by ID. Archived items are left out unless `archived=include`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Searched for in the SKU and name, ignoring ASCII case; `%`, `_` and `\\` match themselves. At most 200 characters, or 400.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Only items in this category, matched exactly.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "description": "`include` lists archived items too. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createItem",
+        "summary": "Create an item",
+        "description": "Needs a `read-write` token.",
+        "requestBody": {
+          "required": true,
+          "description": "The new item.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewItem"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The item, created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}": {
+      "get": {
+        "operationId": "getItem",
+        "summary": "One item",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchItem",
+        "summary": "Change an item",
+        "description": "Changes the fields sent: an absent field is kept, `null` clears an optional one, and a value sets it. Needs a `read-write` token and `If-Match` with the item's current ETag. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for an archived item, 422, and 409 for a SKU in use.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The fields to change.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The item, changed.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/archive": {
+      "post": {
+        "operationId": "archiveItem",
+        "summary": "Archive an item",
+        "description": "Needs a `read-write` token. An item already archived gets 409.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/unarchive": {
+      "post": {
+        "operationId": "unarchiveItem",
+        "summary": "Unarchive an item",
+        "description": "Needs a `read-write` token. An item not archived gets 409.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/image": {
+      "get": {
+        "operationId": "getItemImage",
+        "summary": "An item's image",
+        "description": "The image as stored, with its type, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache` and the item's ETag. `If-None-Match` naming that ETag gets 304. An item without an image gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "$ref": "#/components/parameters/ifNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "image/png": {},
+              "image/jpeg": {},
+              "image/webp": {}
+            }
+          },
+          "304": {
+            "description": "The image is unchanged since that ETag was read.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putItemImage",
+        "summary": "Replace an item's image",
+        "description": "The body is the image's raw bytes, at most 512,000 of them. Its type is read from its content, whatever `Content-Type` says, and must be PNG, JPEG or WebP. Needs a `read-write` token and `If-Match` with the item's current ETag. The answer is the first check that fails: 428, then 413 for a body too large, 415 for one not an image of those types, then 404, 412, and 409 for an archived item.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image.",
+          "content": {
+            "image/png": {},
+            "image/jpeg": {},
+            "image/webp": {}
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "413": {
+            "description": "The image is over 512,000 bytes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The content is not a PNG, JPEG or WebP image.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteItemImage",
+        "summary": "Remove an item's image",
+        "description": "Needs a `read-write` token and `If-Match` with the item's current ETag. The answer is the first check that fails: 428, then 404 for a missing item, 412, 409 for an archived item, and 404 for an item without an image.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/currency": {
+      "get": {
+        "operationId": "getCurrency",
+        "summary": "The currency",
+        "description": "The deployment's currency, which every price is in. It is changed only on root's page.",
+        "responses": {
+          "200": {
+            "description": "The currency.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Currency"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "No currency is set yet.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -172,6 +683,34 @@
         "in": "query",
         "required": false,
         "description": "Where the page starts. Opaque: use the one in the previous page's `next`.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "itemID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The item's ID. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "ifMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "The one strong ETag the item was read with. Without it, or with `*` or a list, the answer is 428; with any other value, a weak ETag included, 412.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ifNoneMatch": {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "description": "ETags already held, or `*`. One naming the item's current ETag, compared weakly, gets 304.",
         "schema": {
           "type": "string"
         }
@@ -217,6 +756,63 @@
       },
       "Problem": {
         "description": "Any other error, such as 405 with `Allow`, or 500 whose cause is never shown.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The request changes data and the token may only read. It carries `WWW-Authenticate: Bearer realm=\"invend\", error=\"insufficient_scope\"`.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The item is in the wrong state for this request, or the SKU is in use.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unprocessable": {
+        "description": "The body was read but holds values that can't be stored. `errors` names each one.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "PreconditionRequired": {
+        "description": "`If-Match` is missing, `*` or a list.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "PreconditionFailed": {
+        "description": "`If-Match` is not the item's current ETag.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -357,6 +953,300 @@
             "type": "string",
             "description": "The path and query of the next page. Absent on the last page."
           }
+        }
+      },
+      "ValidationProblem": {
+        "description": "A 422 problem, naming each refused field.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Problem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "errors"
+            ],
+            "properties": {
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "pointer",
+                    "detail"
+                  ],
+                  "properties": {
+                    "pointer": {
+                      "type": "string",
+                      "description": "The refused field, as `/sku`."
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "Why it was refused."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Item": {
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "name",
+          "description",
+          "unit",
+          "category",
+          "tags",
+          "selling_price",
+          "currency",
+          "has_image",
+          "archived_at",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selling_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The listed price as a decimal string, or null for none."
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The currency's code, or null before one is set."
+          },
+          "has_image": {
+            "type": "boolean"
+          },
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the item is active."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ItemPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "NewItem": {
+        "type": "object",
+        "description": "A missing `sku` or `name` gets 422.",
+        "required": [
+          "sku",
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sku": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "maxLength": 50
+            },
+            "maxItems": 20
+          },
+          "selling_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string in the currency, as `12.50` in USD: digits, then optionally a point and 1 to as many digits as the currency has decimals. No price can be set before a currency is."
+          }
+        }
+      },
+      "ItemPatch": {
+        "type": "object",
+        "description": "An absent field is kept, `null` clears an optional one and a value sets it. `null` on `sku` or `name` gets 422. `tags` replaces every tag; `null` or `[]` clears them.",
+        "additionalProperties": false,
+        "properties": {
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "maxLength": 50
+            },
+            "maxItems": 20
+          },
+          "selling_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string in the currency, as `12.50` in USD: digits, then optionally a point and 1 to as many digits as the currency has decimals. No price can be set before a currency is."
+          }
+        }
+      },
+      "Currency": {
+        "type": "object",
+        "required": [
+          "code",
+          "decimals",
+          "symbol"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The ISO 4217 code."
+          },
+          "decimals": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many decimal places a price has."
+          },
+          "symbol": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "headers": {
+      "ETag": {
+        "description": "The item's strong ETag: its version, quoted.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Location": {
+        "description": "The path of the new item.",
+        "schema": {
+          "type": "string"
         }
       }
     }

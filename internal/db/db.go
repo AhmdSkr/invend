@@ -177,6 +177,9 @@ func dsn(path string, a access) string {
 		// create one.
 		q.Set("mode", "rw")
 		q.Add("_pragma", "foreign_keys(1)")
+		// Without it, the rows INSERT OR REPLACE deletes skip delete
+		// triggers, so a replace could delete what a trigger protects.
+		q.Add("_pragma", "recursive_triggers(1)")
 		q.Add("_pragma", "journal_mode(WAL)")
 		q.Add("_pragma", "synchronous(FULL)")
 		// A deferred transaction that reads and then writes cannot wait for

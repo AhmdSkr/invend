@@ -1,0 +1,167 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}{{if .IsNew}}<script src="{{asset "file-limit.js"}}" defer></script>{{end}}<script src="{{asset "combobox.js"}}" defer></script><script src="{{asset "tags-input.js"}}" defer></script><script src="{{asset "item-form.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* The new item form and the edit form: one centred column on a single
+     surface. The new form takes an image with the fields, in one multipart
+     body; the edit form changes fields only and carries the version it was
+     read at, so a change made meanwhile is refused rather than overwritten.
+
+     Each refused field is marked, with the reason below it, tied to the
+     field by aria-describedby, and the first takes the focus; a fresh new
+     form focuses the name. Category and unit are a select of those in
+     use beside a box for a new one, which wins when filled. Tags are one
+     comma-separated line. The price is text with a decimal keypad, joined
+     to the currency's code, and disabled until a currency is set. The scripts only make the image, pickers and
+     tags easier to use and submit the same fields; item-form.js adds
+     Ctrl+Enter to save and ignores a second submit. */}}
+<div class="mx-auto w-full max-w-3xl">
+{{template "currency-banner" .}}
+<div class="breadcrumbs text-sm {{if .IsNew}}mb-5{{else}}mb-2{{end}}">
+  <ul>
+    <li><a href="/items">Items</a></li>
+    {{if .IsNew}}
+    <li>New item</li>
+    {{else}}
+    <li><a href="/items/{{.ItemID}}" class="inline-block max-w-40 sm:max-w-md truncate" title="{{.ItemName}}">{{.ItemName}}</a></li>
+    <li>Edit</li>
+    {{end}}
+  </ul>
+</div>
+{{if not .IsNew}}
+<div class="mb-5">
+  <p class="text-xl font-bold break-words">{{.ItemName}}</p>
+  <p class="font-mono text-sm text-base-content/60 mt-1 break-all">{{.ItemSKU}}</p>
+</div>
+{{end}}
+
+<form method="post" action="{{if .IsNew}}/items/new{{else}}/items/{{.ItemID}}/edit{{end}}"{{if .IsNew}} enctype="multipart/form-data"{{end}} data-item-form>
+  {{if not .IsNew}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
+  <div class="rounded-box border border-base-300 bg-base-100 shadow-sm divide-y divide-base-300">
+
+    <section class="p-5 sm:p-6 flex flex-col gap-5 sm:flex-row" aria-label="Name and SKU">
+      {{if .IsNew}}
+      {{/* The box is the file input's label, so a click browses; with
+           item-form.js a file can also be dropped on it or pasted, and the
+           chosen image shows in it. file-limit.js warns at once about a file
+           too large; the server checks again. A refused form can't give the
+           file back, so it says the image was not kept. */}}
+      <div class="shrink-0 sm:w-44" data-image-picker>
+        <div class="indicator w-full">
+          <button type="button" data-image-remove hidden class="indicator-item badge badge-error size-6 p-0 cursor-pointer hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2" aria-label="Remove image" title="Remove image">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-3.5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"/></svg>
+          </button>
+          <label for="image" data-image-drop class="group relative flex h-44 w-full cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-box border-2 border-dashed border-base-content/25 bg-base-200/60 text-center transition-colors hover:border-primary hover:bg-primary/5 has-focus-visible:border-primary has-focus-visible:bg-primary/5 data-dragging:border-primary data-dragging:bg-primary/10">
+            <img data-image-preview alt="Preview of the selected image" hidden class="size-full object-contain">
+            <span data-image-empty class="flex flex-col items-center gap-1 px-3 text-base-content/60 group-hover:text-primary group-data-dragging:text-primary">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-8" aria-hidden="true"><path d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/></svg>
+              <span class="text-sm font-medium">Add a photo</span>
+              <span class="text-xs">Drop, paste or browse</span>
+            </span>
+            <input type="file" id="image" name="image" accept="image/png,image/jpeg,image/webp" data-max-bytes="512000" aria-label="Item image"{{if .ImageReason}} aria-describedby="image-error"{{end}} class="sr-only">
+          </label>
+        </div>
+        <p class="mt-2 text-xs text-base-content/60 text-center sm:text-left">Optional · PNG, JPEG or WebP, up to 500 KiB</p>
+        {{with .ImageReason}}<p id="image-error" data-image-dropped class="mt-1 text-xs text-error">{{.}}</p>{{end}}
+        <p data-file-error role="alert" class="mt-1 text-xs text-error" hidden></p>
+      </div>
+      {{end}}
+      <div class="flex-1 min-w-0 grid grid-cols-1 gap-4 content-start">
+        <fieldset class="fieldset">
+          <label for="name" class="fieldset-legend">Name <span class="text-error" aria-hidden="true">*</span></label>
+          <input type="text" id="name" name="name" value="{{.Fields.Name}}" maxlength="200" required{{if .Autofocus "name"}} autofocus{{end}} placeholder="e.g. Electric kettle"
+                 class="input input-lg w-full{{if .Reason "name"}} input-error{{end}}"{{if .Reason "name"}} aria-invalid="true" aria-describedby="name-error"{{end}}>
+          {{with .Reason "name"}}<p id="name-error" class="text-xs text-error">{{.}}</p>{{end}}
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="sku" class="fieldset-legend">SKU <span class="text-error" aria-hidden="true">*</span></label>
+          <input type="text" id="sku" name="sku" value="{{.Fields.SKU}}" maxlength="64" required{{if .Autofocus "sku"}} autofocus{{end}} autocomplete="off" spellcheck="false" placeholder="e.g. KIT-001"
+                 class="input w-full font-mono{{if .Reason "sku"}} input-error{{end}}"{{if .Reason "sku"}} aria-invalid="true" aria-describedby="sku-error"{{end}}>
+          {{with .Reason "sku"}}<p id="sku-error" class="text-xs text-error">{{.}}</p>{{end}}
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4" aria-label="Details">
+      {{template "item-picker" .CategoryPicker}}
+      {{template "item-picker" .UnitPicker}}
+
+      {{/* tags-input.js hides the line and shows each tag as a badge in the
+           box below, writing them back into the line, which is still what
+           the form sends. The box suggests the tags in use. */}}
+      <fieldset class="fieldset sm:col-span-2" data-tags-input>
+        <label for="tags" class="fieldset-legend">Tags</label>
+        <input type="text" id="tags" name="tags" value="{{.Fields.Tags}}"{{if .Autofocus "tags"}} autofocus{{end}} autocomplete="off" placeholder="e.g. fragile, seasonal"
+               class="input w-full{{if .Reason "tags"}} input-error{{end}}" aria-describedby="tags-hint{{if .Reason "tags"}} tags-error{{end}}"{{if .Reason "tags"}} aria-invalid="true"{{end}}>
+        <div data-tags-box hidden class="flex min-h-10 w-full flex-wrap items-center gap-1.5 cursor-text rounded-field border {{if .Reason "tags"}}border-error{{else}}border-base-content/20{{end}} bg-base-100 px-2 py-1.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
+          <input type="text" data-tags-entry list="tag-suggestions" maxlength="50" autocomplete="off" spellcheck="false" placeholder="Type a tag, press Enter"
+                 class="min-w-24 flex-1 bg-transparent outline-none">
+        </div>
+        <template data-tag-chip><span class="badge badge-neutral h-auto max-w-full gap-1 py-1"><span class="truncate" data-tag-text></span><button type="button" data-tag-remove class="cursor-pointer leading-none opacity-70 hover:opacity-100">×</button></span></template>
+        <datalist id="tag-suggestions">{{range .TagSuggestions}}<option value="{{.}}"></option>{{end}}</datalist>
+        <p id="tags-hint" class="text-xs text-base-content/60">Separate tags with commas. Up to 20, each up to 50 characters.</p>
+        {{with .Reason "tags"}}<p id="tags-error" class="text-xs text-error">{{.}}</p>{{end}}
+      </fieldset>
+
+      <fieldset class="fieldset sm:col-span-2">
+        <label for="description" class="fieldset-legend">Description</label>
+        <textarea id="description" name="description" rows="3" maxlength="2000"{{if .Autofocus "description"}} autofocus{{end}} placeholder="Model, size, supplier notes…"
+                  class="textarea w-full max-h-48 resize-y overflow-y-auto{{if .Reason "description"}} textarea-error{{end}}"{{if .Reason "description"}} aria-invalid="true" aria-describedby="description-error"{{end}}>{{.Fields.Description}}</textarea>
+        {{with .Reason "description"}}<p id="description-error" class="text-xs text-error">{{.}}</p>{{end}}
+      </fieldset>
+    </section>
+
+    <section class="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4" aria-label="Price">
+      <fieldset class="fieldset">
+        <label for="selling_price" class="fieldset-legend">Listed price</label>
+        {{if .HasCurrency}}
+        <label class="input w-full{{if .Reason "selling_price"}} input-error{{end}}">
+          <span class="label font-mono">{{.CurrencyCode}}</span>
+          <input type="text" id="selling_price" name="selling_price" value="{{.Fields.Price}}" inputmode="decimal"{{if .Autofocus "selling_price"}} autofocus{{end}} autocomplete="off" spellcheck="false"
+                 placeholder="{{.PriceExample}}" class="grow font-mono" aria-describedby="price-hint{{if .Reason "selling_price"}} price-error{{end}}"{{if .Reason "selling_price"}} aria-invalid="true"{{end}}>
+        </label>
+        <p id="price-hint" class="text-xs text-base-content/60">In {{.CurrencyCode}}, e.g. {{.PriceExample}}.</p>
+        {{else}}
+        <input type="text" id="selling_price" name="selling_price" inputmode="decimal" disabled class="input w-full" aria-describedby="price-hint">
+        <p id="price-hint" class="text-xs text-base-content/60">Root hasn't set the currency yet, so no price can be entered.{{if .IsRoot}} <a href="/currency" class="link">Set the currency</a>{{end}}</p>
+        {{end}}
+        {{with .Reason "selling_price"}}<p id="price-error" class="text-xs text-error">{{.}}</p>{{end}}
+      </fieldset>
+    </section>
+  </div>
+
+  {{/* item-form.js shows the shortcut hint, which only works with it, and
+       the spinner once the form is sent. */}}
+  {{/* The page's scroll padding (input.css) is sized from this bar. */}}
+  <div class="sticky bottom-0 z-20 -mx-2 mt-5 flex items-center justify-end gap-2 border-t border-base-300 bg-base-200/80 px-2 py-3 backdrop-blur">
+    <a href="{{if .IsNew}}/items{{else}}/items/{{.ItemID}}{{end}}" class="btn btn-ghost">Cancel</a>
+    <button type="submit" class="btn btn-primary" data-submit>
+      <span data-submit-busy hidden class="loading loading-spinner loading-sm" aria-hidden="true"></span>
+      <span>{{if .IsNew}}Create item{{else}}Save changes{{end}}</span>
+      <span data-submit-keys hidden class="hidden sm:inline-flex items-center gap-0.5 opacity-70" aria-hidden="true"><kbd data-ctrl-key class="kbd kbd-xs text-base-content">Ctrl</kbd><kbd class="kbd kbd-xs text-base-content">↵</kbd></span>
+    </button>
+  </div>
+</form>
+</div>
+{{end}}
+
+{{/* item-picker draws a picker: a select of the values in use and a box
+     for a new one, which wins when filled. combobox.js hides both and shows
+     the combobox, one search box over the same choices whose pick it writes
+     back into the select and the new box, which are still what the form
+     sends. */}}
+{{define "item-picker"}}
+      <fieldset class="fieldset" data-picker>
+        <label for="{{.Field}}" class="fieldset-legend">{{.Label}}</label>
+        <div class="flex flex-col gap-2" data-picker-plain>
+          <select id="{{.Field}}" name="{{.Field}}"{{if .Autofocus}} autofocus{{end}} class="select w-full{{if .Reason}} select-error{{end}}"{{if .Reason}} aria-invalid="true" aria-describedby="{{.Field}}-error"{{end}}>
+            <option value="">{{.None}}</option>
+            {{range .Choices}}<option value="{{.}}"{{if eq . $.Value}} selected{{end}}>{{.}}</option>
+            {{end}}
+          </select>
+          <input type="text" name="new_{{.Field}}" maxlength="{{.MaxLength}}" placeholder="{{.NewHint}}" aria-label="New {{.Field}}" class="input w-full">
+        </div>
+        {{template "combobox" .Combobox}}
+        {{with .Reason}}<p id="{{$.Field}}-error" class="text-xs text-error">{{.}}</p>{{end}}
+      </fieldset>
+{{end}}

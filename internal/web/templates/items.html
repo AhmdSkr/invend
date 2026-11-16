@@ -1,0 +1,126 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{/* The toasts sit in a container of their own, which a search answered to
+     htmx replaces out of band, so a refused search says so without the page
+     reloading. */}}
+{{define "page-toasts"}}<div id="items-toasts">{{template "toasts" .Toasts}}</div>{{end}}
+{{define "scripts"}}<script src="{{asset "combobox.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+<div class="dot-grid" aria-hidden="true"><span></span></div>
+{{template "currency-banner" .}}
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-base-300">
+    <p class="text-sm text-base-content/70">Browse, search and filter your inventory.</p>
+    <a href="/items/new" class="btn btn-primary btn-sm gap-1.5">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z"/></svg>
+      New item
+    </a>
+  </div>
+  {{/* Without script this is a plain GET form, sent with Enter or the
+       Search button only it then shows. With htmx, typing (after a pause)
+       and each filter change fetch only the results below and push the
+       address, so the search box keeps its focus and text. Each trigger
+       names its own control by id, so nothing outside the form, such as the
+       sidebar's toggle, sets one off; a newer search replaces one still
+       waiting. combobox.js makes the category a search box over the same
+       choices, whose pick sets the select and sends its change. */}}
+  <form method="get" action="/items" role="search" class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 border-b border-base-300"
+        hx-get="/items" hx-target="#table-items" hx-swap="innerHTML" hx-push-url="true" hx-sync="this:replace"
+        hx-trigger="input changed delay:300ms from:#items-q, change from:#items-category, change from:#items-archived">
+    <label class="input input-sm w-full sm:w-72">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4 opacity-50" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd"/></svg>
+      <input type="search" id="items-q" name="q" value="{{.Filter.Q}}" maxlength="200" placeholder="Search SKU or name"
+             aria-label="Search SKU or name" autocomplete="off" spellcheck="false" class="grow">
+    </label>
+    <div class="w-full sm:w-52" data-picker="filter">
+      <div data-picker-plain>
+        <select id="items-category" name="category" aria-label="Category" class="select select-sm w-full">
+          {{template "category-options" .}}
+        </select>
+      </div>
+      {{template "combobox" .CategoryCombobox}}
+    </div>
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-2 sm:ml-auto">
+      <label class="flex items-center gap-2 cursor-pointer text-sm">
+        <input type="checkbox" id="items-archived" name="archived" value="include"{{if .Filter.IncludeArchived}} checked{{end}} class="toggle toggle-sm">
+        Include archived
+      </label>
+      {{/* display: contents, so an empty one leaves no gap in the row. */}}
+      <span id="items-clear" class="contents">{{template "items-clear" .}}</span>
+      <noscript><button type="submit" class="btn btn-sm">Search</button></noscript>
+    </div>
+  </form>
+  <div id="table-items" class="scroll-mt-20">{{template "table-items" .}}</div>
+</div>
+{{end}}
+
+{{/* Clear, shown while the list is filtered. A fragment puts it in its
+     place out of band, as a live search can start or end the filtering. */}}
+{{define "items-clear"}}{{if .IsFiltered}}<a href="/items" class="btn btn-ghost btn-xs">Clear</a>{{end}}{{end}}
+
+{{/* The category filter's choices, the one the list is filtered by marked
+     selected, "All categories" included. A fragment puts them in the select
+     out of band, since including archived items changes them; combobox.js
+     then picks the marked one again, as moving parsed options into a select
+     can leave another picked, and its box follows. */}}
+{{define "category-options"}}<option value=""{{if not .Filter.Category}} selected{{end}}>All categories</option>
+          {{range .CategoryChoices}}<option value="{{.}}"{{if eq . $.Filter.Category}} selected{{end}}>{{.}}</option>
+          {{end}}{{end}}
+
+{{/* The results and their pager, also answered alone to htmx searching or
+     turning pages; that answer carries the toasts, the category choices
+     and Clear out of band. An archived
+     item's data cells take the lighter tone and its thumbnail fades, while
+     its SKU link keeps its colour; a corner ribbon, faded to the grey it had
+     in the original, marks it over the thumbnail. The
+     thumbnail is the stored image itself, sized here, and is decorative:
+     the SKU and name beside it say which item it is. */}}
+{{define "table-items"}}
+{{if .IsFragment}}<div id="items-toasts" hx-swap-oob="true">{{template "toasts" .Toasts}}</div>
+<select id="items-category" hx-swap-oob="innerHTML">{{template "category-options" .}}</select>
+<span id="items-clear" hx-swap-oob="innerHTML">{{template "items-clear" .}}</span>{{end}}
+  <div class="overflow-x-auto min-h-[50vh]">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="w-px"><span class="sr-only">Image</span></th>
+        <th class="whitespace-nowrap">SKU</th>
+        <th>Name</th>
+        <th>Category</th>
+        <th class="text-right">Selling price{{with .CurrencyCode}} ({{.}}){{end}}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Items}}
+      <tr class="row-hover">
+        <td class="w-px relative">
+          {{if .IsArchived}}
+          <span class="tooltip tooltip-right absolute left-0 top-0 z-10" data-tip="Archived">
+            <span class="block opacity-60">
+              <span class="block size-8 bg-neutral [clip-path:polygon(0_0,100%_0,0_100%)]"></span>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="absolute left-[4.5px] top-[4.5px] size-2.5 -rotate-45 text-neutral-content" aria-hidden="true"><path d="M2 3a1 1 0 00-1 1v1a1 1 0 001 1h16a1 1 0 001-1V4a1 1 0 00-1-1H2z"/><path fill-rule="evenodd" d="M2 7.5h16l-.811 7.71a2 2 0 01-1.99 1.79H4.802a2 2 0 01-1.99-1.79L2 7.5zM7 11a1 1 0 011-1h4a1 1 0 110 2H8a1 1 0 01-1-1z" clip-rule="evenodd"/></svg>
+            </span>
+            <span class="sr-only">Archived</span>
+          </span>
+          {{end}}
+          <div class="size-10 rounded bg-base-300 overflow-hidden{{if .IsArchived}} opacity-60{{end}}">
+            {{if .HasImage}}<img src="/items/{{.ID}}/image" alt="" width="40" height="40" loading="lazy" decoding="async" class="w-full h-full object-cover">
+            {{else}}
+            <div class="w-full h-full flex items-center justify-center opacity-50">
+              <svg xmlns="http://www.w3.org/2000/svg" class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.16-5.16a2.25 2.25 0 013.18 0l5.16 5.16m-1.5-1.5l1.41-1.41a2.25 2.25 0 013.18 0l2.91 2.91M3.75 21h16.5A1.5 1.5 0 0021.75 19.5v-15A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21z"/></svg>
+            </div>
+            {{end}}
+          </div>
+        </td>
+        <td class="max-w-40 truncate"><a href="/items/{{.ID}}" title="{{.SKU}}" class="link link-primary font-mono font-semibold">{{.SKU}}</a></td>
+        <td class="max-w-xs truncate{{if .IsArchived}} text-base-content/70{{end}}" title="{{.Name}}">{{.Name}}</td>
+        <td class="max-w-40 truncate{{if .IsArchived}} text-base-content/70{{end}}"{{with .Category}} title="{{.}}"{{end}}>{{or .Category "—"}}</td>
+        <td class="max-w-36 truncate text-right tabular-nums{{if .IsArchived}} text-base-content/70{{end}}">{{template "price" ($.Price .SellingPrice)}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5" class="text-center text-base-content/60 py-12">No items match this filter.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+{{template "pager" .Pager}}
+{{end}}

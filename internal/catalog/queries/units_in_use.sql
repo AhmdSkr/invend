@@ -1,0 +1,3 @@
+SELECT DISTINCT unit FROM items
+WHERE unit IS NOT NULL AND archived_at IS NULL
+ORDER BY unit COLLATE NOCASE, unit;

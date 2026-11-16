@@ -46,7 +46,7 @@ func TestSetupCreatesRootOnceAndSignsIn(t *testing.T) {
 	s := newSite(t)
 	code := s.setupCode(t)
 
-	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {strings.ToLower(code)}, "username": {rootName}}, "")
+	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {strings.ToLower(code)}, "username": {rootName}, "currency": {"USD"}}, "")
 
 	token := tokenIn(t, rec)
 	page := s.followToKey(t, rec, token)
@@ -61,7 +61,7 @@ func TestSetupCreatesRootOnceAndSignsIn(t *testing.T) {
 	s.signIn(t, rootName, key)
 
 	t.Run("the code stops working", func(t *testing.T) {
-		rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {"second"}}, "")
+		rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {"second"}, "currency": {"USD"}}, "")
 		wantRedirect(t, rec, "/")
 		if n := countUsers(t, s); n != 1 {
 			t.Errorf("%d users, want 1", n)
@@ -75,7 +75,7 @@ func TestSetupCreatesRootOnceAndSignsIn(t *testing.T) {
 		if setupCodeLine.MatchString(again.logs.String()) {
 			t.Errorf("a code was logged with root present: %q", again.logs.String())
 		}
-		wantRedirect(t, again.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {"second"}}, ""), "/")
+		wantRedirect(t, again.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {"second"}, "currency": {"USD"}}, ""), "/")
 		if n := countUsers(t, s); n != 1 {
 			t.Errorf("%d users, want 1", n)
 		}
@@ -90,7 +90,7 @@ func TestAUsedSetupCodeIsRefusedByTheCodeCheck(t *testing.T) {
 	// Get past the shortcut that sends everyone home once setup is done,
 	// as a request that passed it just before would be.
 	s.site.setup.done.Store(false)
-	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {"second"}}, "")
+	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {"second"}, "currency": {"USD"}}, "")
 
 	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Wrong setup code.") {
 		t.Errorf("got %d, want 401 for a wrong code", rec.Code)
@@ -119,7 +119,7 @@ func (g *gatedBody) Read(p []byte) (int, error) {
 func TestSetupLosingTheRaceCreatesNothing(t *testing.T) {
 	s := newSite(t)
 	code := s.setupCode(t)
-	form := url.Values{"code": {code}, "username": {"second"}}
+	form := url.Values{"code": {code}, "username": {"second"}, "currency": {"USD"}}
 	body := &gatedBody{Reader: strings.NewReader(form.Encode()), reached: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(body.release) })
 	defer release()
@@ -173,7 +173,7 @@ func TestSetupRefusesBadInput(t *testing.T) {
 			s := newSite(t)
 			code := s.setupCode(t)
 
-			rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {tt.code(code)}, "username": {tt.username}}, "")
+			rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {tt.code(code)}, "username": {tt.username}, "currency": {"USD"}}, "")
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -190,14 +190,14 @@ func TestSetupRefusesBadInput(t *testing.T) {
 func TestSetupCodeGuessesAreThrottled(t *testing.T) {
 	s := newSite(t)
 	code := s.setupCode(t)
-	wrong := url.Values{"code": {"WRONGWRONGWRONGWRONG"}, "username": {rootName}}
+	wrong := url.Values{"code": {"WRONGWRONGWRONGWRONG"}, "username": {rootName}, "currency": {"USD"}}
 	for range 5 {
 		if rec := s.do(t, http.MethodPost, "/setup", wrong, ""); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("guess = %d, want 401", rec.Code)
 		}
 	}
 
-	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {rootName}}, "")
+	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {rootName}, "currency": {"USD"}}, "")
 
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
 		t.Errorf("got %d with Retry-After %q, want 429 with one", rec.Code, rec.Header().Get("Retry-After"))

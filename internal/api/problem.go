@@ -14,6 +14,8 @@ import (
 type problem struct {
 	status int
 	detail string
+	// fields names each refused field of a 422.
+	fields []fieldProblem
 }
 
 func (p *problem) Error() string {
@@ -27,6 +29,8 @@ type problemBody struct {
 	Title  string `json:"title"`
 	Status int    `json:"status"`
 	Detail string `json:"detail"`
+	// Errors lists the refused fields of a 422, and is absent otherwise.
+	Errors []fieldProblem `json:"errors,omitempty"`
 }
 
 var (
@@ -75,12 +79,13 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 // writeProblem sends p. Headers that described a body a handler never
 // finished, such as its length, are dropped.
 func writeProblem(w http.ResponseWriter, p *problem) {
-	// Marshalling strings and an int cannot fail.
+	// Marshalling strings and ints cannot fail.
 	body, _ := json.Marshal(problemBody{
 		Type:   "about:blank",
 		Title:  http.StatusText(p.status),
 		Status: p.status,
 		Detail: p.detail,
+		Errors: p.fields,
 	})
 	h := w.Header()
 	h.Del("Content-Length")
@@ -94,11 +99,17 @@ func writeProblem(w http.ResponseWriter, p *problem) {
 // writeJSON sends v as a 200. A value that can't be encoded is a bug, and
 // comes back as an error before anything is sent.
 func writeJSON(w http.ResponseWriter, v any) error {
+	return writeJSONStatus(w, http.StatusOK, v)
+}
+
+// writeJSONStatus sends v with status, as writeJSON does.
+func writeJSONStatus(w http.ResponseWriter, status int, v any) error {
 	body, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("encode response: %w", err)
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	// A failed write means the client has gone, so there is nobody to tell.
 	_, _ = w.Write(body)
 	return nil

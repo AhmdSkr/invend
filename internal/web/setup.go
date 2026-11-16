@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/currency"
 )
 
 // setupAccount is the name setup code attempts are throttled under. It can't
@@ -58,17 +59,26 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("username"))
-	// The username is checked first: it is no secret, so a typo in it
-	// shouldn't count as a guess at the code.
+	// The username and the currency are checked first: they are no secret,
+	// so a slip in either shouldn't count as a guess at the code.
+	cur, curErr := currency.Lookup(r.PostFormValue("currency"))
+	refill := setupPage{Username: name, Currency: cur.Code}
 	if err := auth.CheckUsername(name); err != nil {
-		s.show(w, r, http.StatusBadRequest, setupPage{Username: name, Error: invalidUsername})
+		refill.Error = invalidUsername
+		s.show(w, r, http.StatusBadRequest, refill)
+		return
+	}
+	if curErr != nil {
+		refill.Error = "Choose the currency prices are in."
+		s.show(w, r, http.StatusBadRequest, refill)
 		return
 	}
 
 	client := s.clientKey(r)
 	if wait, ok := s.limiter.Allow(setupAccount, client); !ok {
 		secs := setRetryAfter(w, wait)
-		s.show(w, r, http.StatusTooManyRequests, setupPage{Username: name, Error: tooManyAttemptsFor(secs)})
+		refill.Error = tooManyAttemptsFor(secs)
+		s.show(w, r, http.StatusTooManyRequests, refill)
 		return
 	}
 
@@ -82,7 +92,8 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		s.show(w, r, http.StatusUnauthorized, setupPage{Username: name, Error: "Wrong setup code."})
+		refill.Error = "Wrong setup code."
+		s.show(w, r, http.StatusUnauthorized, refill)
 		return
 	}
 
@@ -99,6 +110,13 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	st.finish()
 	s.limiter.Success(setupAccount, client)
 	s.log.InfoContext(r.Context(), "root account created", "user_id", user.ID)
+	// Root exists now whatever happens to the currency; without one, root
+	// is led to the currency page instead, here and at every sign-in.
+	next := "/"
+	if _, err := s.currency.SetCode(r.Context(), cur.Code, 0); err != nil {
+		s.log.ErrorContext(r.Context(), "set currency at setup", "error", err)
+		next = currencyPath
+	}
 
 	sess, err := s.startSession(w, r, user)
 	if err != nil {
@@ -109,5 +127,5 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		s.show(w, r, http.StatusOK, keyPage{newKey: newKey{Owner: user.Name, Key: key, IsOwn: true}, Next: "/sign-in"})
 		return
 	}
-	s.redirectToKey(w, r, sess.ID, keyPage{newKey: newKey{Owner: user.Name, Key: key, IsOwn: true}, Next: "/"})
+	s.redirectToKey(w, r, sess.ID, keyPage{newKey: newKey{Owner: user.Name, Key: key, IsOwn: true}, Next: next})
 }

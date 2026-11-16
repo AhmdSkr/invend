@@ -1,7 +1,9 @@
 {{/* layout wraps the pages inside the app. Each page embeds a viewer: one
      with no .Username gets the signed-out shell, no navbar or sidebar and
-     nothing to navigate to. Only root sees the Users entry; the routes
-     refuse everyone else whatever the sidebar shows. */}}
+     nothing to navigate to. Every signed-in user sees Items; only root sees
+     the Users entry, and the routes refuse everyone else whatever the
+     sidebar shows. The currency page has no entry: root is led to it by
+     sign-in and the banners while none is set. */}}
 {{define "layout"}}<!doctype html>
 {{/* The page colour lives on <html>, not <body>: the floating blobs are fixed at
      z-index -1, and a background on <body> would paint over them. */}}
@@ -72,6 +74,11 @@
           <li><a href="/" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "home"}} menu-active{{end}}" data-tip="Home">
             <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "home"}}</span>
             <span class="is-drawer-close:hidden">Home</span>
+          </a></li>
+          <li class="menu-title text-base-content/70 is-drawer-close:hidden mt-2">Inventory</li>
+          <li><a href="/items" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "items"}} menu-active{{end}}" data-tip="Items">
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "items"}}</span>
+            <span class="is-drawer-close:hidden">Items</span>
           </a></li>
           <li class="menu-title text-base-content/70 is-drawer-close:hidden mt-2">Settings</li>
           {{if .IsRoot}}

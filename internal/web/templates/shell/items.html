@@ -1,0 +1,14 @@
+{{/* price shows a price, given what prices.Price makes of it: the symbol,
+     a no-break space, then the amount grouped for reading. The symbol sits
+     in <bdi>, so a right-to-left one can't reorder the digits. An item
+     without a price shows a dash. */}}
+{{define "price"}}{{with .}}<bdi>{{.Symbol}}</bdi>&nbsp;{{.Amount}}{{else}}—{{end}}{{end}}
+
+{{/* currency-banner leads root to the currency page while none is set, on
+     an items page whose .NeedsCurrency says so; no one else sees it. */}}
+{{define "currency-banner"}}{{if .NeedsCurrency}}
+<div role="alert" class="alert alert-warning alert-soft mb-4">
+  <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
+  <span>No currency is set, so no price can be entered yet. <a href="/currency" class="link font-semibold">Set the currency</a></span>
+</div>
+{{end}}{{end}}

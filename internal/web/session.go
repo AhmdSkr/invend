@@ -219,7 +219,12 @@ func (s *site) methodNotAllowed(w http.ResponseWriter, r *http.Request, allowed 
 
 // isRootOnlyPath reports whether path belongs to the pages only root sees.
 func isRootOnlyPath(path string) bool {
-	return path == "/users" || strings.HasPrefix(path, "/users/")
+	for _, root := range []string{usersPath, currencyPath} {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // withVisitor returns r carrying the visitor's session when they are signed

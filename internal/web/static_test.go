@@ -237,7 +237,7 @@ func TestScriptsAreServedHashedAsJavaScript(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js"} {
+	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"} {
 		if _, ok := siteStatic.urls[name]; !ok {
 			t.Errorf("%s is not served", name)
 		}
@@ -292,5 +292,35 @@ func TestToastCloseIsAButton(t *testing.T) {
 		if !strings.Contains(js, want) {
 			t.Errorf("toast-close.js is missing %s", want)
 		}
+	}
+}
+
+// The item form's scripts only change how its fields are used: each writes
+// what was picked or typed back into the fields the form sends without
+// script, and builds its markup from the page's templates, never from HTML
+// strings. combobox.js also searches the items list's category filter, whose
+// pick fires the select's own change event.
+func TestTheItemFormScriptsSendThePlainFields(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"combobox.js": {
+			`select.value = o.value`, `fresh.value = o.value`, `fresh.value = ""`, `template[data-option]`, `addEventListener("submit", commitTyped)`,
+			`getAttribute("data-picker") === "filter"`, `select.dispatchEvent(new Event("change", { bubbles: true }))`,
+		},
+		"tags-input.js": {`line.value = tags.join(", ")`, `line.type = "hidden"`, `template[data-tag-chip]`, `addEventListener("submit", commit)`},
+		"item-form.js":  {`form.requestSubmit(`, `e.preventDefault()`, `reader.readAsDataURL(file)`, `input.files = chosen.files`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			js := string(embeddedFile(t, name))
+			for _, want := range wants {
+				if !strings.Contains(js, want) {
+					t.Errorf("%s is missing %s", name, want)
+				}
+			}
+			for _, banned := range []string{"innerHTML", "insertAdjacentHTML", "className", ".style", "fetch(", "XMLHttpRequest", "createObjectURL"} {
+				if strings.Contains(js, banned) {
+					t.Errorf("%s uses %s", name, banned)
+				}
+			}
+		})
 	}
 }

@@ -1,0 +1,67 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* Root's currency, laid out as the other settings pages: one card, a
+     line saying what it is for, then a section each for what is set and
+     each form that changes it. Each form carries the version the page was
+     read at, so a change made meanwhile is refused rather than overwritten.
+     The symbol sits in <bdi>, so a right-to-left one can't reorder what is
+     around it. Before a currency is set, only the code form shows. */}}
+<div class="dot-grid" aria-hidden="true"><span></span></div>
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-base-300">
+    <p class="text-sm text-base-content/70">Every price in Invend is in this one currency.</p>
+  </div>
+  {{with .Setting}}
+  <div class="flex flex-wrap gap-x-10 gap-y-3 p-4 border-b border-base-300">
+    <div>
+      <p class="text-xs uppercase tracking-wide text-base-content/60">Code</p>
+      <p class="font-mono font-semibold">{{.Currency.Code}}</p>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wide text-base-content/60">Decimal places</p>
+      <p class="font-semibold tabular-nums">{{.Currency.Exponent}}</p>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wide text-base-content/60">Symbol</p>
+      <p class="font-semibold"><bdi>{{.Symbol}}</bdi></p>
+    </div>
+  </div>
+  {{end}}
+  <form method="post" action="/currency/code" class="p-4{{if .Setting}} border-b border-base-300{{end}}">
+    <input type="hidden" name="version" value="{{.Version}}">
+    <fieldset class="fieldset"{{if .IsLocked}} disabled{{end}}>
+      <label for="currency-code" class="fieldset-legend">Code</label>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="currency-code" name="code" required class="select select-sm w-full sm:w-56">
+          {{if not .Code}}<option value="">Choose a code</option>{{end}}
+          {{range .Codes}}<option value="{{.}}"{{if eq . $.Code}} selected{{end}}>{{.}}</option>
+          {{end}}
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm">{{if .Setting}}Change code{{else}}Set currency{{end}}</button>
+      </div>
+      {{if .Setting}}<p class="text-xs text-base-content/60">A new code resets the symbol to that code's own.</p>{{end}}
+      {{if .IsLocked}}
+      <p class="flex items-center gap-1.5 text-xs text-base-content/70"><span class="size-3.5 shrink-0">{{template "icon" "lock"}}</span>The code is locked because prices are stored in it. The symbol can still change.</p>
+      {{else if not .Setting}}
+      <p class="flex items-center gap-1.5 text-xs text-base-content/70"><span class="size-3.5 shrink-0">{{template "icon" "alert"}}</span>No price can be entered until the currency is set.</p>
+      {{end}}
+    </fieldset>
+  </form>
+  {{if .Setting}}
+  <form method="post" action="/currency/symbol" class="p-4">
+    <input type="hidden" name="version" value="{{.Version}}">
+    <fieldset class="fieldset">
+      <label for="currency-symbol" class="fieldset-legend">Symbol</label>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="text" id="currency-symbol" name="symbol" value="{{.Symbol}}" required
+               autocomplete="off" spellcheck="false" class="input input-sm w-full sm:w-56">
+        <button type="submit" class="btn btn-primary btn-sm">Change symbol</button>
+      </div>
+      <p class="text-xs text-base-content/60">Shown before every price: 1 to 8 characters.</p>
+    </fieldset>
+  </form>
+  {{end}}
+</div>
+{{end}}

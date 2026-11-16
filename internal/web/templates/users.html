@@ -3,7 +3,7 @@
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if .NewKey}}<script src="{{asset "copy-key.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* The dot grid stands in for the floating blobs on this page. */}}
-<div class="dot-grid" aria-hidden="true"></div>
+<div class="dot-grid" aria-hidden="true"><span></span></div>
 {{with .NewKey}}
 {{/* The key root just issued to someone, shown this once above the table: a
      reload shows the table alone. The QR code sits left of the key, and above

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
 )
 
 // wantKeyGone checks rec is the page for a key already shown or expired, and
@@ -132,7 +134,7 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 		return rec
 	}
 
-	setup := post("setup", "/setup", url.Values{"code": {s.setupCode(t)}, "username": {rootName}}, "", "/key")
+	setup := post("setup", "/setup", url.Values{"code": {s.setupCode(t)}, "username": {rootName}, "currency": {"USD"}}, "", "/key")
 	root := tokenIn(t, setup)
 	key := keyIn(t, s.followToKey(t, setup, root))
 	other := tokenIn(t, post("sign-in", "/sign-in", url.Values{"username": {rootName}, "key": {key}}, "", "/"))
@@ -166,6 +168,19 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 	}
 	post("revoke your token", ownTokenPath(own.ID), nil, root, "/account")
 	post("revoke a user's token", userTokenPath(clerk.ID, theirs.ID), nil, root, userTokensPath(clerk.ID))
+	post("change the currency code", "/currency/code", url.Values{"code": {"EUR"}, "version": {"1"}}, root, "/currency")
+	post("change the currency symbol", "/currency/symbol", url.Values{"symbol": {"EUR"}, "version": {"2"}}, root, "/currency")
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	post("archive an item", itemPath(item.ID)+"/archive", nil, root, itemPath(item.ID))
+	post("unarchive an item", itemPath(item.ID)+"/unarchive", nil, root, itemPath(item.ID))
+	if rec := s.postImage(t, item.ID, item.Version+2, pngImage, root); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != itemPath(item.ID) {
+		t.Errorf("upload an image: got %d to %q, want 303 to %q", rec.Code, rec.Header().Get("Location"), itemPath(item.ID))
+	}
+	post("remove an image", itemPath(item.ID)+"/image/remove", url.Values{"version": {strconv.FormatInt(item.Version+3, 10)}}, root, itemPath(item.ID))
+	post("edit an item", itemPath(item.ID)+"/edit", url.Values{
+		"version": {strconv.FormatInt(item.Version+4, 10)}, "sku": {"LMP"}, "name": {"Desk lamp, brass"},
+	}, root, itemPath(item.ID))
+	post("create an item", "/items/new", url.Values{"sku": {"BLB"}, "name": {"Bulb"}}, root, itemPath(item.ID+1))
 	post("sign out", "/sign-out", nil, root, "/sign-in")
 }
 

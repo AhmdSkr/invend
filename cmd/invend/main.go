@@ -22,6 +22,7 @@ import (
 
 	"github.com/AhmdSkr/invend/internal/api"
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/config"
 	"github.com/AhmdSkr/invend/internal/db"
 	"github.com/AhmdSkr/invend/internal/server"
@@ -189,11 +190,14 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 	defer func() { err = errors.Join(err, closeDatabase(database, closeLimit)) }()
 
 	users, tokens := auth.NewUsers(database), auth.NewTokens(database)
+	cur, items := catalog.NewCurrency(database), catalog.NewItems(database)
 	site, err := web.Routes(context.Background(), web.Options{
 		Check:          database.Check,
 		Users:          users,
 		Sessions:       auth.NewSessions(database),
 		Tokens:         tokens,
+		Currency:       cur,
+		Items:          items,
 		TrustedProxies: cfg.TrustedProxies,
 		Logger:         logger,
 	})
@@ -203,6 +207,8 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 	routes := mount(site, api.Handler(api.Options{
 		Users:          users,
 		Tokens:         tokens,
+		Items:          items,
+		Currency:       cur,
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
 	}))

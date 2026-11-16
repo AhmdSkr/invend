@@ -11,6 +11,12 @@
         <input type="text" id="username" name="username" value="{{.Username}}" placeholder="Choose a username"
                autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32"
                class="input input-bordered w-full" required>
+        <label class="fieldset-legend" for="currency">Currency</label>
+        <select id="currency" name="currency" class="select w-full" required>
+          <option value="">Choose the currency prices are in</option>
+          {{range .Codes}}<option value="{{.}}"{{if eq . $.Currency}} selected{{end}}>{{.}}</option>
+          {{end}}
+        </select>
         <button type="submit" class="btn btn-primary w-full mt-4">Create account</button>
       </form>
 {{end}}

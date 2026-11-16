@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/db"
 	"github.com/AhmdSkr/invend/internal/server"
 )
@@ -44,7 +45,15 @@ func newRoutes(t *testing.T, d *db.DB, check func(context.Context) error, logger
 	if d == nil {
 		d = openDB(t)
 	}
-	h, err := Routes(t.Context(), Options{Check: check, Users: auth.NewUsers(d), Sessions: auth.NewSessions(d), Tokens: auth.NewTokens(d), Logger: logger})
+	h, err := Routes(t.Context(), Options{
+		Check:    check,
+		Users:    auth.NewUsers(d),
+		Sessions: auth.NewSessions(d),
+		Tokens:   auth.NewTokens(d),
+		Currency: catalog.NewCurrency(d),
+		Items:    catalog.NewItems(d),
+		Logger:   logger,
+	})
 	if err != nil {
 		t.Fatalf("Routes: %v", err)
 	}
@@ -250,6 +259,8 @@ type testSite struct {
 	db       *db.DB
 	sessions *auth.Sessions
 	tokens   *auth.Tokens
+	currency *catalog.Currency
+	items    *catalog.Items
 	logs     *bytes.Buffer
 }
 
@@ -262,9 +273,15 @@ func newSite(t *testing.T) *testSite {
 func siteOver(t *testing.T, d *db.DB) *testSite {
 	t.Helper()
 	var logs bytes.Buffer
-	sessions, tokens := auth.NewSessions(d), auth.NewTokens(d)
+	sessions, tokens, cur, items := auth.NewSessions(d), auth.NewTokens(d), catalog.NewCurrency(d), catalog.NewItems(d)
 	st, err := buildSite(t.Context(), Options{
-		Check: d.Check, Users: auth.NewUsers(d), Sessions: sessions, Tokens: tokens, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+		Check:    d.Check,
+		Users:    auth.NewUsers(d),
+		Sessions: sessions,
+		Tokens:   tokens,
+		Currency: cur,
+		Items:    items,
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	if err != nil {
 		t.Fatalf("buildSite: %v", err)
@@ -275,6 +292,8 @@ func siteOver(t *testing.T, d *db.DB) *testSite {
 		db:       d,
 		sessions: sessions,
 		tokens:   tokens,
+		currency: cur,
+		items:    items,
 		logs:     &logs,
 	}
 }
@@ -325,7 +344,7 @@ const rootName = "admin"
 // setUp creates root through /setup and returns its key and session token.
 func (s *testSite) setUp(t *testing.T) (key, token string) {
 	t.Helper()
-	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {s.setupCode(t)}, "username": {rootName}}, "")
+	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {s.setupCode(t)}, "username": {rootName}, "currency": {"USD"}}, "")
 	token = tokenIn(t, rec)
 	return keyIn(t, s.followToKey(t, rec, token)), token
 }
@@ -509,7 +528,7 @@ func TestCrossOriginPostsAreRefused(t *testing.T) {
 		form   url.Values
 		token  string
 	}{
-		{name: "setup", site: fresh, target: "/setup", form: url.Values{"code": {code}, "username": {rootName}}},
+		{name: "setup", site: fresh, target: "/setup", form: url.Values{"code": {code}, "username": {rootName}, "currency": {"USD"}}},
 		{name: "sign-in", site: s, target: "/sign-in", form: url.Values{"username": {rootName}, "key": {key}}},
 		{name: "sign-out", site: s, target: "/sign-out", token: token},
 		{name: "replace key", site: s, target: "/account/key", token: token},
@@ -710,7 +729,7 @@ func TestRequestLogNamesTheUserAndNoSecret(t *testing.T) {
 	base := "http://" + listener.Addr().String()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-	resp, err := client.PostForm(base+"/setup", url.Values{"code": {code}, "username": {rootName}})
+	resp, err := client.PostForm(base+"/setup", url.Values{"code": {code}, "username": {rootName}, "currency": {"USD"}})
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}

@@ -88,7 +88,7 @@ func (s *site) signInSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Success(account, client)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, s.landing(r.Context(), user), http.StatusSeeOther)
 }
 
 // signOut ends the session on the server, so a copied cookie stops working

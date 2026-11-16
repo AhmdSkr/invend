@@ -1,0 +1,18 @@
+{{/* combobox is the search box combobox.js shows in place of a select,
+     invoked as {{template "combobox" .}} with a combobox (see pages.go)
+     inside the [data-picker] that holds the select. Without script it stays
+     hidden and the select is used. Each option is cloned from the
+     <template>, so every class an option uses is here. The box is empty
+     while nothing is picked, and its placeholder then names the empty
+     choice ("No category"), so it reads in the text's own colour. */}}
+{{define "combobox"}}
+        <div class="relative w-full" data-combobox hidden>
+          <input type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="{{.ID}}-options"{{with .MaxLength}} maxlength="{{.}}"{{end}}
+                 autocomplete="off" spellcheck="false" placeholder="{{.Placeholder}}" class="input{{if .IsSmall}} input-sm{{end}} w-full pr-9 cursor-pointer placeholder:text-base-content{{if .IsInvalid}} input-error{{end}}">
+          <span class="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 opacity-60"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg></span>
+          <ul id="{{.ID}}-options" role="listbox" aria-label="{{.Label}}" hidden
+              class="absolute inset-x-0 top-full z-30 mt-1 max-h-60 overflow-x-hidden overflow-y-auto rounded-field border border-base-300 bg-base-100 p-1 shadow-lg [scrollbar-width:thin]"></ul>
+        </div>
+        <template data-option><li role="option" aria-selected="false" class="block cursor-pointer truncate rounded-field px-3 py-2 text-sm aria-selected:bg-base-200 data-none:text-base-content/60 data-picked:font-semibold data-picked:text-primary data-create:font-medium data-create:text-primary"></li></template>
+        <template data-no-match><li class="px-3 py-2 text-sm text-base-content/60">No matches</li></template>
+{{end}}

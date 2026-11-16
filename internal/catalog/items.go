@@ -1,0 +1,414 @@
+package catalog
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/AhmdSkr/invend/internal/db"
+)
+
+var (
+	//go:embed queries/item.sql
+	itemSQL string
+	//go:embed queries/item_tags.sql
+	itemTagsSQL string
+	//go:embed queries/insert_item.sql
+	insertItemSQL string
+	//go:embed queries/insert_item_tag.sql
+	insertItemTagSQL string
+	//go:embed queries/delete_item_tags.sql
+	deleteItemTagsSQL string
+	//go:embed queries/update_item.sql
+	updateItemSQL string
+	//go:embed queries/set_item_archived.sql
+	setItemArchivedSQL string
+	//go:embed queries/sku_taken.sql
+	skuTakenSQL string
+)
+
+var (
+	ErrNoItem   = errors.New("no such item")
+	ErrSKUTaken = errors.New("that SKU is taken")
+	// ErrArchived refuses changing an archived item until it is unarchived.
+	ErrArchived = errors.New("the item is archived; unarchive it to change it")
+	// ErrWrongState refuses archiving an archived item or unarchiving an
+	// active one.
+	ErrWrongState = errors.New("the item is already in that state")
+)
+
+// Item is an item as stored. Optional text that is absent is empty: the
+// store never keeps an empty string.
+type Item struct {
+	ID          int64
+	SKU         string
+	Name        string
+	Description string
+	Unit        string
+	Category    string
+	// Tags are sorted ignoring ASCII case, and never nil.
+	Tags []string
+	// SellingPrice is in minor units of the stored currency, or nil when the
+	// item has no price. Zero is a price.
+	SellingPrice *int64
+	HasImage     bool
+	// Version goes up by one with every change. A patch must carry the
+	// version it was read at.
+	Version int64
+	// ArchivedAt is the zero time while the item is active.
+	ArchivedAt time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// IsArchived reports whether the item is archived.
+func (it Item) IsArchived() bool { return !it.ArchivedAt.IsZero() }
+
+// Items stores items and their tags.
+type Items struct{ db *db.DB }
+
+func NewItems(d *db.DB) *Items { return &Items{db: d} }
+
+// Create stores a new item at version 1. Every field is checked: SKU and
+// name are required, trimmed, 1 to 64 and 1 to 200 characters; description
+// is up to 2,000 with line breaks and tabs; unit and category are up to 50
+// and 100; up to 20 tags of 1 to 50 characters with no comma, none the same
+// as another ignoring ASCII case; and the price is read in the stored
+// currency. Text is trimmed, must be valid UTF-8 and hold no control
+// character, and lengths count code points. Every refused field is reported
+// together in a *ValidationError. A SKU in use, ignoring ASCII case, gets
+// ErrSKUTaken.
+func (s *Items) Create(ctx context.Context, in NewItem) (Item, error) {
+	var item Item
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var fe fieldErrors
+		sku := fe.check(FieldSKU, in.SKU, checkSKU)
+		name := fe.check(FieldName, in.Name, checkName)
+		description := fe.check(FieldDescription, in.Description, checkDescription)
+		unit := fe.check(FieldUnit, in.Unit, checkUnit)
+		category := fe.check(FieldCategory, in.Category, checkCategory)
+		tags, err := checkTags(in.Tags)
+		fe.add(FieldTags, err)
+		var price *int64
+		if in.SellingPrice != nil {
+			p, err := readPrice(ctx, tx, *in.SellingPrice, &fe)
+			if err != nil {
+				return err
+			}
+			price = p
+		}
+		if err := fe.err(); err != nil {
+			return err
+		}
+		if err := checkSKUFree(ctx, tx, sku, 0); err != nil {
+			return err
+		}
+
+		var id int64
+		err = tx.QueryRowContext(ctx, insertItemSQL,
+			sku, name, nullText(description), nullText(unit), nullText(category), price, time.Now().UnixMilli(),
+		).Scan(&id)
+		if err != nil {
+			return writeRefusal(err)
+		}
+		if err := insertTags(ctx, tx, id, tags); err != nil {
+			return err
+		}
+		item, err = getItem(ctx, tx, id)
+		return err
+	})
+	if err != nil {
+		return Item{}, fmt.Errorf("create item: %w", err)
+	}
+	return item, nil
+}
+
+// Get returns the item with id, or ErrNoItem.
+func (s *Items) Get(ctx context.Context, id int64) (Item, error) {
+	item, err := getItem(ctx, s.db, id)
+	if err != nil {
+		return Item{}, fmt.Errorf("get item %d: %w", id, err)
+	}
+	return item, nil
+}
+
+// Patch changes the fields p holds, checked as Create checks them, and
+// raises the version even when nothing differs. version is the version the
+// caller read. It refuses, in this order: a missing item with ErrNoItem, a
+// version that no longer matches with ErrStale, an archived item with
+// ErrArchived, bad fields with a *ValidationError, and a SKU in use with
+// ErrSKUTaken. A refusal changes nothing.
+func (s *Items) Patch(ctx context.Context, id int64, p Patch, version int64) (Item, error) {
+	var item Item
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		cur, err := getItem(ctx, tx, id)
+		switch {
+		case err != nil:
+			return err
+		case cur.Version != version:
+			return ErrStale
+		case cur.IsArchived():
+			return ErrArchived
+		}
+
+		next, tagsChanged, err := applyPatch(ctx, tx, cur, p)
+		if err != nil {
+			return err
+		}
+		if err := checkSKUFree(ctx, tx, next.SKU, id); err != nil {
+			return err
+		}
+
+		res, err := tx.ExecContext(ctx, updateItemSQL,
+			next.SKU, next.Name, nullText(next.Description), nullText(next.Unit), nullText(next.Category),
+			next.SellingPrice, time.Now().UnixMilli(), id, version,
+		)
+		if err != nil {
+			return writeRefusal(err)
+		}
+		if err := wantOneRow(res); err != nil {
+			return err
+		}
+		if tagsChanged {
+			if _, err := tx.ExecContext(ctx, deleteItemTagsSQL, id); err != nil {
+				return err
+			}
+			if err := insertTags(ctx, tx, id, next.Tags); err != nil {
+				return err
+			}
+		}
+		item, err = getItem(ctx, tx, id)
+		return err
+	})
+	if err != nil {
+		return Item{}, fmt.Errorf("patch item %d: %w", id, err)
+	}
+	return item, nil
+}
+
+// Archive archives an active item, raising its version. It refuses a
+// missing item with ErrNoItem and an archived one with ErrWrongState.
+func (s *Items) Archive(ctx context.Context, id int64) (Item, error) {
+	item, err := s.setArchived(ctx, id, true)
+	if err != nil {
+		return Item{}, fmt.Errorf("archive item %d: %w", id, err)
+	}
+	return item, nil
+}
+
+// Unarchive makes an archived item active again, raising its version. It
+// refuses a missing item with ErrNoItem and an active one with
+// ErrWrongState.
+func (s *Items) Unarchive(ctx context.Context, id int64) (Item, error) {
+	item, err := s.setArchived(ctx, id, false)
+	if err != nil {
+		return Item{}, fmt.Errorf("unarchive item %d: %w", id, err)
+	}
+	return item, nil
+}
+
+func (s *Items) setArchived(ctx context.Context, id int64, isArchived bool) (Item, error) {
+	var item Item
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		cur, err := getItem(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if cur.IsArchived() == isArchived {
+			return ErrWrongState
+		}
+		now := time.Now().UnixMilli()
+		var archivedAt any
+		if isArchived {
+			archivedAt = now
+		}
+		res, err := tx.ExecContext(ctx, setItemArchivedSQL, archivedAt, now, id, cur.Version)
+		if err != nil {
+			return err
+		}
+		if err := wantOneRow(res); err != nil {
+			return err
+		}
+		item, err = getItem(ctx, tx, id)
+		return err
+	})
+	return item, err
+}
+
+// applyPatch returns cur with p applied and checked, and whether the tags
+// are to be rewritten. Bad fields come back together as a *ValidationError.
+func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, bool, error) {
+	var fe fieldErrors
+	next := cur
+	next.SKU = patchText(&fe, FieldSKU, cur.SKU, p.SKU, checkSKU)
+	next.Name = patchText(&fe, FieldName, cur.Name, p.Name, checkName)
+	next.Description = patchText(&fe, FieldDescription, cur.Description, p.Description, checkDescription)
+	next.Unit = patchText(&fe, FieldUnit, cur.Unit, p.Unit, checkUnit)
+	next.Category = patchText(&fe, FieldCategory, cur.Category, p.Category, checkCategory)
+	if p.Tags.IsPresent {
+		var tags []string
+		if !p.Tags.IsNull {
+			tags = p.Tags.Value
+		}
+		checked, err := checkTags(tags)
+		fe.add(FieldTags, err)
+		next.Tags = checked
+	}
+	if p.SellingPrice.IsPresent {
+		next.SellingPrice = nil
+		if !p.SellingPrice.IsNull {
+			price, err := readPrice(ctx, tx, p.SellingPrice.Value, &fe)
+			if err != nil {
+				return Item{}, false, err
+			}
+			next.SellingPrice = price
+		}
+	}
+	if err := fe.err(); err != nil {
+		return Item{}, false, err
+	}
+	return next, p.Tags.IsPresent, nil
+}
+
+// patchText returns the stored value c keeps, or the one it sets, checked
+// by f. Clearing runs f on the empty string, so a required field refuses it.
+func patchText(fe *fieldErrors, field, stored string, c Change[string], f func(string) (string, error)) string {
+	if !c.IsPresent {
+		return stored
+	}
+	if c.IsNull {
+		return fe.check(field, "", f)
+	}
+	return fe.check(field, c.Value, f)
+}
+
+// readPrice reads s in the stored currency. A refused price is recorded in
+// fe and comes back nil with a nil error; the error is for a failed read.
+func readPrice(ctx context.Context, tx *sql.Tx, s string, fe *fieldErrors) (*int64, error) {
+	setting, err := scanSetting(tx.QueryRowContext(ctx, currencySQL))
+	hasCurrency := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	price, err := checkPrice(s, setting.Currency, hasCurrency)
+	if err != nil {
+		fe.add(FieldSellingPrice, err)
+		return nil, nil
+	}
+	return &price, nil
+}
+
+// checkSKUFree returns ErrSKUTaken if an item other than exceptID has sku,
+// ignoring ASCII case.
+func checkSKUFree(ctx context.Context, tx *sql.Tx, sku string, exceptID int64) error {
+	var isTaken bool
+	if err := tx.QueryRowContext(ctx, skuTakenSQL, sku, exceptID).Scan(&isTaken); err != nil {
+		return err
+	}
+	if isTaken {
+		return ErrSKUTaken
+	}
+	return nil
+}
+
+func insertTags(ctx context.Context, tx *sql.Tx, id int64, tags []string) error {
+	for _, tag := range tags {
+		if _, err := tx.ExecContext(ctx, insertItemTagSQL, id, tag); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeRefusal maps the schema's refusals of an item row to what the checks
+// before it should already have caught; the schema is the backstop.
+func writeRefusal(err error) error {
+	switch {
+	case isTriggerRefusal(err):
+		return &ValidationError{Fields: []FieldError{{Field: FieldSellingPrice, Reason: errPriceNeedsCurrency.Error()}}}
+	case isUniqueViolation(err):
+		// The only unique column of items besides its ID is the SKU.
+		return ErrSKUTaken
+	}
+	return err
+}
+
+// wantOneRow returns ErrStale unless res changed exactly one row.
+func wantOneRow(res sql.Result) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrStale
+	}
+	return nil
+}
+
+// querier is the pool or a transaction.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// getItem returns the item with id and its tags, or ErrNoItem.
+func getItem(ctx context.Context, q querier, id int64) (Item, error) {
+	item, err := scanItem(q.QueryRowContext(ctx, itemSQL, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, ErrNoItem
+	}
+	if err != nil {
+		return Item{}, err
+	}
+	rows, err := q.QueryContext(ctx, itemTagsSQL, id)
+	if err != nil {
+		return Item{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tag string
+		if err := rows.Scan(&tag); err != nil {
+			return Item{}, err
+		}
+		item.Tags = append(item.Tags, tag)
+	}
+	if err := rows.Err(); err != nil {
+		return Item{}, err
+	}
+	return item, nil
+}
+
+// scanItem reads the columns of item.sql, in order. Tags are left empty.
+func scanItem(row rowScanner) (Item, error) {
+	item := Item{Tags: []string{}}
+	var description, unit, category sql.NullString
+	var price, archived sql.NullInt64
+	var created, updated int64
+	err := row.Scan(
+		&item.ID, &item.SKU, &item.Name, &description, &unit, &category, &price,
+		&item.HasImage, &item.Version, &archived, &created, &updated,
+	)
+	if err != nil {
+		return Item{}, err
+	}
+	item.Description, item.Unit, item.Category = description.String, unit.String, category.String
+	if price.Valid {
+		item.SellingPrice = &price.Int64
+	}
+	if archived.Valid {
+		item.ArchivedAt = time.UnixMilli(archived.Int64)
+	}
+	item.CreatedAt, item.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
+	return item, nil
+}
+
+// nullText stores empty optional text as NULL.
+func nullText(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

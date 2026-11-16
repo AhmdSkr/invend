@@ -12,14 +12,17 @@ import (
 	"runtime/debug"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/server"
 )
 
 // Options is what the API needs from the rest of the program.
 type Options struct {
-	Users  *auth.Users
-	Tokens *auth.Tokens
-	Logger *slog.Logger
+	Users    *auth.Users
+	Tokens   *auth.Tokens
+	Items    *catalog.Items
+	Currency *catalog.Currency
+	Logger   *slog.Logger
 	// TrustedProxies are the proxies whose X-Forwarded-For names the client
 	// when a refused token is logged.
 	TrustedProxies []netip.Prefix
@@ -59,6 +62,16 @@ func newAPI(o Options) *api {
 	a.handle("GET /api/v1/me", route{}, a.me)
 	a.handle("GET /api/v1/users", route{isRootOnly: true}, a.listUsers)
 	a.handle("GET /api/v1/users/{id}", route{isRootOnly: true}, a.getUser)
+	a.handle("GET /api/v1/items", route{}, a.listItems)
+	a.handle("POST /api/v1/items", route{}, a.createItem)
+	a.handle("GET /api/v1/items/{id}", route{}, a.getItem)
+	a.handle("PATCH /api/v1/items/{id}", route{}, a.patchItem)
+	a.handle("POST /api/v1/items/{id}/archive", route{}, a.archiveItem)
+	a.handle("POST /api/v1/items/{id}/unarchive", route{}, a.unarchiveItem)
+	a.handle("GET /api/v1/items/{id}/image", route{}, a.getItemImage)
+	a.handle("PUT /api/v1/items/{id}/image", route{}, a.putItemImage)
+	a.handle("DELETE /api/v1/items/{id}/image", route{}, a.deleteItemImage)
+	a.handle("GET /api/v1/currency", route{}, a.getCurrency)
 	return a
 }
 

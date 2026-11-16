@@ -14,16 +14,19 @@ import (
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/auth"
+	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/db"
 )
 
 // fixture is an API on a fresh database, logging to a buffer.
 type fixture struct {
-	t      *testing.T
-	users  *auth.Users
-	tokens *auth.Tokens
-	log    *bytes.Buffer
-	api    *api
+	t        *testing.T
+	users    *auth.Users
+	tokens   *auth.Tokens
+	items    *catalog.Items
+	currency *catalog.Currency
+	log      *bytes.Buffer
+	api      *api
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -33,11 +36,20 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { d.Close() })
-	f := &fixture{t: t, users: auth.NewUsers(d), tokens: auth.NewTokens(d), log: &bytes.Buffer{}}
+	f := &fixture{
+		t:        t,
+		users:    auth.NewUsers(d),
+		tokens:   auth.NewTokens(d),
+		items:    catalog.NewItems(d),
+		currency: catalog.NewCurrency(d),
+		log:      &bytes.Buffer{},
+	}
 	f.api = newAPI(Options{
-		Users:  f.users,
-		Tokens: f.tokens,
-		Logger: slog.New(slog.NewJSONHandler(f.log, nil)),
+		Users:    f.users,
+		Tokens:   f.tokens,
+		Items:    f.items,
+		Currency: f.currency,
+		Logger:   slog.New(slog.NewJSONHandler(f.log, nil)),
 	})
 	return f
 }
@@ -105,8 +117,8 @@ func readProblem(t *testing.T, rec *httptest.ResponseRecorder, status int) probl
 	if err := dec.Decode(&p); err != nil {
 		t.Fatalf("body %q is not a problem: %v", rec.Body.String(), err)
 	}
-	want := problemBody{Type: "about:blank", Title: http.StatusText(status), Status: status, Detail: p.Detail}
-	if p != want || p.Detail == "" {
+	isWanted := p.Type == "about:blank" && p.Title == http.StatusText(status) && p.Status == status
+	if !isWanted || p.Detail == "" {
 		t.Errorf("problem = %+v, want type, title and status for %d and a detail", p, status)
 	}
 	return p
@@ -117,10 +129,13 @@ func (f *fixture) withTestRoute(pattern string, h handlerFunc) {
 	f.api.handle(pattern, route{}, h)
 }
 
-func TestEveryRouteOnlyReads(t *testing.T) {
+func TestUsersAndTokensAreOnlyRead(t *testing.T) {
 	for pattern := range newAPI(Options{}).routes {
-		if !strings.HasPrefix(pattern, "GET /") {
-			t.Errorf("route %q is not a GET", pattern)
+		_, path, _ := strings.Cut(pattern, " ")
+		isAccount := path == "/api/v1/me" || strings.HasPrefix(path, "/api/v1/users") ||
+			strings.HasPrefix(path, "/api/v1/tokens")
+		if isAccount && !strings.HasPrefix(pattern, "GET /") {
+			t.Errorf("route %q writes users or tokens", pattern)
 		}
 	}
 }

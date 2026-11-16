@@ -42,32 +42,55 @@ func TestTableRowsHighlightOnHover(t *testing.T) {
 	}
 }
 
-// A deactivated user's or dead token's row is toned down only in its data
-// cells, in a tone that still reads clearly; nothing fades the whole row, so
-// its buttons keep their full colour.
+// A deactivated user's, dead token's or archived item's row is toned down
+// only in its data cells, in a tone that still reads clearly; nothing fades
+// the whole row, so its links and buttons keep their full colour.
 func TestInactiveRowsFadeOnlyTheirData(t *testing.T) {
 	const faded = "text-base-content/70"
 	for _, tt := range []struct {
 		sample   string
 		inactive []string // text only an inactive row holds
+		cell     int      // a data cell that is toned down: the ID, the label, the name
 	}{
-		{"users", []string{">Deactivated<"}},
-		{"account with tokens", []string{">Expired<", ">Revoked<"}},
+		{"users", []string{">Deactivated<"}, 0},
+		{"account with tokens", []string{">Expired<", ">Revoked<"}, 0},
+		{"items", []string{`data-tip="Archived"`}, 2},
 	} {
 		for _, m := range bodyRows.FindAllStringSubmatch(sampleBody(t, tt.sample), -1) {
 			row := m[0]
-			if strings.Contains(row, "opacity-") {
+			if strings.Contains(m[1], "opacity-") || regexp.MustCompile(`<td[^>]*opacity-`).MatchString(row) {
 				t.Errorf("%s: a row fades with opacity: %.120s", tt.sample, row)
 			}
 			inactive := false
 			for _, s := range tt.inactive {
 				inactive = inactive || strings.Contains(row, s)
 			}
-			// The first cell of a users row is the ID, of a tokens row the label.
-			first := regexp.MustCompile(`<td[^>]*>`).FindString(m[2])
-			if got := strings.Contains(first, faded); got != inactive {
-				t.Errorf("%s: first cell %s toned down = %v, want %v", tt.sample, first, got, inactive)
+			cells := regexp.MustCompile(`<td[^>]*>`).FindAllString(m[2], -1)
+			if len(cells) <= tt.cell {
+				t.Fatalf("%s: row has %d cells: %.120s", tt.sample, len(cells), row)
 			}
+			if got := strings.Contains(cells[tt.cell], faded); got != inactive {
+				t.Errorf("%s: cell %s toned down = %v, want %v", tt.sample, cells[tt.cell], got, inactive)
+			}
+			if regexp.MustCompile(`<a [^>]*link-primary[^>]*text-base-content`).MatchString(row) {
+				t.Errorf("%s: a link is toned down: %.120s", tt.sample, row)
+			}
+		}
+	}
+}
+
+// An archived item's thumbnail fades with its data, and its ribbon is the
+// faded grey; an active item's thumbnail keeps its full strength.
+func TestArchivedItemThumbnailFades(t *testing.T) {
+	const thumb = `<div class="size-10 rounded bg-base-300 overflow-hidden`
+	for _, m := range bodyRows.FindAllStringSubmatch(sampleBody(t, "items"), -1) {
+		row := m[0]
+		archived := strings.Contains(row, `data-tip="Archived"`)
+		if got := strings.Contains(row, thumb+` opacity-60">`); got != archived {
+			t.Errorf("thumbnail faded = %v, want %v: %.200s", got, archived, row)
+		}
+		if archived && !strings.Contains(row, `<span class="block opacity-60">`) {
+			t.Errorf("archived ribbon is not faded: %.200s", row)
 		}
 	}
 }
