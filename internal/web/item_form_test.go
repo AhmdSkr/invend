@@ -97,6 +97,16 @@ func (s *testSite) itemCount(t *testing.T) int {
 	return total
 }
 
+// historyCount is how many earlier versions of item id are kept.
+func (s *testSite) historyCount(t *testing.T, id int64) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM items_history WHERE id = ?", id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func TestCreatingAnItem(t *testing.T) {
 	s := newSite(t)
 	s.setUp(t)
@@ -117,6 +127,10 @@ func TestCreatingAnItem(t *testing.T) {
 		}, pngImage, clerk)
 		item := s.storedItem(t, 2)
 		wantRedirect(t, rec, itemPath(item.ID))
+		if item.Version != 1 || s.historyCount(t, item.ID) != 0 {
+			t.Errorf("item at version %d with %d history rows, want one version and no history",
+				item.Version, s.historyCount(t, item.ID))
+		}
 		if item.Description != "Warm white.\nE27." || item.Unit != "box" || item.Category != "Bulbs" || !item.HasImage {
 			t.Errorf("stored %+v, want every field and the image", item)
 		}
@@ -152,6 +166,10 @@ func TestAnImageRefusedAfterCreatingLeavesTheItem(t *testing.T) {
 			s.wantRefusedTo(t, rec, root, itemPath(id), tt.message)
 			if item := s.storedItem(t, id); item.SKU != sku || item.HasImage {
 				t.Errorf("stored %+v, want the item without an image", item)
+			}
+			if item := s.storedItem(t, id); item.Version != 1 || s.historyCount(t, id) != 0 {
+				t.Errorf("stored version %d with %d history rows, want one version and no history",
+					item.Version, s.historyCount(t, id))
 			}
 		})
 	}
@@ -331,7 +349,7 @@ func TestAnArchivedItemCannotBeEdited(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
-	archived, err := s.items.Archive(t.Context(), item.ID)
+	archived, err := s.items.Archive(t.Context(), s.actor(t), item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +367,7 @@ func TestAStaleEditShowsTheCurrentValues(t *testing.T) {
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
 	// Someone else renames it after this form was read at item.Version.
-	now, err := s.items.Patch(t.Context(), item.ID, catalog.Patch{Name: catalog.Set("Brass lamp")}, item.Version)
+	now, err := s.items.Patch(t.Context(), s.actor(t), item.ID, catalog.Patch{Name: catalog.Set("Brass lamp")}, item.Version)
 	if err != nil {
 		t.Fatal(err)
 	}

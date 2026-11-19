@@ -9,8 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 )
+
+// userStale is what a form says when its user changed since the page was
+// loaded.
+const userStale = "This user changed since the page was loaded. Check it and try again."
 
 const invalidUsername = "A username is 1 to 32 letters, digits, dots, underscores or hyphens."
 
@@ -105,7 +110,7 @@ func (s *site) addUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("username"))
-	user, key, err := s.users.Add(r.Context(), name)
+	user, key, err := s.users.Add(r.Context(), s.actorOf(r), name)
 	if err != nil {
 		s.refuseUserChange(w, r, err, name)
 		return
@@ -124,7 +129,13 @@ func (s *site) renameUser(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.parseForm(w, r) {
 		return
 	}
-	if err := s.users.Rename(r.Context(), id, strings.TrimSpace(r.PostFormValue("username"))); err != nil {
+	version, ok := s.formVersion(w, r)
+	if !ok {
+		return
+	}
+	if err := s.users.Rename(
+		r.Context(), s.actorOf(r), id, strings.TrimSpace(r.PostFormValue("username")), version,
+	); err != nil {
 		s.refuseUserChange(w, r, err, "")
 		return
 	}
@@ -133,10 +144,14 @@ func (s *site) renameUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *site) deactivateUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.userID(w, r)
+	if !ok || !s.parseForm(w, r) {
+		return
+	}
+	version, ok := s.formVersion(w, r)
 	if !ok {
 		return
 	}
-	if err := s.users.Deactivate(r.Context(), id); err != nil {
+	if err := s.users.Deactivate(r.Context(), s.actorOf(r), id, version); err != nil {
 		s.refuseUserChange(w, r, err, "")
 		return
 	}
@@ -154,8 +169,16 @@ func (s *site) newUserKey(w http.ResponseWriter, r *http.Request) {
 // issueUserKey gives the user in the path a new key with issue and has it
 // shown, as addUser does. The user is read first, for the name on the key
 // card: reading after would risk failing once the key is already replaced.
-func (s *site) issueUserKey(w http.ResponseWriter, r *http.Request, issue func(ctx context.Context, id int64) (string, error)) {
+func (s *site) issueUserKey(
+	w http.ResponseWriter,
+	r *http.Request,
+	issue func(ctx context.Context, who audit.Actor, id, version int64) (string, error),
+) {
 	id, ok := s.userID(w, r)
+	if !ok || !s.parseForm(w, r) {
+		return
+	}
+	version, ok := s.formVersion(w, r)
 	if !ok {
 		return
 	}
@@ -164,7 +187,7 @@ func (s *site) issueUserKey(w http.ResponseWriter, r *http.Request, issue func(c
 		s.refuseUserChange(w, r, err, "")
 		return
 	}
-	key, err := issue(r.Context(), id)
+	key, err := issue(r.Context(), s.actorOf(r), id, version)
 	if err != nil {
 		s.refuseUserChange(w, r, err, "")
 		return
@@ -200,6 +223,8 @@ func (s *site) refuseUserChange(w http.ResponseWriter, r *http.Request, err erro
 	case errors.Is(err, auth.ErrNoUser):
 		s.renderError(w, r, http.StatusNotFound, noSuchPage)
 		return
+	case errors.Is(err, auth.ErrStale):
+		message = userStale
 	case errors.Is(err, auth.ErrInvalidUsername):
 		message = invalidUsername
 	case errors.Is(err, auth.ErrNameTaken):

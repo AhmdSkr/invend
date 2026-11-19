@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +28,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/config"
 	"github.com/AhmdSkr/invend/internal/db"
@@ -401,7 +404,8 @@ func TestServeAnswersTheAPIAndLogsTokensByIDOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create root: %v", err)
 	}
-	tok, secret, err := auth.NewTokens(database).Create(t.Context(), root, "test", auth.ScopeRead, auth.ExpiryNone)
+	tok, secret, err := auth.NewTokens(database).Create(
+		t.Context(), audit.Actor{UserID: root.ID, Via: audit.ViaCLI}, root, "test", auth.ScopeRead, auth.ExpiryNone)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1075,7 +1079,8 @@ func TestResetKeyPrintsOnlyANewRootKeyWhileTheDatabaseIsOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := auth.NewSessions(database).Create(t.Context(), root, "Firefox on Linux"); err != nil {
+	if _, _, err := auth.NewSessions(database).Create(
+		t.Context(), audit.Actor{UserID: root.ID, Via: audit.ViaSession}, root, "Firefox on Linux"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1102,6 +1107,74 @@ $`).MatchString(stdout.String()) {
 	}
 	if sessions != 0 {
 		t.Errorf("%d root sessions left, want 0", sessions)
+	}
+}
+
+func TestResetKeyRecordsOneActionWithTheSessionsItEnds(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "invend.db")
+	database, err := db.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer database.Close()
+	root, _, err := auth.NewUsers(database).CreateRoot(t.Context(), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessionIDs []int64
+	for range 2 {
+		_, sess, err := auth.NewSessions(database).Create(
+			t.Context(), audit.Actor{UserID: root.ID, Via: audit.ViaSession}, root, "Firefox on Linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessionIDs = append(sessionIDs, sess.ID)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run(nil, []string{"reset-key"}, env(map[string]string{"INVEND_DB_PATH": dbPath}), &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	}
+	var userID, resourceID, version int64
+	var via, action, resource string
+	var session, token, address sql.NullString
+	err = database.QueryRowContext(t.Context(), `SELECT user_id, via, session_id, token_id, address, action,
+		resource, resource_id, version FROM action_audit WHERE action = 'user.reset_key'`).Scan(
+		&userID, &via, &session, &token, &address, &action, &resource, &resourceID, &version)
+	if err != nil {
+		t.Fatalf("read the reset action: %v", err)
+	}
+	if userID != root.ID || via != "cli" || action != "user.reset_key" || resource != "users" ||
+		resourceID != root.ID || version != root.Version+1 {
+		t.Errorf("action = %d %s %s %s %d version %d", userID, via, action, resource, resourceID, version)
+	}
+	if session.Valid || token.Valid || address.Valid {
+		t.Errorf("session %v, token %v and address %v, want none of them", session, token, address)
+	}
+	rows, err := database.QueryContext(
+		t.Context(), "SELECT effect, resource, resource_id FROM system_audit ORDER BY resource_id",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var effects []string
+	for rows.Next() {
+		var effect, resource string
+		var id int64
+		if err := rows.Scan(&effect, &resource, &id); err != nil {
+			t.Fatal(err)
+		}
+		effects = append(effects, fmt.Sprintf("%s %s %d", effect, resource, id))
+	}
+	var expected []string
+	for _, id := range sessionIDs {
+		expected = append(expected, fmt.Sprintf("session.ended sessions %d", id))
+	}
+	if !slices.Equal(effects, expected) {
+		t.Errorf("effects = %v, want %v", effects, expected)
 	}
 }
 

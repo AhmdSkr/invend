@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,21 +34,26 @@ func (a *api) getItemImage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return itemProblem(err)
 	}
-	tag := etag(img.Version)
+	serveImage(w, r, img, etag(img.Version))
+	return nil
+}
+
+// serveImage writes img with tag as its ETag, or 304 when If-None-Match
+// already names tag.
+func serveImage(w http.ResponseWriter, r *http.Request, img catalog.Image, tag string) {
 	h := w.Header()
 	h.Set("ETag", tag)
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("X-Content-Type-Options", "nosniff")
 	if noneMatches(r.Header.Values("If-None-Match"), tag) {
 		w.WriteHeader(http.StatusNotModified)
-		return nil
+		return
 	}
 	h.Set("Content-Type", img.Type)
 	h.Set("Content-Length", strconv.Itoa(len(img.Bytes)))
 	w.WriteHeader(http.StatusOK)
 	// A failed write means the client has gone, so there is nobody to tell.
 	_, _ = w.Write(img.Bytes)
-	return nil
 }
 
 // putItemImage replaces the item's image with the body's raw bytes, whose
@@ -72,7 +78,7 @@ func (a *api) putItemImage(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errNotFound
 	}
-	item, err := a.o.Items.SetImage(r.Context(), id, data, version)
+	item, err := a.o.Items.SetImage(r.Context(), a.actorOf(r), id, data, version)
 	if err != nil {
 		return itemProblem(err)
 	}
@@ -92,7 +98,7 @@ func (a *api) deleteItemImage(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errNotFound
 	}
-	item, err := a.o.Items.RemoveImage(r.Context(), id, version)
+	item, err := a.o.Items.RemoveImage(r.Context(), a.actorOf(r), id, version)
 	if err != nil {
 		return itemProblem(err)
 	}
@@ -111,4 +117,22 @@ func noneMatches(lines []string, tag string) bool {
 		}
 	}
 	return false
+}
+
+// getImage answers any stored image, current or past, by its ID. An image
+// never changes, so its ID is its ETag.
+func (a *api) getImage(w http.ResponseWriter, r *http.Request) error {
+	id, ok := itemID(r)
+	if !ok {
+		return errNotFound
+	}
+	img, err := a.o.Items.ImageByID(r.Context(), id)
+	if errors.Is(err, catalog.ErrNoImage) {
+		return errNotFound
+	}
+	if err != nil {
+		return err
+	}
+	serveImage(w, r, img, etag(img.ID))
+	return nil
 }

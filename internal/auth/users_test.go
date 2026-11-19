@@ -2,12 +2,18 @@ package auth
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
+	"maps"
+	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/AhmdSkr/invend/internal/db"
 )
 
 var keyPattern = regexp.MustCompile(`^inu_[0-9a-f]{64}$`)
@@ -28,6 +34,7 @@ func TestUsersSchemaHoldsOneRootAndNamesUniqueIgnoringCase(t *testing.T) {
 	}
 
 	newSession(t, d, root)
+	allowUserDeletes(t, d)
 	exec(t, d, "DELETE FROM users WHERE id = ?", root.ID)
 	if n := count(t, d, "sessions"); n != 0 {
 		t.Errorf("deleting the user left %d sessions", n)
@@ -85,7 +92,7 @@ func TestAddCreatesAUserWhoIsNotRoot(t *testing.T) {
 	users := NewUsers(d)
 	newRoot(t, d)
 
-	user, key, err := users.Add(t.Context(), "Ann")
+	user, key, err := users.Add(t.Context(), rootActor(t, d), "Ann")
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -110,7 +117,7 @@ func TestAddCreatesAUserWhoIsNotRoot(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, _, err := users.Add(t.Context(), tt.user); !errors.Is(err, tt.wantErr) {
+			if _, _, err := users.Add(t.Context(), rootActor(t, d), tt.user); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Add(%q) = %v, want %v", tt.user, err, tt.wantErr)
 			}
 		})
@@ -195,7 +202,7 @@ func TestListAfterPagesByIDIncludingDeactivatedUsers(t *testing.T) {
 	carol, _ := newUser(t, d, "carol")
 	bob, _ := newUser(t, d, "bob")
 	newUser(t, d, "alice")
-	if err := users.Deactivate(t.Context(), bob.ID); err != nil {
+	if err := users.Deactivate(t.Context(), rootActor(t, d), bob.ID, versionOf(t, users, bob.ID)); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}
 
@@ -255,7 +262,7 @@ func TestRenameKeepsTheUsersIDSessionsAndKey(t *testing.T) {
 	newUser(t, d, "bob")
 	token, _ := newSession(t, d, ann)
 
-	if err := users.Rename(t.Context(), ann.ID, "Anna"); err != nil {
+	if err := users.Rename(t.Context(), rootActor(t, d), ann.ID, "Anna", versionOf(t, users, ann.ID)); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
 	got, err := users.Authenticate(t.Context(), "anna", key)
@@ -265,7 +272,7 @@ func TestRenameKeepsTheUsersIDSessionsAndKey(t *testing.T) {
 	if _, _, err := sessions.Lookup(t.Context(), token); err != nil {
 		t.Errorf("session after rename: %v", err)
 	}
-	if err := users.Rename(t.Context(), ann.ID, "ANNA"); err != nil {
+	if err := users.Rename(t.Context(), rootActor(t, d), ann.ID, "ANNA", versionOf(t, users, ann.ID)); err != nil {
 		t.Errorf("changing only the case of the own name = %v, want nil", err)
 	}
 
@@ -283,7 +290,7 @@ func TestRenameKeepsTheUsersIDSessionsAndKey(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := users.Rename(t.Context(), tt.id, tt.newName); !errors.Is(err, tt.wantErr) {
+			if err := users.Rename(t.Context(), rootActor(t, d), tt.id, tt.newName, versionOf(t, users, tt.id)); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Rename = %v, want %v", err, tt.wantErr)
 			}
 		})
@@ -303,12 +310,12 @@ func TestDeactivateStopsSignInAndKeepsTheFirstTime(t *testing.T) {
 		newSession(t, d, ann)
 		newSession(t, d, root)
 
-		if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+		if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID)); err != nil {
 			t.Fatalf("Deactivate: %v", err)
 		}
 		first := time.Now()
 		time.Sleep(time.Hour)
-		if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+		if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID)); err != nil {
 			t.Errorf("second Deactivate = %v, want nil", err)
 		}
 		got, err := users.Get(t.Context(), ann.ID)
@@ -325,10 +332,10 @@ func TestDeactivateStopsSignInAndKeepsTheFirstTime(t *testing.T) {
 			t.Errorf("Authenticate = %v, want ErrBadCredentials", err)
 		}
 
-		if err := users.Deactivate(t.Context(), root.ID); !errors.Is(err, ErrIsRoot) {
+		if err := users.Deactivate(t.Context(), rootActor(t, d), root.ID, versionOf(t, users, root.ID)); !errors.Is(err, ErrIsRoot) {
 			t.Errorf("Deactivate root = %v, want ErrIsRoot", err)
 		}
-		if err := users.Deactivate(t.Context(), ann.ID+1); !errors.Is(err, ErrNoUser) {
+		if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID+1, versionOf(t, users, ann.ID+1)); !errors.Is(err, ErrNoUser) {
 			t.Errorf("Deactivate an unknown user = %v, want ErrNoUser", err)
 		}
 	})
@@ -351,16 +358,16 @@ func TestReactivateIssuesANewKey(t *testing.T) {
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := users.Reactivate(t.Context(), tt.id); !errors.Is(err, tt.wantErr) {
+			if _, err := users.Reactivate(t.Context(), rootActor(t, d), tt.id, versionOf(t, users, tt.id)); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Reactivate = %v, want %v", err, tt.wantErr)
 			}
 		})
 	}
 
-	if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+	if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID)); err != nil {
 		t.Fatal(err)
 	}
-	key, err := users.Reactivate(t.Context(), ann.ID)
+	key, err := users.Reactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID))
 	if err != nil {
 		t.Fatalf("Reactivate: %v", err)
 	}
@@ -389,16 +396,16 @@ func TestIssueKeyReplacesAnotherUsersKeyAndEndsTheirSessions(t *testing.T) {
 	newSession(t, d, ann)
 	newSession(t, d, root)
 	tokens := NewTokens(d)
-	_, annSecret, err := tokens.Create(t.Context(), ann, "sync", ScopeRead, ExpiryNone)
+	_, annSecret, err := tokens.Create(t.Context(), actorFor(ann.ID, 1), ann, "sync", ScopeRead, ExpiryNone)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, rootSecret, err := tokens.Create(t.Context(), root, "sync", ScopeRead, ExpiryNone)
+	_, rootSecret, err := tokens.Create(t.Context(), actorFor(root.ID, 1), root, "sync", ScopeRead, ExpiryNone)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	key, err := users.IssueKey(t.Context(), ann.ID)
+	key, err := users.IssueKey(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID))
 	if err != nil {
 		t.Fatalf("IssueKey: %v", err)
 	}
@@ -422,7 +429,7 @@ func TestIssueKeyReplacesAnotherUsersKeyAndEndsTheirSessions(t *testing.T) {
 		t.Errorf("root's token: %v, want it still working", err)
 	}
 
-	if err := users.Deactivate(t.Context(), bob.ID); err != nil {
+	if err := users.Deactivate(t.Context(), rootActor(t, d), bob.ID, versionOf(t, users, bob.ID)); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
@@ -436,7 +443,7 @@ func TestIssueKeyReplacesAnotherUsersKeyAndEndsTheirSessions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := users.IssueKey(t.Context(), tt.id); !errors.Is(err, tt.wantErr) {
+			if _, err := users.IssueKey(t.Context(), rootActor(t, d), tt.id, versionOf(t, users, tt.id)); !errors.Is(err, tt.wantErr) {
 				t.Errorf("IssueKey = %v, want %v", err, tt.wantErr)
 			}
 		})
@@ -448,7 +455,7 @@ func TestAuthenticate(t *testing.T) {
 	root, key := newRoot(t, d)
 	otherKey, _ := newKey()
 	gone, goneKey := newUser(t, d, "gone")
-	if err := NewUsers(d).Deactivate(t.Context(), gone.ID); err != nil {
+	if err := NewUsers(d).Deactivate(t.Context(), rootActor(t, d), gone.ID, versionOf(t, NewUsers(d), gone.ID)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -489,12 +496,12 @@ func TestReplaceKeyEndsEveryOtherSession(t *testing.T) {
 	keepToken, keep := newSession(t, d, root)
 	otherToken, _ := newSession(t, d, root)
 
-	_, secret, err := NewTokens(d).Create(t.Context(), root, "sync", ScopeRead, ExpiryNone)
+	_, secret, err := NewTokens(d).Create(t.Context(), actorFor(root.ID, 1), root, "sync", ScopeRead, ExpiryNone)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	fresh, err := users.ReplaceKey(t.Context(), root.ID, keep.ID)
+	fresh, err := users.ReplaceKey(t.Context(), actorFor(root.ID, keep.ID), root.ID, keep.ID, versionOf(t, users, root.ID))
 	if err != nil {
 		t.Fatalf("ReplaceKey: %v", err)
 	}
@@ -521,13 +528,25 @@ func TestReplaceKeyEndsEveryOtherSession(t *testing.T) {
 	}
 
 	gone, _ := newUser(t, d, "gone")
-	if err := users.Deactivate(t.Context(), gone.ID); err != nil {
+	if err := users.Deactivate(t.Context(), rootActor(t, d), gone.ID, versionOf(t, users, gone.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := users.ReplaceKey(t.Context(), gone.ID, 0); !errors.Is(err, ErrDeactivated) {
+	if _, err := users.ReplaceKey(
+		t.Context(),
+		actorFor(gone.ID, 0),
+		gone.ID,
+		0,
+		versionOf(t, users, gone.ID),
+	); !errors.Is(err, ErrDeactivated) {
 		t.Errorf("ReplaceKey for a deactivated user = %v, want ErrDeactivated", err)
 	}
-	if _, err := users.ReplaceKey(t.Context(), gone.ID+1, 0); !errors.Is(err, ErrNoUser) {
+	if _, err := users.ReplaceKey(
+		t.Context(),
+		actorFor(gone.ID+1, 0),
+		gone.ID+1,
+		0,
+		versionOf(t, users, gone.ID+1),
+	); !errors.Is(err, ErrNoUser) {
 		t.Errorf("ReplaceKey for an unknown user = %v, want ErrNoUser", err)
 	}
 }
@@ -540,11 +559,23 @@ func TestReplaceKeyRefusesASessionAnotherChangeEnded(t *testing.T) {
 	secondToken, second := newSession(t, d, root)
 
 	// The second device replaces the key first, which ends the first session.
-	won, err := users.ReplaceKey(t.Context(), root.ID, second.ID)
+	won, err := users.ReplaceKey(
+		t.Context(),
+		actorFor(root.ID, second.ID),
+		root.ID,
+		second.ID,
+		versionOf(t, users, root.ID),
+	)
 	if err != nil {
 		t.Fatalf("ReplaceKey: %v", err)
 	}
-	if _, err := users.ReplaceKey(t.Context(), root.ID, first.ID); !errors.Is(err, ErrNoSession) {
+	if _, err := users.ReplaceKey(
+		t.Context(),
+		actorFor(root.ID, first.ID),
+		root.ID,
+		first.ID,
+		versionOf(t, users, root.ID),
+	); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("ReplaceKey keeping an ended session = %v, want ErrNoSession", err)
 	}
 	if _, err := users.Authenticate(t.Context(), "root", won); err != nil {
@@ -581,5 +612,514 @@ func TestResetRootKeyEndsEveryRootSession(t *testing.T) {
 	}
 	if n := count(t, d, "sessions"); n != 0 {
 		t.Errorf("%d sessions left, want 0", n)
+	}
+}
+
+// versionOf is the version users holds id at now, or 1 for no such user, so
+// a change made at it is never stale.
+func versionOf(t *testing.T, users *Users, id int64) int64 {
+	t.Helper()
+	user, err := users.Get(t.Context(), id)
+	if errors.Is(err, ErrNoUser) {
+		return 1
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user.Version
+}
+
+// userRow is a user's row as stored, for checking what a change wrote.
+type userRow struct {
+	Name          string
+	IsRoot        bool
+	CreatedAt     int64
+	KeyIssuedAt   int64
+	DeactivatedAt sql.NullInt64
+	KeyVersion    int64
+	Version       int64
+	UpdatedAt     int64
+}
+
+func storedRow(t *testing.T, d *db.DB, id int64) userRow {
+	t.Helper()
+	var r userRow
+	err := d.QueryRowContext(t.Context(), `SELECT name, is_root, created_at, key_issued_at, deactivated_at,
+		key_version, version, updated_at FROM users WHERE id = ?`, id).Scan(
+		&r.Name, &r.IsRoot, &r.CreatedAt, &r.KeyIssuedAt, &r.DeactivatedAt, &r.KeyVersion, &r.Version, &r.UpdatedAt)
+	if err != nil {
+		t.Fatalf("read user %d: %v", id, err)
+	}
+	return r
+}
+
+// historyRow is the row users_history keeps for version of id.
+func historyRow(t *testing.T, d *db.DB, id, version int64) (userRow, bool) {
+	t.Helper()
+	var r userRow
+	err := d.QueryRowContext(t.Context(), `SELECT name, is_root, created_at, key_issued_at, deactivated_at,
+		key_version, version, updated_at FROM users_history WHERE id = ? AND version = ?`, id, version).Scan(
+		&r.Name, &r.IsRoot, &r.CreatedAt, &r.KeyIssuedAt, &r.DeactivatedAt, &r.KeyVersion, &r.Version, &r.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return userRow{}, false
+	}
+	if err != nil {
+		t.Fatalf("read history of user %d: %v", id, err)
+	}
+	return r, true
+}
+
+func historyCount(t *testing.T, d *db.DB, id int64) int {
+	t.Helper()
+	var n int
+	if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM users_history WHERE id = ?", id).Scan(&n); err != nil {
+		t.Fatalf("count history of user %d: %v", id, err)
+	}
+	return n
+}
+
+func TestANewUserStartsAtVersionOneWithNoHistory(t *testing.T) {
+	d := openDB(t)
+	root, _ := newRoot(t, d)
+	ann, _ := newUser(t, d, "ann")
+
+	for _, u := range []User{root, ann} {
+		row := storedRow(t, d, u.ID)
+		if u.Version != 1 || row.Version != 1 {
+			t.Errorf("%s: version = %d returned and %d stored, want 1", u.Name, u.Version, row.Version)
+		}
+		if row.UpdatedAt != row.CreatedAt || row.CreatedAt != u.CreatedAt.UnixMilli() {
+			t.Errorf("%s: updated_at = %d, created_at = %d, want both the time it was made", u.Name, row.UpdatedAt, row.CreatedAt)
+		}
+	}
+	if n := count(t, d, "users_history"); n != 0 {
+		t.Errorf("%d history rows, want none", n)
+	}
+}
+
+// Every way a user is changed is one update of the row, so one version: the
+// version goes up by exactly one and the row it replaced is kept whole.
+func TestEveryUserChangeRaisesTheVersionByOneAndKeepsTheOldRow(t *testing.T) {
+	tests := []struct {
+		name string
+		// deactivated deactivates the user before the change.
+		deactivated bool
+		// onRoot makes the change to root rather than to ann.
+		onRoot bool
+		change func(t *testing.T, d *db.DB, users *Users, u User) error
+	}{
+		{name: "rename", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			return users.Rename(t.Context(), rootActor(t, d), u.ID, "anna", u.Version)
+		}},
+		{name: "deactivate", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			return users.Deactivate(t.Context(), rootActor(t, d), u.ID, u.Version)
+		}},
+		{name: "reactivate", deactivated: true, change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, err := users.Reactivate(t.Context(), rootActor(t, d), u.ID, u.Version)
+			return err
+		}},
+		{name: "issue a key", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, err := users.IssueKey(t.Context(), rootActor(t, d), u.ID, u.Version)
+			return err
+		}},
+		{name: "replace the own key", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, sess := newSession(t, d, u)
+			_, err := users.ReplaceKey(t.Context(), actorFor(u.ID, sess.ID), u.ID, sess.ID, u.Version)
+			return err
+		}},
+		{name: "replace root's key at its own page", onRoot: true, change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, sess := newSession(t, d, u)
+			_, err := users.ReplaceKey(t.Context(), actorFor(u.ID, sess.ID), u.ID, sess.ID, u.Version)
+			return err
+		}},
+		{name: "reset root's key", onRoot: true, change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, err := users.ResetRootKey(t.Context())
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := openDB(t)
+				users := NewUsers(d)
+				root, _ := newRoot(t, d)
+				ann, _ := newUser(t, d, "ann")
+				target := ann
+				if tt.onRoot {
+					target = root
+				}
+				if tt.deactivated {
+					if err := users.Deactivate(t.Context(), rootActor(t, d), target.ID, target.Version); err != nil {
+						t.Fatal(err)
+					}
+				}
+				time.Sleep(time.Minute)
+				before := storedRow(t, d, target.ID)
+				historyBefore := historyCount(t, d, target.ID)
+				current, err := users.Get(t.Context(), target.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := tt.change(t, d, users, current); err != nil {
+					t.Fatalf("change: %v", err)
+				}
+
+				after := storedRow(t, d, target.ID)
+				if after.Version != before.Version+1 {
+					t.Errorf("version = %d, want %d", after.Version, before.Version+1)
+				}
+				if after.UpdatedAt <= before.UpdatedAt {
+					t.Errorf("updated_at = %d, want it after %d", after.UpdatedAt, before.UpdatedAt)
+				}
+				if n := historyCount(t, d, target.ID); n != historyBefore+1 {
+					t.Errorf("%d history rows, want %d", n, historyBefore+1)
+				}
+				old, ok := historyRow(t, d, target.ID, before.Version)
+				if !ok || old != before {
+					t.Errorf("history of version %d = %+v (kept %v), want the old row %+v", before.Version, old, ok, before)
+				}
+				if got := storedRow(t, d, root.ID).Version; !tt.onRoot && got != 1 {
+					t.Errorf("root's version = %d, want it untouched", got)
+				}
+			})
+		})
+	}
+}
+
+func TestAChangeThatChangesNothingWritesNothing(t *testing.T) {
+	tests := []struct {
+		name string
+		// deactivated deactivates ann first.
+		deactivated bool
+		change      func(t *testing.T, users *Users, u User) error
+		wantErr     error
+	}{
+		{name: "rename to the same name", change: func(t *testing.T, users *Users, u User) error {
+			return users.Rename(t.Context(), rootActor(t, users.db), u.ID, "ann", u.Version)
+		}},
+		{name: "deactivate a deactivated user", deactivated: true, change: func(t *testing.T, users *Users, u User) error {
+			return users.Deactivate(t.Context(), rootActor(t, users.db), u.ID, u.Version)
+		}},
+		{name: "reactivate an active user", change: func(t *testing.T, users *Users, u User) error {
+			_, err := users.Reactivate(t.Context(), rootActor(t, users.db), u.ID, u.Version)
+			return err
+		}, wantErr: ErrActive},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := openDB(t)
+				users := NewUsers(d)
+				ann, _ := newUser(t, d, "ann")
+				if tt.deactivated {
+					if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID, ann.Version); err != nil {
+						t.Fatal(err)
+					}
+				}
+				time.Sleep(time.Minute)
+				before := storedRow(t, d, ann.ID)
+				historyBefore := historyCount(t, d, ann.ID)
+				current, err := users.Get(t.Context(), ann.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := tt.change(t, users, current); !errors.Is(err, tt.wantErr) {
+					t.Fatalf("change = %v, want %v", err, tt.wantErr)
+				}
+
+				if after := storedRow(t, d, ann.ID); after != before {
+					t.Errorf("row = %+v, want it as it was, %+v", after, before)
+				}
+				if n := historyCount(t, d, ann.ID); n != historyBefore {
+					t.Errorf("%d history rows, want %d", n, historyBefore)
+				}
+			})
+		})
+	}
+}
+
+// A change made at a version that is no longer the user's is refused, whatever
+// else is wrong, and changes nothing.
+func TestAStaleUserChangeIsRefusedAndChangesNothing(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(t *testing.T, d *db.DB, users *Users, u User) error
+	}{
+		{name: "rename", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			return users.Rename(t.Context(), rootActor(t, d), u.ID, "anna", u.Version-1)
+		}},
+		{name: "deactivate", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			return users.Deactivate(t.Context(), rootActor(t, d), u.ID, u.Version-1)
+		}},
+		{name: "reactivate", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, err := users.Reactivate(t.Context(), rootActor(t, d), u.ID, u.Version-1)
+			return err
+		}},
+		{name: "issue a key", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, err := users.IssueKey(t.Context(), rootActor(t, d), u.ID, u.Version-1)
+			return err
+		}},
+		{name: "replace the own key", change: func(t *testing.T, d *db.DB, users *Users, u User) error {
+			_, sess := newSession(t, d, u)
+			_, err := users.ReplaceKey(t.Context(), actorFor(u.ID, sess.ID), u.ID, sess.ID, u.Version-1)
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := openDB(t)
+			users := NewUsers(d)
+			ann, key := newUser(t, d, "ann")
+			// Someone else changes ann, so the version the caller read is old.
+			if err := users.Rename(t.Context(), rootActor(t, d), ann.ID, "ann2", ann.Version); err != nil {
+				t.Fatal(err)
+			}
+			current, err := users.Get(t.Context(), ann.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := storedRow(t, d, ann.ID)
+			historyBefore := historyCount(t, d, ann.ID)
+
+			if err := tt.change(t, d, users, current); !errors.Is(err, ErrStale) {
+				t.Fatalf("change = %v, want ErrStale", err)
+			}
+
+			if after := storedRow(t, d, ann.ID); after != before {
+				t.Errorf("row = %+v, want it as it was, %+v", after, before)
+			}
+			if n := historyCount(t, d, ann.ID); n != historyBefore {
+				t.Errorf("%d history rows, want %d", n, historyBefore)
+			}
+			if _, err := users.Authenticate(t.Context(), "ann2", key); err != nil {
+				t.Errorf("the key stopped working: %v", err)
+			}
+		})
+	}
+}
+
+func TestStaleComesBeforeTheOtherRefusals(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	root, _ := newRoot(t, d)
+
+	if err := users.Rename(t.Context(), rootActor(t, d), root.ID, "boss", root.Version+1); !errors.Is(err, ErrStale) {
+		t.Errorf("Rename of root at a stale version = %v, want ErrStale, not ErrIsRoot", err)
+	}
+	if err := users.Rename(t.Context(), rootActor(t, d), root.ID, "boss", root.Version); !errors.Is(err, ErrIsRoot) {
+		t.Errorf("Rename of root = %v, want ErrIsRoot", err)
+	}
+}
+
+// The database raises the version, so a write that goes round the Go code
+// still keeps the row it replaces.
+func TestAnUpdateOutsideGoStillRaisesTheVersionAndKeepsHistory(t *testing.T) {
+	d := openDB(t)
+	ann, _ := newUser(t, d, "ann")
+
+	exec(t, d, "UPDATE users SET name = 'anna' WHERE id = ?", ann.ID)
+	exec(t, d, "UPDATE users SET name = 'ann' WHERE id = ?", ann.ID)
+
+	if got := storedRow(t, d, ann.ID).Version; got != 3 {
+		t.Errorf("version = %d, want 3", got)
+	}
+	if n := historyCount(t, d, ann.ID); n != 2 {
+		t.Errorf("%d history rows, want 2", n)
+	}
+	if first, ok := historyRow(t, d, ann.ID, 1); !ok || first.Name != "ann" {
+		t.Errorf("version 1 = %+v (kept %v), want name ann", first, ok)
+	}
+	if second, ok := historyRow(t, d, ann.ID, 2); !ok || second.Name != "anna" {
+		t.Errorf("version 2 = %+v (kept %v), want name anna", second, ok)
+	}
+}
+
+func TestUserHistoryNeverHoldsAKeyHash(t *testing.T) {
+	d := openDB(t)
+	ann, _ := newUser(t, d, "ann")
+	exec(t, d, "UPDATE users SET name = 'anna' WHERE id = ?", ann.ID)
+
+	rows, err := d.QueryContext(t.Context(), "SELECT name FROM pragma_table_info('users_history')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		columns = append(columns, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(columns, "key_hash") {
+		t.Errorf("users_history columns = %v, want no key_hash", columns)
+	}
+	for _, want := range []string{"id", "name", "is_root", "created_at", "key_issued_at", "deactivated_at", "key_version", "version", "updated_at"} {
+		if !slices.Contains(columns, want) {
+			t.Errorf("users_history columns = %v, want %s", columns, want)
+		}
+	}
+}
+
+func TestUserHistoryRefusesUpdateAndDelete(t *testing.T) {
+	d := openDB(t)
+	ann, _ := newUser(t, d, "ann")
+	exec(t, d, "UPDATE users SET name = 'anna' WHERE id = ?", ann.ID)
+
+	for _, stmt := range []string{"UPDATE users_history SET name = 'x'", "DELETE FROM users_history"} {
+		t.Run(stmt, func(t *testing.T) {
+			if _, err := d.ExecContext(t.Context(), stmt); err == nil {
+				t.Error("the statement was allowed")
+			}
+		})
+	}
+	if n := historyCount(t, d, ann.ID); n != 1 {
+		t.Errorf("%d history rows, want the 1 kept", n)
+	}
+}
+
+func TestRootStaysFixedWithVersionsToo(t *testing.T) {
+	d := openDB(t)
+	root, _ := newRoot(t, d)
+	ann, _ := newUser(t, d, "ann")
+
+	for _, stmt := range []string{
+		"UPDATE users SET is_root = 0 WHERE is_root = 1",
+		"UPDATE users SET is_root = 1 WHERE name = 'ann'",
+	} {
+		if _, err := d.ExecContext(t.Context(), stmt); err == nil {
+			t.Errorf("%s was allowed", stmt)
+		}
+	}
+	if storedRow(t, d, root.ID).Version != 1 || storedRow(t, d, ann.ID).Version != 1 || count(t, d, "users_history") != 0 {
+		t.Error("a refused update raised a version or wrote history")
+	}
+}
+
+func TestUserVersionPairsNeverHoldAKeyHash(t *testing.T) {
+	// A User has nowhere to hold a hash, so adding a field makes this fail
+	// and asks whether it could carry key material.
+	var fields []string
+	for f := range reflect.TypeFor[User]().Fields() {
+		fields = append(fields, f.Name)
+	}
+	expected := []string{"ID", "Name", "IsRoot", "CreatedAt", "KeyIssuedAt", "KeyVersion", "DeactivatedAt", "Version"}
+	if !slices.Equal(fields, expected) {
+		t.Errorf("User fields = %v, want %v", fields, expected)
+	}
+	for name, query := range map[string]string{
+		"user_version_pairs": userVersionPairsSQL,
+		"user_names":         userNamesSQL,
+		"all_users":          allUsersSQL,
+	} {
+		if strings.Contains(strings.ToLower(query), "key_hash") {
+			t.Errorf("%s mentions key_hash", name)
+		}
+	}
+}
+
+func TestUserVersionPairsReadBothSidesOfAChange(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	ann, _ := newUser(t, d, "ann")
+	if err := users.Rename(t.Context(), rootActor(t, d), ann.ID, "anna", versionOf(t, users, ann.ID)); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		ref      VersionRef
+		prevName string // empty for a version not recorded
+		curName  string
+	}{
+		{"the change", VersionRef{ID: ann.ID, Version: 2}, "ann", "anna"},
+		{"the first version", VersionRef{ID: ann.ID, Version: 1}, "", "ann"},
+		{"a version not reached", VersionRef{ID: ann.ID, Version: 9}, "", ""},
+		{"an unknown user", VersionRef{ID: 999, Version: 1}, "", ""},
+	}
+	refs := []VersionRef{}
+	for _, tt := range tests {
+		refs = append(refs, tt.ref)
+	}
+	pairs, err := users.VersionPairs(t.Context(), refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pairs) != len(tests) {
+		t.Errorf("got %d pairs, want %d", len(pairs), len(tests))
+	}
+	nameOf := func(u *User) string {
+		if u == nil {
+			return ""
+		}
+		return u.Name
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pair, ok := pairs[tt.ref]
+			if !ok {
+				t.Fatalf("no pair for %+v", tt.ref)
+			}
+			if got := nameOf(pair[0]); got != tt.prevName {
+				t.Errorf("before: name %q, want %q", got, tt.prevName)
+			}
+			if got := nameOf(pair[1]); got != tt.curName {
+				t.Errorf("at: name %q, want %q", got, tt.curName)
+			}
+			if pair[1] != nil && (pair[1].ID != tt.ref.ID || pair[1].Version != tt.ref.Version) {
+				t.Errorf("at: user %d v%d, want %d v%d", pair[1].ID, pair[1].Version, tt.ref.ID, tt.ref.Version)
+			}
+		})
+	}
+}
+
+func TestUserNamesIncludeDeactivatedUsers(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	root, _ := newRoot(t, d)
+	bob, _ := newUser(t, d, "bob")
+	if err := users.Deactivate(t.Context(), rootActor(t, d), bob.ID, versionOf(t, users, bob.ID)); err != nil {
+		t.Fatal(err)
+	}
+
+	names, err := users.Names(t.Context(), []int64{root.ID, bob.ID, 999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[int64]string{root.ID: "root", bob.ID: "bob"}
+	if !maps.Equal(names, expected) {
+		t.Errorf("Names = %v, want %v", names, expected)
+	}
+}
+
+func TestUsersAllIncludesDeactivatedUsers(t *testing.T) {
+	d := openDB(t)
+	users := NewUsers(d)
+	newRoot(t, d)
+	newUser(t, d, "Bob")
+	alice, _ := newUser(t, d, "alice")
+	if err := users.Deactivate(t.Context(), rootActor(t, d), alice.ID, versionOf(t, users, alice.ID)); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := users.All(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, u := range all {
+		names = append(names, u.Name)
+	}
+	if expected := []string{"alice", "Bob", "root"}; !slices.Equal(names, expected) {
+		t.Fatalf("All names = %v, want %v", names, expected)
+	}
+	if all[0].Active() {
+		t.Error("alice is listed as active after being deactivated")
 	}
 }

@@ -59,7 +59,13 @@ func (s *site) setCurrencyCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := r.PostFormValue("code")
-	if _, err := s.currency.SetCode(r.Context(), code, version); err != nil {
+	_, err := s.currency.SetCode(
+		r.Context(),
+		s.actorOf(r),
+		code,
+		version,
+	)
+	if err != nil {
 		var picks map[string]string
 		if cur, err := currency.Lookup(code); err == nil {
 			picks = map[string]string{"code": cur.Code}
@@ -77,7 +83,13 @@ func (s *site) setCurrencySymbol(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	symbol := r.PostFormValue("symbol")
-	if _, err := s.currency.SetSymbol(r.Context(), symbol, version); err != nil {
+	_, err := s.currency.SetSymbol(
+		r.Context(),
+		s.actorOf(r),
+		symbol,
+		version,
+	)
+	if err != nil {
 		s.refuseCurrencyChange(w, r, err, symbol, nil)
 		return
 	}

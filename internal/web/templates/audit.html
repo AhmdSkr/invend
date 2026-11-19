@@ -1,0 +1,45 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+<div class="dot-grid" aria-hidden="true"><span></span></div>
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 px-4 pt-4 pb-3">
+    <div>
+      <h2 class="text-lg font-semibold">Every action, newest first</h2>
+      <p class="text-sm text-base-content/70">What people and programs did, with how and from where.</p>
+    </div>
+    <p class="text-sm text-base-content/70"><span class="font-semibold text-base-content tabular-nums">{{.Pager.Total}}</span> {{if eq .Pager.Total 1}}action{{else}}actions{{end}}{{with .Latest}} <span aria-hidden="true">·</span> latest {{.}}{{end}}</p>
+  </div>
+  {{/* A plain GET form, sent as a whole page. It carries no page number, so
+       a new filter starts on the first page. */}}
+  <form method="get" action="/audit" role="search" aria-label="Filter the audit"
+        class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40">
+    <label class="select select-sm w-full sm:w-52"><span class="label">User</span>
+      <select name="user" aria-label="User">{{range .Users}}<option value="{{.Value}}"{{if eq .Value $.Filter.UserValue}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </label>
+    <label class="select select-sm w-full sm:w-52"><span class="label">Resource</span>
+      <select name="resource" aria-label="Resource">{{range .Resources}}<option value="{{.Value}}"{{if eq .Value $.Filter.Resource}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </label>
+    <label class="input input-sm w-full sm:w-36"><span class="label">ID</span>
+      <input type="text" name="resource_id" value="{{.Filter.ResourceIDValue}}" inputmode="numeric" pattern="[0-9]*" placeholder="Any" aria-label="Resource ID" autocomplete="off">
+    </label>
+    <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+  </form>
+  {{with .Badges}}
+  <div class="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-base-300 text-sm">
+    <span class="text-base-content/70">Showing only</span>
+    {{range .}}<a href="{{.Href}}" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: {{.Label}} {{.Value}}"><span class="text-base-content/70">{{.Label}}</span><bdi dir="auto" class="font-medium{{if .Mono}} font-mono{{end}} inline-block truncate max-w-40" title="{{.Value}}">{{.Value}}</bdi><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-3.5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg></a>{{end}}
+    <a href="/audit" class="btn btn-ghost btn-xs">Clear all</a>
+  </div>
+  {{end}}
+  <div id="table-audit" class="scroll-mt-20">{{template "table-audit" .}}</div>
+</div>
+{{end}}
+
+{{/* The list and its pager, also answered alone to htmx turning pages. An
+     empty list has no pager. */}}
+{{define "table-audit"}}
+{{if .Feed.Rows}}{{template "feed-list" .Feed}}{{else}}{{template "feed-empty" .Empty}}{{end}}
+{{template "pager" .Pager}}
+{{end}}

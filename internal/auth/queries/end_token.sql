@@ -1,1 +1,1 @@
-DELETE FROM sessions WHERE token_hash = ?;
+DELETE FROM sessions WHERE token_hash = ? RETURNING id;

@@ -1,1 +1,1 @@
-DELETE FROM sessions WHERE user_id = ?;
+DELETE FROM sessions WHERE user_id = ? RETURNING id;

@@ -30,6 +30,7 @@ type userBody struct {
 	IsRoot        bool    `json:"is_root"`
 	CreatedAt     string  `json:"created_at"`
 	DeactivatedAt *string `json:"deactivated_at"`
+	Version       int64   `json:"version"`
 }
 
 // me answers who the caller is and which token it used.
@@ -82,6 +83,7 @@ func (a *api) getUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("get user %d: %w", id, err)
 	}
+	w.Header().Set("ETag", etag(user.Version))
 	return writeJSON(w, newUserBody(user))
 }
 
@@ -92,6 +94,7 @@ func newUserBody(u auth.User) userBody {
 		IsRoot:        u.IsRoot,
 		CreatedAt:     timestamp(u.CreatedAt),
 		DeactivatedAt: optionalTimestamp(u.DeactivatedAt),
+		Version:       u.Version,
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/db"
@@ -23,10 +24,13 @@ type fixture struct {
 	t        *testing.T
 	users    *auth.Users
 	tokens   *auth.Tokens
+	db       *db.DB
 	items    *catalog.Items
 	currency *catalog.Currency
+	audit    *audit.Log
 	log      *bytes.Buffer
 	api      *api
+	rootUser auth.User
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -38,10 +42,12 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { d.Close() })
 	f := &fixture{
 		t:        t,
+		db:       d,
 		users:    auth.NewUsers(d),
 		tokens:   auth.NewTokens(d),
 		items:    catalog.NewItems(d),
 		currency: catalog.NewCurrency(d),
+		audit:    audit.NewLog(d),
 		log:      &bytes.Buffer{},
 	}
 	f.api = newAPI(Options{
@@ -49,23 +55,35 @@ func newFixture(t *testing.T) *fixture {
 		Tokens:   f.tokens,
 		Items:    f.items,
 		Currency: f.currency,
+		Audit:    f.audit,
 		Logger:   slog.New(slog.NewJSONHandler(f.log, nil)),
 	})
 	return f
 }
 
+// root creates root the first time it is asked for and returns it every time.
 func (f *fixture) root() auth.User {
 	f.t.Helper()
+	if f.rootUser.ID != 0 {
+		return f.rootUser
+	}
 	user, _, err := f.users.CreateRoot(f.t.Context(), "root")
 	if err != nil {
 		f.t.Fatalf("create root: %v", err)
 	}
+	f.rootUser = user
 	return user
+}
+
+// actor is who the catalog writes made straight from a test are made as.
+func (f *fixture) actor() audit.Actor {
+	session := int64(1)
+	return audit.Actor{UserID: f.root().ID, Via: audit.ViaSession, SessionID: &session}
 }
 
 func (f *fixture) user(name string) auth.User {
 	f.t.Helper()
-	user, _, err := f.users.Add(f.t.Context(), name)
+	user, _, err := f.users.Add(f.t.Context(), f.actor(), name)
 	if err != nil {
 		f.t.Fatalf("add user: %v", err)
 	}
@@ -75,7 +93,7 @@ func (f *fixture) user(name string) auth.User {
 // token makes a token for owner that never expires.
 func (f *fixture) token(owner auth.User, scope auth.Scope) (string, auth.Token) {
 	f.t.Helper()
-	tok, secret, err := f.tokens.Create(f.t.Context(), owner, "test", scope, auth.ExpiryNone)
+	tok, secret, err := f.tokens.Create(f.t.Context(), f.actor(), owner, "test", scope, auth.ExpiryNone)
 	if err != nil {
 		f.t.Fatalf("create token: %v", err)
 	}
@@ -438,4 +456,41 @@ func headersEqual(a, b http.Header) bool {
 
 func itoa(n int64) string {
 	return strconv.FormatInt(n, 10)
+}
+
+func TestHandlerRefusesOptionsMissingAStore(t *testing.T) {
+	f := newFixture(t)
+	full := f.api.o
+	tests := []struct {
+		name string
+		drop func(*Options)
+	}{
+		{"users", func(o *Options) { o.Users = nil }},
+		{"tokens", func(o *Options) { o.Tokens = nil }},
+		{"items", func(o *Options) { o.Items = nil }},
+		{"currency", func(o *Options) { o.Currency = nil }},
+		{"audit", func(o *Options) { o.Audit = nil }},
+		{"logger", func(o *Options) { o.Logger = nil }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := full
+			tt.drop(&o)
+			defer func() {
+				if recover() == nil {
+					t.Error("Handler accepted options without it")
+				}
+			}()
+			Handler(o)
+		})
+	}
+
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/audit", nil)
+	r.Header.Set("Authorization", "Bearer "+secret)
+	rec := httptest.NewRecorder()
+	Handler(full).ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET /api/v1/audit with every store = %d, want 200 (body %q)", rec.Code, rec.Body)
+	}
 }

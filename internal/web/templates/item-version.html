@@ -1,0 +1,135 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "bar-title"}}Items{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script>{{end}}
+{{define "content"}}
+{{/* One version of an item, read-only, laid out as the item's own page: no
+     form and no control that changes anything. Its image opens in a new tab
+     from /images, where every kept image stays. */}}
+{{$n := .Number}}
+<div class="breadcrumbs text-sm mb-2">
+  <ul>
+    <li><a href="/items">Items</a></li>
+    <li><a href="/items/{{.Item.ID}}" class="inline-block max-w-40 sm:max-w-md truncate" title="{{.Item.Name}}"><bdi dir="auto">{{.Item.Name}}</bdi></a></li>
+    <li><a href="/items/{{.Item.ID}}/history">History</a></li>
+    <li><span class="font-mono">v{{$n}}</span></li>
+  </ul>
+</div>
+
+{{if .IsCurrent}}
+<div role="status" class="alert alert-success alert-soft alert-vertical sm:alert-horizontal mb-4">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-5 shrink-0" aria-hidden="true"><path d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
+  <span><span class="font-semibold">This is the current version</span> (<span class="font-mono">v{{$n}}</span> of {{.Latest}}).</span>
+  <a href="/items/{{.Item.ID}}" class="btn btn-sm">Open the item</a>
+</div>
+{{else}}
+<div role="status" class="alert alert-info alert-soft alert-vertical sm:alert-horizontal mb-4">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-5 shrink-0" aria-hidden="true"><path d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z"/></svg>
+  <span>You are viewing <span class="font-semibold">version {{$n}} of {{.Latest}}</span> (a past version, read-only).</span>
+  <a href="/items/{{.Item.ID}}" class="btn btn-sm">Go to the current version</a>
+</div>
+{{end}}
+
+<div class="flex justify-between items-start flex-wrap gap-3 mb-2">
+  <div class="min-w-0 flex-1 basis-64">
+    <h2 dir="auto" class="text-2xl font-bold wrap-anywhere">{{.Item.Name}}{{if .Item.IsArchived}} <span class="badge bg-base-100 border-base-300 align-middle ml-1">archived</span>{{end}}</h2>
+    <p class="font-mono text-sm opacity-60 mt-1 break-all">{{.Item.SKU}}</p>
+  </div>
+  <nav class="flex items-center gap-2 flex-wrap shrink-0" aria-label="Versions">
+    <a href="{{.HistoryHref}}" class="btn btn-ghost btn-sm gap-1">{{template "version-chevron" "left"}}Back to history</a>
+    <div class="join">
+      {{if .PrevHref}}<a href="{{.PrevHref}}" class="btn btn-sm join-item gap-1" rel="prev">{{template "version-chevron" "left"}}Previous <span class="font-mono">v{{.PrevNumber}}</span></a>
+      {{else}}<button type="button" class="btn btn-sm join-item gap-1" disabled>{{template "version-chevron" "left"}}Previous</button>{{end}}
+      {{if .NextHref}}<a href="{{.NextHref}}" class="btn btn-sm join-item gap-1" rel="next">Next <span class="font-mono">v{{.NextNumber}}</span>{{template "version-chevron" "right"}}</a>
+      {{else}}<button type="button" class="btn btn-sm join-item gap-1" disabled>Next{{template "version-chevron" "right"}}</button>{{end}}
+    </div>
+  </nav>
+</div>
+
+{{with .Row}}
+<p class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
+  <span class="text-base-content wrap-anywhere">
+    {{- if and .Unrecorded (not .Created) (not .NoEarlier)}}Who made this version wasn't recorded
+    {{- else}}{{if .Actor.Name}}{{template "feed-name" .Actor}}{{end}}{{range .Verb}}{{template "feed-part" .}}{{end}}{{end -}}
+  </span>
+  {{if .ShowVia}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">{{.Via}}</span>{{end}}
+  <span><time datetime="{{rfc3339 .At}}" title="{{fullWhen .At}}" class="tabular-nums">{{when .At}}</time></span>
+</p>
+{{end}}
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+  <section class="card bg-base-100 border border-base-300 shadow-sm md:col-span-1 self-start overflow-hidden" aria-label="Image">
+    {{with .Item.ImageID}}
+    <figure class="aspect-square bg-base-300 overflow-hidden">
+      <a href="/images/{{.}}" target="_blank" rel="noopener" class="block w-full h-full" aria-label="Open image #{{.}} in a new tab"><img src="/images/{{.}}" alt="{{$.Item.Name}}" width="512" height="512" class="w-full h-full object-cover"></a>
+    </figure>
+    <a href="/images/{{.}}" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 h-14 border-t border-base-300 text-sm link link-hover">Open image <span class="font-mono">#{{.}}</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg><span class="sr-only"> (new tab)</span></a>
+    {{else}}
+    <figure class="aspect-square bg-base-300 overflow-hidden">
+      <div class="flex flex-col items-center justify-center gap-2 opacity-50 p-6 text-center">
+        <svg xmlns="http://www.w3.org/2000/svg" class="size-12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.16-5.16a2.25 2.25 0 013.18 0l5.16 5.16m-1.5-1.5l1.41-1.41a2.25 2.25 0 013.18 0l2.91 2.91M3.75 21h16.5A1.5 1.5 0 0021.75 19.5v-15A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21zM8.25 8.625a1.125 1.125 0 11-2.25 0 1.125 1.125 0 012.25 0z"/></svg>
+        <span class="text-sm">No image in this version</span>
+      </div>
+    </figure>
+    {{end}}
+  </section>
+
+  <div class="md:col-span-2 flex flex-col gap-4">
+    <div class="stats stats-vertical sm:stats-horizontal border border-base-300 bg-base-100 shadow-sm w-full">
+      <div class="stat">
+        <div class="stat-title">Listed price{{with $.CurrencyCode}} ({{.}}){{end}}</div>
+        <div class="stat-value text-2xl whitespace-normal wrap-anywhere">{{with $.Price .Item.SellingPrice}}<bdi>{{.Symbol}}</bdi>&nbsp;{{.Amount}}{{else}}—{{end}}</div>
+        <div class="stat-desc">At version <span class="font-mono">v{{$n}}</span></div>
+      </div>
+    </div>
+
+    <section class="card bg-base-100 border border-base-300 shadow-sm">
+      <div class="card-body gap-5">
+        {{with .Item.Description}}<p dir="auto" class="opacity-80 wrap-anywhere whitespace-pre-line">{{.}}</p>{{end}}
+        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 text-sm">
+          <div class="min-w-0 flex flex-col gap-1.5">
+            <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Category</dt>
+            <dd>{{with .Item.Category}}{{template "version-badge" .}}{{else}}—{{end}}</dd>
+          </div>
+          <div class="min-w-0 flex flex-col gap-1.5">
+            <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Unit</dt>
+            <dd dir="auto" class="wrap-anywhere">{{or .Item.Unit "—"}}</dd>
+          </div>
+          <div class="min-w-0 flex flex-col gap-1.5 sm:col-span-2">
+            <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Tags{{with .Item.Tags}} ({{len .}}){{end}}</dt>
+            <dd class="flex flex-wrap gap-2">{{range .Item.Tags}}{{template "version-badge" .}}{{else}}—{{end}}</dd>
+          </div>
+          <div class="min-w-0 flex flex-col gap-1.5">
+            <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Status</dt>
+            <dd>{{if .Item.IsArchived}}Archived{{else}}Active{{end}}</dd>
+          </div>
+          <div class="min-w-0 flex flex-col gap-1.5">
+            <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Version</dt>
+            <dd><span class="font-mono">v{{$n}}</span> of {{.Latest}}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  </div>
+</div>
+
+<section class="card bg-base-100 border border-base-300 shadow-sm" aria-label="Changes">
+  <div class="card-body gap-2">
+    {{with .Row}}
+    {{if .Created}}<h3 class="card-title text-base">First version</h3>
+    <p class="text-sm text-base-content/80">This is version 1: the item as it was created.</p>
+    {{else if .NoEarlier}}<h3 class="card-title text-base">First version</h3>
+    <p class="text-sm text-base-content/80">Earlier versions weren't recorded, so <span class="font-mono">v{{$n}}</span> is the oldest kept. There is nothing to compare it with.</p>
+    {{else}}<h3 class="card-title text-base">Changes from <span class="font-mono">v{{.ChangesFrom}}</span></h3>
+    {{if .Changes}}{{template "feed-changes" .Changes}}{{else}}<p class="text-sm text-base-content/80">Nothing was changed.</p>{{end}}
+    {{end}}
+    {{end}}
+  </div>
+</section>
+{{template "feed-more-template"}}
+{{end}}
+
+{{/* version-badge shows a category or a tag, wrapping when long. */}}
+{{define "version-badge"}}<span class="badge badge-soft badge-neutral h-auto max-w-full py-1 whitespace-normal wrap-anywhere text-left"><bdi dir="auto">{{.}}</bdi></span>{{end}}
+
+{{/* version-chevron points left or right beside the words of a link. */}}
+{{define "version-chevron"}}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="{{if eq . "left"}}m15 5-7 7 7 7{{else}}m9 5 7 7-7 7{{end}}"/></svg>{{end}}

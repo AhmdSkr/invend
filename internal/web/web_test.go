@@ -15,10 +15,12 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/db"
@@ -52,6 +54,7 @@ func newRoutes(t *testing.T, d *db.DB, check func(context.Context) error, logger
 		Tokens:   auth.NewTokens(d),
 		Currency: catalog.NewCurrency(d),
 		Items:    catalog.NewItems(d),
+		Audit:    audit.NewLog(d),
 		Logger:   logger,
 	})
 	if err != nil {
@@ -281,6 +284,7 @@ func siteOver(t *testing.T, d *db.DB) *testSite {
 		Tokens:   tokens,
 		Currency: cur,
 		Items:    items,
+		Audit:    audit.NewLog(d),
 		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	if err != nil {
@@ -311,6 +315,9 @@ func (s *testSite) do(t *testing.T, method, target string, form url.Values, toke
 // doWith sends one request with cookies. A form makes it a POST body.
 func (s *testSite) doWith(t *testing.T, method, target string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
+	if method == http.MethodPost {
+		form = s.withVersion(t, target, form, cookies)
+	}
 	var body io.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
@@ -326,6 +333,53 @@ func (s *testSite) doWith(t *testing.T, method, target string, form url.Values, 
 	rec := httptest.NewRecorder()
 	s.h.ServeHTTP(rec, req)
 	return rec
+}
+
+// userChangePath matches the routes that change a user, with the ID.
+var userChangePath = regexp.MustCompile(`^/users/(\d+)/(rename|deactivate|reactivate|key)$`)
+
+// withVersion fills in the version of the user a change form is for, as the
+// page's hidden field would, unless form already has one. A user who does
+// not exist gets version 1, so the request reaches the "no such user" answer.
+// Requests that need no version, or whose user cannot be told, are returned
+// as they are.
+func (s *testSite) withVersion(t *testing.T, target string, form url.Values, cookies []*http.Cookie) url.Values {
+	t.Helper()
+	if _, has := form["version"]; has {
+		return form
+	}
+	var user auth.User
+	var err error
+	switch m := userChangePath.FindStringSubmatch(target); {
+	case m != nil:
+		id, _ := strconv.ParseInt(m[1], 10, 64)
+		user, err = auth.NewUsers(s.db).Get(t.Context(), id)
+		if errors.Is(err, auth.ErrNoUser) {
+			user, err = auth.User{Version: 1}, nil
+		}
+	case target == "/account/key":
+		for _, c := range cookies {
+			if c.Name == sessionCookie {
+				user, _, err = s.sessions.Lookup(t.Context(), c.Value)
+			}
+		}
+		if errors.Is(err, auth.ErrNoSession) {
+			return form
+		}
+	default:
+		return form
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user.Version == 0 {
+		return form
+	}
+	out := url.Values{"version": {strconv.FormatInt(user.Version, 10)}}
+	for k, v := range form {
+		out[k] = v
+	}
+	return out
 }
 
 var setupCodeLine = regexp.MustCompile(`setup_code=([2-9A-Z]{20})`)
@@ -531,7 +585,7 @@ func TestCrossOriginPostsAreRefused(t *testing.T) {
 		{name: "setup", site: fresh, target: "/setup", form: url.Values{"code": {code}, "username": {rootName}, "currency": {"USD"}}},
 		{name: "sign-in", site: s, target: "/sign-in", form: url.Values{"username": {rootName}, "key": {key}}},
 		{name: "sign-out", site: s, target: "/sign-out", token: token},
-		{name: "replace key", site: s, target: "/account/key", token: token},
+		{name: "replace key", site: s, target: "/account/key", form: url.Values{"version": {"1"}}, token: token},
 		{name: "end a session", site: s, target: endPath(sessionID(t, s, other)), token: token},
 		{name: "end other sessions", site: s, target: "/account/sessions/end-others", token: token},
 	}

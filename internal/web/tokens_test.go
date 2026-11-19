@@ -40,7 +40,14 @@ func (s *testSite) makeTokens(t *testing.T, owner auth.User, n int) []auth.Token
 	t.Helper()
 	tokens := make([]auth.Token, 0, n)
 	for i := range n {
-		tok, _, err := s.tokens.Create(t.Context(), owner, fmt.Sprintf("token %02d", i+1), auth.ScopeRead, auth.ExpiryNone)
+		tok, _, err := s.tokens.Create(
+			t.Context(),
+			s.actor(t),
+			owner,
+			fmt.Sprintf("token %02d", i+1),
+			auth.ScopeRead,
+			auth.ExpiryNone,
+		)
 		if err != nil {
 			t.Fatalf("create token: %v", err)
 		}
@@ -408,7 +415,10 @@ func TestTokenTablesPageIndependently(t *testing.T) {
 	t.Run("the account page", func(t *testing.T) {
 		rec := s.do(t, http.MethodGet, "/account?tokens.page=2&other.page=4", nil, root)
 		body := rec.Body.String()
-		if !strings.Contains(body, "token 21") || strings.Contains(body, "token 20") || !strings.Contains(body, "Showing 21–25 of 25") {
+		// The history beside it names every token made, so only the table
+		// itself is checked for which tokens it lists.
+		table := tokensTableIn(t, body)
+		if !strings.Contains(table, "token 21") || strings.Contains(table, "token 20") || !strings.Contains(body, "Showing 21–25 of 25") {
 			t.Errorf("page 2 does not show tokens 21 to 25: %s", body)
 		}
 		// The sessions table is still on the page beside it.

@@ -139,7 +139,7 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 	key := keyIn(t, s.followToKey(t, setup, root))
 	other := tokenIn(t, post("sign-in", "/sign-in", url.Values{"username": {rootName}, "key": {key}}, "", "/"))
 	ending := s.signIn(t, rootName, key)
-	clerk, _, err := s.site.users.Add(t.Context(), "clerk")
+	clerk, _, err := s.site.users.Add(t.Context(), s.actor(t), "clerk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,11 +158,11 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own, _, err := s.tokens.Create(t.Context(), rootUser, "own", auth.ScopeRead, auth.ExpiryNone)
+	own, _, err := s.tokens.Create(t.Context(), s.actor(t), rootUser, "own", auth.ScopeRead, auth.ExpiryNone)
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, _, err := s.tokens.Create(t.Context(), clerk, "theirs", auth.ScopeRead, auth.ExpiryNone)
+	theirs, _, err := s.tokens.Create(t.Context(), s.actor(t), clerk, "theirs", auth.ScopeRead, auth.ExpiryNone)
 	if err != nil {
 		t.Fatal(err)
 	}

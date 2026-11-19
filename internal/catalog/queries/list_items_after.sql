@@ -1,6 +1,6 @@
 -- Up to ?5 items with an ID above ?4, by ID, filtered as list_items.sql.
 SELECT id, sku, name, description, unit, category, selling_price,
-	EXISTS (SELECT 1 FROM item_images WHERE item_id = items.id),
+	image_id,
 	version, archived_at, created_at, updated_at
 FROM items
 WHERE (?1 IS NULL OR lower(sku) LIKE ?1 ESCAPE '\' OR lower(name) LIKE ?1 ESCAPE '\')

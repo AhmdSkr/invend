@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/auth"
@@ -56,7 +57,7 @@ func TestGetItemImageServesTheStoredBytes(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeRead)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
-	if _, err := f.items.SetImage(t.Context(), it.ID, pngImage, 1); err != nil {
+	if _, err := f.items.SetImage(t.Context(), f.actor(), it.ID, pngImage, 1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -80,7 +81,7 @@ func TestGetItemImageAnswers304WhenIfNoneMatchNamesTheETag(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeRead)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
-	if _, err := f.items.SetImage(t.Context(), it.ID, pngImage, 1); err != nil {
+	if _, err := f.items.SetImage(t.Context(), f.actor(), it.ID, pngImage, 1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -203,7 +204,7 @@ func TestItemImageWritesNeedTheOneCurrentETag(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
-	if _, err := f.items.SetImage(t.Context(), it.ID, pngImage, 1); err != nil {
+	if _, err := f.items.SetImage(t.Context(), f.actor(), it.ID, pngImage, 1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -239,10 +240,10 @@ func TestItemImageOfAnArchivedItemCannotChange(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
-	if _, err := f.items.SetImage(t.Context(), it.ID, pngImage, 1); err != nil {
+	if _, err := f.items.SetImage(t.Context(), f.actor(), it.ID, pngImage, 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.items.Archive(t.Context(), it.ID); err != nil {
+	if _, err := f.items.Archive(t.Context(), f.actor(), it.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -255,7 +256,7 @@ func TestDeleteItemImageRemovesIt(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
-	if _, err := f.items.SetImage(t.Context(), it.ID, pngImage, 1); err != nil {
+	if _, err := f.items.SetImage(t.Context(), f.actor(), it.ID, pngImage, 1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -292,6 +293,66 @@ func TestPutItemImageAnswersTheFirstCheckThatFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			readProblem(t, f.sendImage(http.MethodPut, tt.target, secret, bytes.NewReader(tt.body), tt.ifMatch), tt.want)
+		})
+	}
+}
+
+func TestGetImageServesAnyStoredImage(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
+	withPNG, err := f.items.SetImage(t.Context(), f.actor(), it.ID, pngImage, it.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pngID := *withPNG.ImageID
+	// The item moves on to another image; the first stays reachable.
+	if _, err := f.items.SetImage(t.Context(), f.actor(), it.ID, jpegImage, withPNG.Version); err != nil {
+		t.Fatal(err)
+	}
+	target := "/api/v1/images/" + strconv.FormatInt(pngID, 10)
+	tag := `"` + strconv.FormatInt(pngID, 10) + `"`
+
+	rec := f.get(target, secret)
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), pngImage) {
+		t.Fatalf("status = %d, body %q; want 200 and the replaced image", rec.Code, rec.Body)
+	}
+	for name, want := range map[string]string{
+		"Content-Type":           "image/png",
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control":          "private, no-cache",
+		"ETag":                   tag,
+	} {
+		if got := rec.Header().Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		target      string
+		secret      string
+		ifNoneMatch string
+		want        int
+	}{
+		{"its ETag", target, secret, tag, http.StatusNotModified},
+		{"another image's ETag", target, secret, `"999"`, http.StatusOK},
+		{"an unknown image", "/api/v1/images/999", secret, "", http.StatusNotFound},
+		{"not a number", "/api/v1/images/abc", secret, "", http.StatusNotFound},
+		{"no token", target, "", "", http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, tt.target, nil)
+			if tt.secret != "" {
+				r.Header.Set("Authorization", "Bearer "+tt.secret)
+			}
+			if tt.ifNoneMatch != "" {
+				r.Header.Set("If-None-Match", tt.ifNoneMatch)
+			}
+			if got := f.serve(r); got.Code != tt.want {
+				t.Errorf("status = %d, want %d", got.Code, tt.want)
+			}
 		})
 	}
 }

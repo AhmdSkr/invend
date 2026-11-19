@@ -18,6 +18,9 @@ var (
 	// ErrKeyChanged means the user's key changed after it was checked, so a
 	// session begun with it would already be stale.
 	ErrKeyChanged = errors.New("the key changed after it was checked")
+	// ErrStale means the user changed after the caller read them, so the
+	// change was refused.
+	ErrStale = errors.New("this changed since it was loaded; reload and try again")
 	// ErrBadCredentials covers a wrong username and a wrong key alike, so an
 	// answer never reveals which usernames exist.
 	ErrBadCredentials = errors.New("wrong username or key")

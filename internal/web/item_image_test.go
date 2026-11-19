@@ -111,7 +111,7 @@ func TestAStaleImageChangeShowsTheItemAsItIsNow(t *testing.T) {
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
 	// Someone else adds an image after this page was read at item.Version.
-	now, err := s.items.SetImage(t.Context(), item.ID, pngImage, item.Version)
+	now, err := s.items.SetImage(t.Context(), s.actor(t), item.ID, pngImage, item.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestRemovingAnItemImage(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
-	item, err := s.items.SetImage(t.Context(), item.ID, pngImage, item.Version)
+	item, err := s.items.SetImage(t.Context(), s.actor(t), item.ID, pngImage, item.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestRemovingAnItemImage(t *testing.T) {
 	s.wantItemRefused(t, s.removeImage(t, item.ID, got.Version, root), root, item.ID, itemNoImage)
 
 	t.Run("an archived item", func(t *testing.T) {
-		archived, err := s.items.Archive(t.Context(), item.ID)
+		archived, err := s.items.Archive(t.Context(), s.actor(t), item.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +180,7 @@ func TestTheItemImageIsServedToSignedInUsers(t *testing.T) {
 	clerk := s.signInClerk(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
 	bare := s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb"})
-	item, err := s.items.SetImage(t.Context(), item.ID, pngImage, item.Version)
+	item, err := s.items.SetImage(t.Context(), s.actor(t), item.ID, pngImage, item.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +227,75 @@ func TestTheItemImageIsServedToSignedInUsers(t *testing.T) {
 	for _, target := range []string{itemPath(bare.ID) + "/image", "/items/999/image", "/items/07/image"} {
 		t.Run(target, func(t *testing.T) {
 			wantNotFound(t, s.do(t, http.MethodGet, target, nil, clerk))
+		})
+	}
+	t.Run("signed out", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodGet, target, nil, ""), "/sign-in")
+	})
+}
+
+func TestAnyStoredImageIsServedByItsID(t *testing.T) {
+	s := newSite(t)
+	s.setUp(t)
+	clerk := s.signInClerk(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	item, err := s.items.SetImage(t.Context(), s.actor(t), item.ID, pngImage, item.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := *item.ImageID
+	// The item moves on to another image; the first stays reachable.
+	jpeg := []byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00")
+	if _, err := s.items.SetImage(t.Context(), s.actor(t), item.ID, jpeg, item.Version); err != nil {
+		t.Fatal(err)
+	}
+	target := "/images/" + strconv.FormatInt(past, 10)
+	tag := `"` + strconv.FormatInt(past, 10) + `"`
+
+	rec := s.do(t, http.MethodGet, target, nil, clerk)
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), pngImage) {
+		t.Fatalf("got %d with %d bytes, want 200 with the replaced image", rec.Code, rec.Body.Len())
+	}
+	for header, want := range map[string]string{
+		"Content-Type":           "image/png",
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control":          "private, no-cache",
+		"ETag":                   tag,
+	} {
+		if got := rec.Header().Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		target      string
+		ifNoneMatch string
+		wantStatus  int
+	}{
+		{"its ETag", target, tag, http.StatusNotModified},
+		{"its weak ETag", target, "W/" + tag, http.StatusNotModified},
+		{"any", target, "*", http.StatusNotModified},
+		{"another image's ETag", target, `"999"`, http.StatusOK},
+		{"an unknown image", "/images/999", "", http.StatusNotFound},
+		{"an ID that is not canonical", "/images/07", "", http.StatusNotFound},
+		{"not a number", "/images/abc", "", http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.target, nil)
+			if tt.ifNoneMatch != "" {
+				req.Header.Set("If-None-Match", tt.ifNoneMatch)
+			}
+			req.AddCookie(session(clerk))
+			rec := httptest.NewRecorder()
+			s.h.ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("got %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if tt.wantStatus == http.StatusNotModified && rec.Body.Len() != 0 {
+				t.Errorf("body = %d bytes, want none", rec.Body.Len())
+			}
 		})
 	}
 	t.Run("signed out", func(t *testing.T) {

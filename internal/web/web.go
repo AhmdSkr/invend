@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/server"
@@ -48,6 +49,7 @@ type Options struct {
 	Tokens   *auth.Tokens
 	Currency *catalog.Currency
 	Items    *catalog.Items
+	Audit    *audit.Log
 	// TrustedProxies are the peers whose X-Forwarded-For names the client.
 	TrustedProxies []netip.Prefix
 	Logger         *slog.Logger
@@ -60,6 +62,7 @@ type site struct {
 	tokens    *auth.Tokens
 	currency  *catalog.Currency
 	items     *catalog.Items
+	audit     *audit.Log
 	limiter   *throttle.Limiter
 	trusted   []netip.Prefix
 	log       *slog.Logger
@@ -94,6 +97,7 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 		tokens:    o.Tokens,
 		currency:  o.Currency,
 		items:     o.Items,
+		audit:     o.Audit,
 		limiter:   throttle.New(o.Logger),
 		trusted:   o.TrustedProxies,
 		log:       o.Logger,
@@ -132,15 +136,19 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m.Handle("POST /users/{id}/key", s.requireRoot(s.newUserKey))
 	m.Handle("GET /users/{id}/tokens", s.requireRoot(s.listUserTokens))
 	m.Handle("POST /users/{id}/tokens/{tid}/revoke", s.requireRoot(s.revokeUserToken))
+	m.Handle("GET /audit", s.requireRoot(s.showAudit))
 	m.Handle("GET /items", s.requireSession(s.listItems))
 	m.Handle("GET /items/new", s.requireSession(s.newItemForm))
 	m.Handle("POST /items/new", s.requireSession(s.createItem))
 	m.Handle("GET /items/{id}", s.requireSession(s.showItem))
+	m.Handle("GET /items/{id}/history", s.requireSession(s.itemHistory))
+	m.Handle("GET /items/{id}/history/{n}", s.requireSession(s.itemVersion))
 	m.Handle("GET /items/{id}/edit", s.requireSession(s.editItemForm))
 	m.Handle("POST /items/{id}/edit", s.requireSession(s.updateItem))
 	m.Handle("POST /items/{id}/archive", s.requireSession(s.archiveItem))
 	m.Handle("POST /items/{id}/unarchive", s.requireSession(s.unarchiveItem))
 	m.Handle("GET /items/{id}/image", s.requireSession(s.itemImage))
+	m.Handle("GET /images/{id}", s.requireSession(s.image))
 	m.Handle("POST /items/{id}/image", s.requireSession(s.setItemImage))
 	m.Handle("POST /items/{id}/image/remove", s.requireSession(s.removeItemImage))
 	m.Handle("GET /currency", s.requireRoot(s.currencyPage))

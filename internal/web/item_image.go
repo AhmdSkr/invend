@@ -44,7 +44,12 @@ func (s *site) itemImage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	tag := itemETag(img.Version)
+	serveImage(w, r, img, itemETag(img.Version))
+}
+
+// serveImage writes img with tag as its ETag, or 304 when If-None-Match
+// already names tag.
+func serveImage(w http.ResponseWriter, r *http.Request, img catalog.Image, tag string) {
 	h := w.Header()
 	h.Set("ETag", tag)
 	h.Set("Cache-Control", "private, no-cache")
@@ -79,7 +84,7 @@ func (s *site) setItemImage(w http.ResponseWriter, r *http.Request) {
 	// The form is held in memory, so there are no files to remove; this only
 	// guards against that ever changing.
 	defer func() { _ = r.MultipartForm.RemoveAll() }()
-	version, ok := s.itemVersion(w, r)
+	version, ok := s.formVersion(w, r)
 	if !ok {
 		return
 	}
@@ -88,7 +93,7 @@ func (s *site) setItemImage(w http.ResponseWriter, r *http.Request) {
 		s.refuseItemChange(w, r, id, err, imageRefusal(err))
 		return
 	}
-	if _, err := s.items.SetImage(r.Context(), id, data, version); err != nil {
+	if _, err := s.items.SetImage(r.Context(), s.actorOf(r), id, data, version); err != nil {
 		s.refuseItemChange(w, r, id, err, imageRefusal(err))
 		return
 	}
@@ -102,11 +107,11 @@ func (s *site) removeItemImage(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.parseForm(w, r) {
 		return
 	}
-	version, ok := s.itemVersion(w, r)
+	version, ok := s.formVersion(w, r)
 	if !ok {
 		return
 	}
-	if _, err := s.items.RemoveImage(r.Context(), id, version); err != nil {
+	if _, err := s.items.RemoveImage(r.Context(), s.actorOf(r), id, version); err != nil {
 		s.refuseItemChange(w, r, id, err, imageRefusal(err))
 		return
 	}
@@ -160,9 +165,9 @@ func imageRefusal(err error) string {
 	return ""
 }
 
-// itemVersion reads the version an item form carries, answering 400 for
-// one no page could have sent.
-func (s *site) itemVersion(w http.ResponseWriter, r *http.Request) (int64, bool) {
+// formVersion reads the version a form carries, of the item or user it
+// changes, answering 400 for one no page could have sent.
+func (s *site) formVersion(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	version, err := strconv.ParseInt(r.PostFormValue("version"), 10, 64)
 	if err != nil || version < 1 {
 		s.renderError(w, r, http.StatusBadRequest, "The request could not be read.")
@@ -190,4 +195,23 @@ func anyETagMatches(lines []string, tag string) bool {
 		}
 	}
 	return false
+}
+
+// image answers any stored image, current or past, by its ID. An image never
+// changes, so its ID is its ETag.
+func (s *site) image(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.itemID(w, r)
+	if !ok {
+		return
+	}
+	img, err := s.items.ImageByID(r.Context(), id)
+	if errors.Is(err, catalog.ErrNoImage) {
+		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	serveImage(w, r, img, itemETag(img.ID))
 }

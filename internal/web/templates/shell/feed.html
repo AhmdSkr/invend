@@ -1,0 +1,202 @@
+{{/* The feed: recorded actions, or an item's versions, one sentence a row,
+     newest first, as feed.go builds them. Every value is stored text and is
+     escaped here like any other; names sit in <bdi dir="auto">, so a
+     right-to-left one can't reorder the sentence around it.
+
+     Without script every row's details are open and its Details button is
+     hidden, times are UTC and say so, and there are no day headings.
+     feed.js closes the details behind their buttons, adds Show more to text
+     cut to three lines, and puts a heading over each day in the viewer's own
+     zone. It builds the headings and buttons from the <template>s below, so
+     every class it uses is in this file and compiled. */}}
+
+{{/* feed-list is the list, given a feedList. */}}
+{{define "feed-list"}}<ul class="list" aria-label="{{.Label}}" data-feed-list>
+  {{range .Rows}}{{template "feed-row" .}}{{end}}
+</ul>
+<template data-feed-day-template><li class="px-4 max-sm:px-3 pt-5 first:pt-3 pb-1" data-feed-day><h3 class="text-sm font-semibold text-base-content/70" data-feed-day-label></h3></li></template>
+{{template "feed-more-template"}}
+{{end}}
+
+{{/* feed-more-template is the Show more button feed.js copies, for any page
+     with text marked data-clamp. */}}
+{{define "feed-more-template"}}<template data-feed-more-template><button type="button" class="link link-hover block mt-0.5 text-xs" aria-expanded="false" data-feed-more>Show more</button></template>{{end}}
+
+{{/* feed-row is one row, given a feedRow: its tile, its sentence and what
+     it touched, its time, and the panel its Details button opens. A version
+     row is the anchor #v<n>, clear of the top bar when scrolled to. */}}
+{{define "feed-row"}}
+  <li{{with .VersionTile}} id="{{.Anchor}}"{{end}} class="list-row grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:px-3 hover:bg-base-200/50{{if .VersionTile}} scroll-mt-20 target:bg-primary/5{{end}}" data-feed-row>
+    {{template "feed-tile" .}}
+    <div class="min-w-0">
+      <p class="text-[0.9375rem] leading-snug wrap-anywhere">
+        {{- if .You}}<span class="font-medium">You</span>{{else if .Actor.Name}}{{template "feed-name" .Actor}}{{end}}
+        {{- range .Verb}}{{template "feed-part" .}}{{end -}}
+      </p>
+      {{with .Note}}<p dir="auto" class="mt-1 text-sm text-base-content/80 wrap-anywhere leading-relaxed data-clamped:line-clamp-3" data-clamp>{{.}}</p>{{end}}
+      <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70">
+        <span class="sm:hidden">{{template "feed-clock" .At}}</span>
+        {{if .ShowVia}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">{{.Via}}</span>{{end}}
+        {{if and .Unrecorded (not .NoEarlier)}}<span>Who and how weren't recorded</span>{{end}}
+        {{with .TokenLabel}}{{if .Name}}{{template "feed-name" .}}{{end}}{{end}}
+        {{with .Ref}}<span class="whitespace-nowrap">
+          {{- if .Text}}{{if .Href}}<a href="{{.Href}}" class="link link-hover font-mono" title="Audit of {{.Text}}">{{.Text}}</a>{{else}}<span class="font-mono">{{.Text}}</span>{{end}}{{end}}
+          {{- if .Version}}{{if .Text}} <span aria-hidden="true">·</span> {{end}}{{if .VersionHref}}<a href="{{.VersionHref}}" class="link link-hover font-mono">v{{.Version}}</a>{{else}}<span class="font-mono">v{{.Version}}</span>{{end}}{{end -}}
+        </span>{{end}}
+        {{with .Hint}}<span class="min-w-0 max-w-full truncate" title="{{.}}">{{.}}</span>{{end}}
+      </div>
+    </div>
+    <div class="flex items-center gap-3 self-start">
+      <span class="max-sm:hidden text-sm text-base-content/70">{{template "feed-clock" .At}}</span>
+      <button type="button" class="group btn btn-ghost btn-sm gap-1 max-sm:btn-square aria-expanded:bg-base-200" aria-expanded="false" aria-controls="feed-{{.Key}}" data-feed-toggle hidden>
+        <span class="max-sm:sr-only">Details</span><span class="sr-only">: {{.Plain}}</span>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4 transition-transform group-aria-expanded:rotate-90" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+    <div id="feed-{{.Key}}" class="list-col-wrap col-span-full sm:col-start-2" data-feed-panel>
+      <div class="rounded-box border border-base-300 bg-base-200/40 p-4">
+        {{if .VersionTile}}{{template "feed-version-panel" .}}
+        {{else if or .Changes .Effects .Created .NoEarlier}}
+        <div class="grid gap-5 md:grid-cols-3">
+          <div class="md:col-span-2 space-y-4 min-w-0">
+            {{if or .Changes .Created .NoEarlier}}<section>
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">Changes{{if .ChangesFrom}} from v{{.ChangesFrom}}{{end}}</h4>
+              {{if .Created}}<p class="mt-1 text-sm text-base-content/70">Created: there is no earlier version.</p>
+              {{else if .NoEarlier}}<p class="mt-1 text-sm text-base-content/70">Earlier versions weren't recorded, so the changes can't be shown.</p>
+              {{else}}{{template "feed-changes" .Changes}}{{end}}
+            </section>{{end}}
+            {{with .Effects}}<section>
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">Effects</h4>
+              {{template "feed-effects" .}}
+            </section>{{end}}
+          </div>
+          <div class="min-w-0 md:border-l md:border-base-300 md:pl-5">{{template "feed-how" .How}}</div>
+        </div>
+        {{else}}{{template "feed-how" .How}}{{end}}
+      </div>
+    </div>
+  </li>
+{{end}}
+
+{{/* feed-version-panel is a version row's details, given its feedRow: the
+     fields it changed, or every value when there is nothing to compare it
+     with, then the way to the version's own page. How and where are never
+     kept for a version, so it has no such part. */}}
+{{define "feed-version-panel"}}
+{{- if .Values}}
+  {{if .NoEarlier}}<p class="text-sm text-base-content/80">History began after this item was created, so <span class="font-mono">v{{.VersionTile.Version}}</span> is the oldest version kept.</p>{{end}}
+  <section{{if .NoEarlier}} class="mt-4"{{end}}>
+    <h4 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">{{if .Created}}Created with{{else}}Values at this version{{end}}</h4>
+    {{template "feed-values" .}}
+  </section>
+{{- else if .Changes}}
+  <section>
+    <h4 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">Changes from v{{.ChangesFrom}}</h4>
+    {{template "feed-changes" .Changes}}
+  </section>
+{{- else}}
+  <p class="text-sm text-base-content/70">Nothing was changed from v{{.ChangesFrom}}.</p>
+{{- end}}
+  {{with .ViewHref}}<div class="mt-4 pt-3 border-t border-base-300"><a href="{{.}}" class="btn btn-sm gap-1">View version <span class="font-mono">v{{$.VersionTile.Version}}</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>{{end}}
+{{- end}}
+
+{{/* feed-values is every field of one version, given its feedRow, so the
+     history holds the whole item where it has no changes to show. */}}
+{{define "feed-values"}}{{$empty := "(empty)"}}{{with .Values}}<dl class="mt-2 space-y-2 text-sm">
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Name</dt><dd class="min-w-0"><p dir="auto" class="font-medium wrap-anywhere leading-relaxed data-clamped:line-clamp-3" data-clamp>{{.Name}}</p></dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">SKU</dt><dd class="min-w-0 font-mono wrap-anywhere">{{.SKU}}</dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Category</dt><dd class="min-w-0">{{with .Category}}<bdi dir="auto" class="wrap-anywhere">{{.}}</bdi>{{else}}<span class="text-base-content/60">{{$empty}}</span>{{end}}</dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Unit</dt><dd class="min-w-0">{{with .Unit}}<bdi dir="auto" class="wrap-anywhere">{{.}}</bdi>{{else}}<span class="text-base-content/60">{{$empty}}</span>{{end}}</dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Selling price</dt><dd class="min-w-0">{{with $.ValuesPrice}}<span class="font-mono wrap-anywhere">{{.}}</span>{{else}}<span class="text-base-content/60">{{$empty}}</span>{{end}}</dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Description</dt><dd class="min-w-0">{{with .Description}}<p dir="auto" class="wrap-anywhere whitespace-pre-line leading-relaxed data-clamped:line-clamp-3" data-clamp>{{.}}</p>{{else}}<span class="text-base-content/60">{{$empty}}</span>{{end}}</dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Tags{{with .Tags}} ({{len .}}){{end}}</dt><dd class="min-w-0">{{with .Tags}}<div class="flex flex-wrap gap-1.5">{{range .}}<span class="badge badge-soft badge-neutral h-auto max-w-full py-1 whitespace-normal wrap-anywhere text-left"><bdi dir="auto">{{.}}</bdi></span>{{end}}</div>{{else}}<span class="text-base-content/60">{{$empty}}</span>{{end}}</dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Image</dt><dd class="min-w-0">{{with .ImageID}}{{template "thumb" .}}{{else}}<span class="text-base-content/60">None</span>{{end}}</dd></div>
+  <div class="grid gap-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt class="text-base-content/60">Status</dt><dd class="min-w-0">{{if .IsArchived}}<span class="badge badge-ghost badge-sm">Archived</span>{{else}}Active{{end}}</dd></div>
+</dl>{{end}}{{end}}
+
+{{/* feed-clock is a row's time: the whole date in UTC without script,
+     the local clock time with it (local-time.js), the day being in the
+     heading feed.js puts over it. */}}
+{{define "feed-clock"}}<time datetime="{{rfc3339 .}}" data-time="clock" title="{{fullWhen .}}" class="tabular-nums whitespace-nowrap">{{when .}}</time>{{end}}
+
+{{/* feed-name is a name in a row, given a feedName: one line, cut, the
+     whole name in its title; a link when it has somewhere to lead. */}}
+{{define "feed-name"}}{{if .Href}}<a href="{{.Href}}" class="link link-hover font-medium inline-block align-bottom truncate max-w-40" title="{{.Name}}"><bdi dir="auto">{{.Name}}</bdi></a>{{else}}<span class="font-medium inline-block align-bottom truncate max-w-40" title="{{.Name}}"><bdi dir="auto">{{.Name}}</bdi></span>{{end}}{{end}}
+
+{{/* feed-part is a run of a sentence, given a sentencePart. The object is
+     cut to one line; an ID is in mono. */}}
+{{define "feed-part"}}{{if .Truncate}}{{if .Href}}<a href="{{.Href}}" class="link link-hover font-medium inline-block align-bottom truncate max-w-48 sm:max-w-64" title="{{.Text}}"><bdi dir="auto">{{.Text}}</bdi></a>{{else}}<span class="font-medium inline-block align-bottom truncate max-w-48 sm:max-w-64" title="{{.Text}}"><bdi dir="auto">{{.Text}}</bdi></span>{{end}}{{else if .Mono}}{{if .Href}}<a href="{{.Href}}" class="link link-hover font-mono whitespace-nowrap">{{.Text}}</a>{{else}}<span class="font-mono whitespace-nowrap">{{.Text}}</span>{{end}}{{else if .Href}}<a href="{{.Href}}" class="link link-hover font-medium">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
+
+{{/* feed-tile is a row's tile: the kind of thing it acted on. */}}
+{{define "feed-tile"}}{{with .VersionTile}}<a href="{{.Href}}" class="grid place-items-center h-10 w-16 rounded-box font-mono text-xs font-semibold whitespace-nowrap {{if eq .Tone "created"}}bg-success/10 text-success{{else if eq .Tone "none"}}bg-base-200 text-base-content/70{{else}}bg-primary/10 text-primary{{end}}" aria-label="Version {{.Version}}">v{{.Version}}</a>{{else}}<span class="grid place-items-center size-10 rounded-box {{if eq .Kind "items"}}bg-primary/10 text-primary{{else if eq .Kind "users"}}bg-secondary/10 text-secondary{{else if eq .Kind "sessions"}}bg-info/10 text-info{{else if eq .Kind "tokens"}}bg-accent/10 text-accent{{else if eq .Kind "currency"}}bg-success/10 text-success{{else}}bg-base-200 text-base-content/70{{end}}" aria-hidden="true"><span class="block size-5 [&_svg]:stroke-[1.5]">{{if eq .Kind "items"}}{{template "icon" "items"}}{{else if eq .Kind "users"}}{{template "icon" "account"}}{{else if eq .Kind "sessions"}}{{template "icon" "session"}}{{else if eq .Kind "tokens"}}{{template "icon" "key"}}{{else if eq .Kind "currency"}}{{template "icon" "currency"}}{{else}}{{template "icon" "setup"}}{{end}}</span></span>{{end}}{{end}}
+
+{{/* feed-changes lists the fields a version changed, given its
+     []fieldChange: a short value old then new, a long one as its word diff,
+     tags as the ones removed and added, an image as thumbnails. Removed text
+     is struck through and added text underlined, each also named for screen
+     readers. */}}
+{{define "feed-changes"}}<ul class="mt-2 text-sm space-y-3">
+  {{range .}}
+  {{if eq .Kind "words"}}<li><span class="font-medium">{{.Label}}</span>
+    <p dir="auto" class="mt-0.5 wrap-anywhere leading-relaxed data-clamped:line-clamp-3" data-clamp>
+      {{- $afterBreak := true}}{{range .Words}}{{if eq .Text "\n"}}<br>{{$afterBreak = true}}{{else}}{{if not $afterBreak}} {{end}}{{$afterBreak = false}}{{if eq .State "removed"}}<del class="line-through text-base-content/60"><span class="sr-only">was: </span>{{.Text}}</del>{{else if eq .State "added"}}<ins class="underline decoration-primary underline-offset-3 font-semibold"><span class="sr-only">now: </span>{{.Text}}</ins>{{else}}{{.Text}}{{end}}{{end}}{{end -}}
+    </p></li>
+  {{else if eq .Kind "tags"}}<li><span class="font-medium">{{.Label}}</span>
+    {{with .RemovedTags}}<div class="mt-1 flex flex-wrap items-center gap-2"><span class="text-base-content/60">Removed ({{len .}})</span>{{range .}}<span class="badge badge-soft badge-neutral h-auto max-w-full py-1 whitespace-normal wrap-anywhere text-left line-through" title="{{.}}"><span class="sr-only">removed </span><bdi dir="auto">{{.}}</bdi></span>{{end}}</div>{{end}}
+    {{with .AddedTags}}<div class="mt-1 flex flex-wrap items-center gap-2"><span class="text-base-content/60">Added ({{len .}})</span>{{range .}}<span class="badge badge-soft badge-primary h-auto max-w-full py-1 whitespace-normal wrap-anywhere text-left" title="{{.}}"><span class="sr-only">added </span><bdi dir="auto">{{.}}</bdi></span>{{end}}</div>{{end}}
+  </li>
+  {{else if eq .Kind "image"}}<li><span class="font-medium">{{.Label}}</span>
+    <div class="mt-1 flex flex-wrap items-center gap-2">
+      {{if not .NewImage}}<span>removed</span> <span class="text-base-content/60">(was</span> {{template "thumb" .OldImage}}<span class="text-base-content/60">)</span>
+      {{else if not .OldImage}}<span>set</span> {{template "thumb" .NewImage}} <span class="text-base-content/60">(none before)</span>
+      {{else}}<span class="sr-only">was</span>{{template "thumb" .OldImage}} <span aria-hidden="true">→</span> <span class="sr-only">now</span>{{template "thumb" .NewImage}}{{end}}
+    </div></li>
+  {{else if eq .Kind "text"}}<li><span class="font-medium">{{.Label}}</span> {{.New}}</li>
+  {{else}}{{$mono := eq .Label "Selling price"}}<li dir="auto" class="wrap-anywhere"><span class="font-medium">{{.Label}}</span>
+    <span class="sr-only">was</span>{{if .Old}}<del class="line-through text-base-content/60{{if $mono}} font-mono whitespace-nowrap{{end}}">{{.Old}}</del>{{else}}<span class="text-base-content/60">(empty)</span>{{end}}
+    <span aria-hidden="true">→</span>
+    <span class="sr-only">now</span>{{if .New}}<ins class="underline decoration-primary underline-offset-3 font-semibold{{if $mono}} font-mono whitespace-nowrap{{end}}">{{.New}}</ins>{{else}}<span class="text-base-content/60">(empty)</span>{{end}}</li>
+  {{end}}
+  {{end}}
+</ul>{{end}}
+
+{{/* feed-effects lists what the system did because of an action, given
+     its []effectGroup: one line a kind, with its IDs cut to three lines. */}}
+{{define "feed-effects"}}<ul class="mt-2 text-sm space-y-1">
+  {{range .}}{{$g := .}}
+  <li class="text-base-content/80">
+    {{- if .Other}}{{.Label}} <span class="font-mono inline-block align-bottom truncate max-w-56" title="{{.Name}}">{{.Name}}</span>
+    {{- else if .Value}}{{.Label}} {{if .ValueHref}}<a href="{{.ValueHref}}" class="link link-hover">{{.Value}}</a>{{else}}{{.Value}}{{end}}
+    {{- else if .ValueHref}}<a href="{{.ValueHref}}" class="link link-hover">{{.Label}}</a>
+    {{- else}}{{.Label}}{{end}}
+    {{- if not .ValueHref}} <span class="text-base-content/60">({{.Count}})</span>
+    <p class="font-mono text-xs wrap-anywhere leading-relaxed data-clamped:line-clamp-3" data-clamp>
+      {{- range $i, $id := .IDs}}{{if $i}}, {{end}}{{if $g.IDHref}}<a href="{{$g.IDHref}}" class="link link-hover">#{{$id}}</a>{{else}}#{{$id}}{{end}}{{end -}}
+    </p>{{end -}}
+  </li>
+  {{end}}
+</ul>{{end}}
+
+{{/* feed-how is how and from where an action was done, given a *howWhere;
+     nil, for a viewer who may not see it, says so instead. */}}
+{{define "feed-how"}}<h4 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">How and where</h4>
+{{if .}}<dl class="mt-2 text-sm space-y-2">
+  <div><dt class="text-xs text-base-content/60">Through</dt><dd class="wrap-anywhere">{{.Through}}
+    {{- if .SessionID}} <span class="font-mono whitespace-nowrap">#{{.SessionID}}</span>{{end}}
+    {{- if .TokenID}} {{if .Token.Name}}{{if .Token.Href}}<a href="{{.Token.Href}}" class="link link-hover font-mono whitespace-nowrap">#{{.TokenID}}</a> <a href="{{.Token.Href}}" class="link link-hover inline-block align-bottom truncate max-w-full" title="{{.Token.Name}}">“<bdi dir="auto">{{.Token.Name}}</bdi>”</a>{{else}}<span class="font-mono whitespace-nowrap">#{{.TokenID}}</span> <span class="inline-block align-bottom truncate max-w-full" title="{{.Token.Name}}">“<bdi dir="auto">{{.Token.Name}}</bdi>”</span>{{end}}{{else}}<span class="font-mono whitespace-nowrap">#{{.TokenID}}</span>{{end}}{{end -}}
+  </dd></div>
+  <div><dt class="text-xs text-base-content/60">From</dt><dd>{{if .Address}}<span class="font-mono wrap-anywhere">{{.Address}}</span>{{else}}<span class="text-base-content/70">No address kept</span>{{end}}</dd></div>
+</dl>
+{{else}}<p class="mt-2 text-sm text-base-content/70">Not shown: how and from where are kept for the person who acted and for root.</p>{{end}}{{end}}
+
+{{/* feed-empty stands in for a list with no rows, given a feedEmpty. */}}
+{{define "feed-empty"}}<div class="flex flex-col items-center text-center gap-3 px-4 py-14">
+  <span class="grid place-items-center size-12 rounded-full bg-base-200 text-base-content/70"><span class="block size-6">{{template "icon" .Icon}}</span></span>
+  <p class="font-medium">{{.Title}}</p>
+  {{with .Text}}<p class="text-sm text-base-content/70 max-w-sm">{{.}}</p>{{end}}
+  {{if .Href}}<a href="{{.Href}}" class="btn btn-sm">{{.Action}}</a>{{end}}
+</div>{{end}}
+
+{{/* thumb is a 40px thumbnail of the image with the ID given, opening the
+     image in a new tab. */}}
+{{define "thumb"}}<a href="/images/{{.}}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 link link-hover" aria-label="Open image #{{.}} in a new tab"><img src="/images/{{.}}" alt="" width="40" height="40" loading="lazy" decoding="async" class="size-10 rounded bg-base-300 object-cover"><span class="font-mono text-xs">#{{.}}</span></a>{{end}}

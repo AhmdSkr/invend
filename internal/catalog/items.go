@@ -6,8 +6,10 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/db"
 )
 
@@ -54,9 +56,11 @@ type Item struct {
 	// SellingPrice is in minor units of the stored currency, or nil when the
 	// item has no price. Zero is a price.
 	SellingPrice *int64
-	HasImage     bool
-	// Version goes up by one with every change. A patch must carry the
-	// version it was read at.
+	// ImageID is the item's current image, or nil when it has none.
+	ImageID  *int64
+	HasImage bool
+	// Version goes up by one with every change, which the database does. A
+	// patch must carry the version it was read at.
 	Version int64
 	// ArchivedAt is the zero time while the item is active.
 	ArchivedAt time.Time
@@ -80,8 +84,18 @@ func NewItems(d *db.DB) *Items { return &Items{db: d} }
 // currency. Text is trimmed, must be valid UTF-8 and hold no control
 // character, and lengths count code points. Every refused field is reported
 // together in a *ValidationError. A SKU in use, ignoring ASCII case, gets
-// ErrSKUTaken.
-func (s *Items) Create(ctx context.Context, in NewItem) (Item, error) {
+// ErrSKUTaken. An image is checked first, as SetImage checks one, and
+// refused with ErrImageTooLarge or ErrImageType before anything is written;
+// one that passes is stored with the item, which is then at version 1 with
+// the image already set.
+func (s *Items) Create(ctx context.Context, who audit.Actor, in NewItem) (Item, error) {
+	imageType := ""
+	if in.Image != nil {
+		var err error
+		if imageType, err = checkImage(in.Image); err != nil {
+			return Item{}, fmt.Errorf("create item: %w", err)
+		}
+	}
 	var item Item
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var fe fieldErrors
@@ -107,9 +121,24 @@ func (s *Items) Create(ctx context.Context, in NewItem) (Item, error) {
 			return err
 		}
 
+		var imageID any
+		if in.Image != nil {
+			if imageID, err = imageIDOf(ctx, tx, imageType, in.Image); err != nil {
+				return err
+			}
+		}
 		var id int64
-		err = tx.QueryRowContext(ctx, insertItemSQL,
-			sku, name, nullText(description), nullText(unit), nullText(category), price, time.Now().UnixMilli(),
+		err = tx.QueryRowContext(
+			ctx,
+			insertItemSQL,
+			sku,
+			name,
+			nullText(description),
+			nullText(unit),
+			nullText(category),
+			price,
+			time.Now().UnixMilli(),
+			imageID,
 		).Scan(&id)
 		if err != nil {
 			return writeRefusal(err)
@@ -118,7 +147,10 @@ func (s *Items) Create(ctx context.Context, in NewItem) (Item, error) {
 			return err
 		}
 		item, err = getItem(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return recordItem(ctx, tx, who, "item.create", item)
 	})
 	if err != nil {
 		return Item{}, fmt.Errorf("create item: %w", err)
@@ -135,13 +167,14 @@ func (s *Items) Get(ctx context.Context, id int64) (Item, error) {
 	return item, nil
 }
 
-// Patch changes the fields p holds, checked as Create checks them, and
-// raises the version even when nothing differs. version is the version the
-// caller read. It refuses, in this order: a missing item with ErrNoItem, a
-// version that no longer matches with ErrStale, an archived item with
-// ErrArchived, bad fields with a *ValidationError, and a SKU in use with
-// ErrSKUTaken. A refusal changes nothing.
-func (s *Items) Patch(ctx context.Context, id int64, p Patch, version int64) (Item, error) {
+// Patch changes the fields p holds, checked as Create checks them. A patch
+// that changes nothing writes nothing and returns the item as it is, at its
+// version. version is the version the caller read. It refuses, in this
+// order: a missing item with ErrNoItem, a version that no longer matches
+// with ErrStale, an archived item with ErrArchived, bad fields with a
+// *ValidationError, and a SKU in use with ErrSKUTaken. A refusal changes
+// nothing.
+func (s *Items) Patch(ctx context.Context, who audit.Actor, id int64, p Patch, version int64) (Item, error) {
 	var item Item
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		cur, err := getItem(ctx, tx, id)
@@ -154,14 +187,22 @@ func (s *Items) Patch(ctx context.Context, id int64, p Patch, version int64) (It
 			return ErrArchived
 		}
 
-		next, tagsChanged, err := applyPatch(ctx, tx, cur, p)
+		next, err := applyPatch(ctx, tx, cur, p)
 		if err != nil {
 			return err
 		}
 		if err := checkSKUFree(ctx, tx, next.SKU, id); err != nil {
 			return err
 		}
+		tagsChanged := !sameTags(cur.Tags, next.Tags)
+		if sameFields(cur, next) && !tagsChanged {
+			item = cur
+			return nil
+		}
 
+		// The row is updated even when only the tags differ: that raises
+		// the version and keeps the old tags in the history before they
+		// are rewritten below.
 		res, err := tx.ExecContext(ctx, updateItemSQL,
 			next.SKU, next.Name, nullText(next.Description), nullText(next.Unit), nullText(next.Category),
 			next.SellingPrice, time.Now().UnixMilli(), id, version,
@@ -181,7 +222,10 @@ func (s *Items) Patch(ctx context.Context, id int64, p Patch, version int64) (It
 			}
 		}
 		item, err = getItem(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return recordItem(ctx, tx, who, "item.edit", item)
 	})
 	if err != nil {
 		return Item{}, fmt.Errorf("patch item %d: %w", id, err)
@@ -191,8 +235,8 @@ func (s *Items) Patch(ctx context.Context, id int64, p Patch, version int64) (It
 
 // Archive archives an active item, raising its version. It refuses a
 // missing item with ErrNoItem and an archived one with ErrWrongState.
-func (s *Items) Archive(ctx context.Context, id int64) (Item, error) {
-	item, err := s.setArchived(ctx, id, true)
+func (s *Items) Archive(ctx context.Context, who audit.Actor, id int64) (Item, error) {
+	item, err := s.setArchived(ctx, who, id, true)
 	if err != nil {
 		return Item{}, fmt.Errorf("archive item %d: %w", id, err)
 	}
@@ -202,15 +246,15 @@ func (s *Items) Archive(ctx context.Context, id int64) (Item, error) {
 // Unarchive makes an archived item active again, raising its version. It
 // refuses a missing item with ErrNoItem and an active one with
 // ErrWrongState.
-func (s *Items) Unarchive(ctx context.Context, id int64) (Item, error) {
-	item, err := s.setArchived(ctx, id, false)
+func (s *Items) Unarchive(ctx context.Context, who audit.Actor, id int64) (Item, error) {
+	item, err := s.setArchived(ctx, who, id, false)
 	if err != nil {
 		return Item{}, fmt.Errorf("unarchive item %d: %w", id, err)
 	}
 	return item, nil
 }
 
-func (s *Items) setArchived(ctx context.Context, id int64, isArchived bool) (Item, error) {
+func (s *Items) setArchived(ctx context.Context, who audit.Actor, id int64, isArchived bool) (Item, error) {
 	var item Item
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		cur, err := getItem(ctx, tx, id)
@@ -233,14 +277,54 @@ func (s *Items) setArchived(ctx context.Context, id int64, isArchived bool) (Ite
 			return err
 		}
 		item, err = getItem(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		name := "item.unarchive"
+		if isArchived {
+			name = "item.archive"
+		}
+		return recordItem(ctx, tx, who, name, item)
 	})
 	return item, err
 }
 
-// applyPatch returns cur with p applied and checked, and whether the tags
-// are to be rewritten. Bad fields come back together as a *ValidationError.
-func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, bool, error) {
+// recordItem records the action that produced item's current version, in the
+// transaction that wrote it.
+func recordItem(ctx context.Context, tx *sql.Tx, who audit.Actor, name string, item Item) error {
+	_, err := audit.Record(ctx, tx, who, audit.Action{
+		Name:       name,
+		Resource:   "items",
+		ResourceID: item.ID,
+		Version:    &item.Version,
+	})
+	return err
+}
+
+// sameFields reports whether a and b hold the same values in every column of
+// the item row that a patch can change.
+func sameFields(a, b Item) bool {
+	return a.SKU == b.SKU && a.Name == b.Name && a.Description == b.Description &&
+		a.Unit == b.Unit && a.Category == b.Category &&
+		(a.SellingPrice == nil) == (b.SellingPrice == nil) &&
+		(a.SellingPrice == nil || *a.SellingPrice == *b.SellingPrice)
+}
+
+// sameTags reports whether a and b hold the same tags, ignoring ASCII case
+// and order.
+func sameTags(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.SortFunc(a, compareFold)
+	slices.SortFunc(b, compareFold)
+	return slices.EqualFunc(a, b, func(x, y string) bool { return compareFold(x, y) == 0 })
+}
+
+// applyPatch returns cur with p applied and checked. Bad fields come back
+// together as a *ValidationError.
+func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, error) {
 	var fe fieldErrors
 	next := cur
 	next.SKU = patchText(&fe, FieldSKU, cur.SKU, p.SKU, checkSKU)
@@ -262,15 +346,15 @@ func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, bool,
 		if !p.SellingPrice.IsNull {
 			price, err := readPrice(ctx, tx, p.SellingPrice.Value, &fe)
 			if err != nil {
-				return Item{}, false, err
+				return Item{}, err
 			}
 			next.SellingPrice = price
 		}
 	}
 	if err := fe.err(); err != nil {
-		return Item{}, false, err
+		return Item{}, err
 	}
-	return next, p.Tags.IsPresent, nil
+	return next, nil
 }
 
 // patchText returns the stored value c keeps, or the one it sets, checked
@@ -385,11 +469,11 @@ func getItem(ctx context.Context, q querier, id int64) (Item, error) {
 func scanItem(row rowScanner) (Item, error) {
 	item := Item{Tags: []string{}}
 	var description, unit, category sql.NullString
-	var price, archived sql.NullInt64
+	var price, archived, imageID sql.NullInt64
 	var created, updated int64
 	err := row.Scan(
 		&item.ID, &item.SKU, &item.Name, &description, &unit, &category, &price,
-		&item.HasImage, &item.Version, &archived, &created, &updated,
+		&imageID, &item.Version, &archived, &created, &updated,
 	)
 	if err != nil {
 		return Item{}, err
@@ -397,6 +481,9 @@ func scanItem(row rowScanner) (Item, error) {
 	item.Description, item.Unit, item.Category = description.String, unit.String, category.String
 	if price.Valid {
 		item.SellingPrice = &price.Int64
+	}
+	if imageID.Valid {
+		item.ImageID, item.HasImage = &imageID.Int64, true
 	}
 	if archived.Valid {
 		item.ArchivedAt = time.UnixMilli(archived.Int64)

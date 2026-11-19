@@ -2,7 +2,9 @@ package auth
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,7 +23,7 @@ const day = 24 * time.Hour
 // secret and the token.
 func newAPIToken(t *testing.T, d *db.DB, user User) (string, Token) {
 	t.Helper()
-	tok, secret, err := NewTokens(d).Create(t.Context(), user, "ci", ScopeRead, ExpiryNone)
+	tok, secret, err := NewTokens(d).Create(t.Context(), actorFor(user.ID, 1), user, "ci", ScopeRead, ExpiryNone)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -61,6 +63,7 @@ func TestTokensSchemaChecksScopeLabelHashAndOwner(t *testing.T) {
 		})
 	}
 
+	allowUserDeletes(t, d)
 	if _, err := d.ExecContext(t.Context(), "DELETE FROM users WHERE id = ?", ann.ID); err == nil {
 		t.Error("deleted a user who has tokens")
 	}
@@ -91,7 +94,14 @@ func TestTokenStatus(t *testing.T) {
 func TestCreateTokenIssuesASecretAndStoresOnlyItsHash(t *testing.T) {
 	d := openDB(t)
 	root, _ := newRoot(t, d)
-	tok, first, err := NewTokens(d).Create(t.Context(), root, "Point of sale", ScopeReadWrite, ExpiryNone)
+	tok, first, err := NewTokens(d).Create(
+		t.Context(),
+		actorFor(root.ID, 1),
+		root,
+		"Point of sale",
+		ScopeReadWrite,
+		ExpiryNone,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +142,7 @@ func TestCreateTokenSetsTheChosenExpiry(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				d := openDB(t)
 				root, _ := newRoot(t, d)
-				tok, _, err := NewTokens(d).Create(t.Context(), root, "ci", ScopeRead, tt.expiry)
+				tok, _, err := NewTokens(d).Create(t.Context(), actorFor(root.ID, 1), root, "ci", ScopeRead, tt.expiry)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -158,9 +168,10 @@ func TestCreateTokenRefusesBadInputAndInactiveOwners(t *testing.T) {
 	users := NewUsers(d)
 	root, _ := newRoot(t, d)
 	gone, _ := newUser(t, d, "gone")
+	allowUserDeletes(t, d)
 	exec(t, d, "DELETE FROM users WHERE id = ?", gone.ID)
 	ann, _ := newUser(t, d, "ann")
-	if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+	if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -183,7 +194,14 @@ func TestCreateTokenRefusesBadInputAndInactiveOwners(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, secret, err := tokens.Create(t.Context(), tt.owner, tt.label, tt.scope, tt.expiry)
+			_, secret, err := tokens.Create(
+				t.Context(),
+				actorFor(tt.owner.ID, 1),
+				tt.owner,
+				tt.label,
+				tt.scope,
+				tt.expiry,
+			)
 			if !errors.Is(err, tt.wantErr) || secret != "" {
 				t.Errorf("Create = %q, %v; want no secret and %v", secret, err, tt.wantErr)
 			}
@@ -204,22 +222,43 @@ func TestCreateTokenAllowsFiftyLiveTokens(t *testing.T) {
 		for range 50 - 2 {
 			newAPIToken(t, d, ann)
 		}
-		if _, _, err := tokens.Create(t.Context(), ann, "short", ScopeRead, Expiry30Days); err != nil {
+		if _, _, err := tokens.Create(
+			t.Context(),
+			actorFor(ann.ID, 1),
+			ann,
+			"short",
+			ScopeRead,
+			Expiry30Days,
+		); err != nil {
 			t.Fatalf("token 50: %v", err)
 		}
 
-		if _, _, err := tokens.Create(t.Context(), ann, "ci", ScopeRead, ExpiryNone); !errors.Is(err, ErrTooManyTokens) {
+		if _, _, err := tokens.Create(
+			t.Context(),
+			actorFor(ann.ID, 1),
+			ann,
+			"ci",
+			ScopeRead,
+			ExpiryNone,
+		); !errors.Is(err, ErrTooManyTokens) {
 			t.Fatalf("token 51 = %v, want ErrTooManyTokens", err)
 		}
 		newAPIToken(t, d, root)
 
 		time.Sleep(30 * day)
 		newAPIToken(t, d, ann)
-		if _, _, err := tokens.Create(t.Context(), ann, "ci", ScopeRead, ExpiryNone); !errors.Is(err, ErrTooManyTokens) {
+		if _, _, err := tokens.Create(
+			t.Context(),
+			actorFor(ann.ID, 1),
+			ann,
+			"ci",
+			ScopeRead,
+			ExpiryNone,
+		); !errors.Is(err, ErrTooManyTokens) {
 			t.Fatalf("token 51 after one expired and one replaced it = %v, want ErrTooManyTokens", err)
 		}
 
-		if err := tokens.Revoke(t.Context(), ann.ID, first.ID); err != nil {
+		if err := tokens.Revoke(t.Context(), actorFor(ann.ID, 1), ann.ID, first.ID); err != nil {
 			t.Fatal(err)
 		}
 		newAPIToken(t, d, ann)
@@ -256,23 +295,23 @@ func TestLookupTokenRefusesEveryBadTokenAlike(t *testing.T) {
 		bob, _ := newUser(t, d, "bob")
 
 		good, _ := newAPIToken(t, d, root)
-		_, expiring, err := tokens.Create(t.Context(), root, "short", ScopeRead, Expiry30Days)
+		_, expiring, err := tokens.Create(t.Context(), actorFor(root.ID, 1), root, "short", ScopeRead, Expiry30Days)
 		if err != nil {
 			t.Fatal(err)
 		}
 		revoked, revokedTok := newAPIToken(t, d, root)
-		if err := tokens.Revoke(t.Context(), root.ID, revokedTok.ID); err != nil {
+		if err := tokens.Revoke(t.Context(), actorFor(root.ID, 1), root.ID, revokedTok.ID); err != nil {
 			t.Fatal(err)
 		}
 		deactivated, _ := newAPIToken(t, d, ann)
-		if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+		if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID)); err != nil {
 			t.Fatal(err)
 		}
 		reactivated, _ := newAPIToken(t, d, bob)
-		if err := users.Deactivate(t.Context(), bob.ID); err != nil {
+		if err := users.Deactivate(t.Context(), rootActor(t, d), bob.ID, versionOf(t, users, bob.ID)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := users.Reactivate(t.Context(), bob.ID); err != nil {
+		if _, err := users.Reactivate(t.Context(), rootActor(t, d), bob.ID, versionOf(t, users, bob.ID)); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(30 * day)
@@ -359,7 +398,7 @@ func TestListTokensKeepsEndedTokensThirtyDays(t *testing.T) {
 		ann, _ := newUser(t, d, "ann")
 		create := func(label string, expiry Expiry) Token {
 			t.Helper()
-			tok, _, err := tokens.Create(t.Context(), root, label, ScopeRead, expiry)
+			tok, _, err := tokens.Create(t.Context(), actorFor(root.ID, 1), root, label, ScopeRead, expiry)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -370,7 +409,7 @@ func TestListTokensKeepsEndedTokensThirtyDays(t *testing.T) {
 		create("b", Expiry30Days)
 		revoked := create("c", ExpiryNone)
 		create("d", ExpiryNone)
-		if err := tokens.Revoke(t.Context(), root.ID, revoked.ID); err != nil {
+		if err := tokens.Revoke(t.Context(), actorFor(root.ID, 1), root.ID, revoked.ID); err != nil {
 			t.Fatal(err)
 		}
 
@@ -442,10 +481,10 @@ func TestRevokeTokenRevokesOnlyTheUsersOwnToken(t *testing.T) {
 		ann, _ := newUser(t, d, "ann")
 		secret, tok := newAPIToken(t, d, ann)
 
-		if err := tokens.Revoke(t.Context(), root.ID, tok.ID); !errors.Is(err, ErrNoToken) {
+		if err := tokens.Revoke(t.Context(), actorFor(root.ID, 1), root.ID, tok.ID); !errors.Is(err, ErrNoToken) {
 			t.Errorf("Revoke of another user's token = %v, want ErrNoToken", err)
 		}
-		if err := tokens.Revoke(t.Context(), ann.ID, tok.ID+1); !errors.Is(err, ErrNoToken) {
+		if err := tokens.Revoke(t.Context(), actorFor(ann.ID, 1), ann.ID, tok.ID+1); !errors.Is(err, ErrNoToken) {
 			t.Errorf("Revoke of no token = %v, want ErrNoToken", err)
 		}
 		if _, _, err := tokens.Lookup(t.Context(), secret); err != nil {
@@ -453,14 +492,14 @@ func TestRevokeTokenRevokesOnlyTheUsersOwnToken(t *testing.T) {
 		}
 
 		revokedAt := time.Now()
-		if err := tokens.Revoke(t.Context(), ann.ID, tok.ID); err != nil {
+		if err := tokens.Revoke(t.Context(), actorFor(ann.ID, 1), ann.ID, tok.ID); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := tokens.Lookup(t.Context(), secret); !errors.Is(err, ErrNoToken) {
 			t.Errorf("Lookup after revoke = %v, want ErrNoToken", err)
 		}
 		time.Sleep(time.Hour)
-		if err := tokens.Revoke(t.Context(), ann.ID, tok.ID); err != nil {
+		if err := tokens.Revoke(t.Context(), actorFor(ann.ID, 1), ann.ID, tok.ID); err != nil {
 			t.Errorf("revoking again: %v", err)
 		}
 		listed, _, err := tokens.List(t.Context(), ann.ID, 0, 1)
@@ -477,10 +516,17 @@ func TestEndedTokensAreDeletedThirtyDaysLater(t *testing.T) {
 		root, _ := newRoot(t, d)
 		newAPIToken(t, d, root)
 		_, revoked := newAPIToken(t, d, root)
-		if err := tokens.Revoke(t.Context(), root.ID, revoked.ID); err != nil {
+		if err := tokens.Revoke(t.Context(), actorFor(root.ID, 1), root.ID, revoked.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := tokens.Create(t.Context(), root, "short", ScopeRead, Expiry30Days); err != nil {
+		if _, _, err := tokens.Create(
+			t.Context(),
+			actorFor(root.ID, 1),
+			root,
+			"short",
+			ScopeRead,
+			Expiry30Days,
+		); err != nil {
 			t.Fatal(err)
 		}
 
@@ -514,16 +560,16 @@ func TestDeactivateRevokesTokensAndReactivateLeavesThemRevoked(t *testing.T) {
 		live, _ := newAPIToken(t, d, ann)
 		bobs, _ := newAPIToken(t, d, bob)
 		firstRevoke := time.Now()
-		if err := tokens.Revoke(t.Context(), ann.ID, earlierTok.ID); err != nil {
+		if err := tokens.Revoke(t.Context(), actorFor(ann.ID, 1), ann.ID, earlierTok.ID); err != nil {
 			t.Fatal(err)
 		}
 
 		time.Sleep(time.Hour)
 		deactivatedAt := time.Now()
-		if err := users.Deactivate(t.Context(), ann.ID); err != nil {
+		if err := users.Deactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := users.Reactivate(t.Context(), ann.ID); err != nil {
+		if _, err := users.Reactivate(t.Context(), rootActor(t, d), ann.ID, versionOf(t, users, ann.ID)); err != nil {
 			t.Fatal(err)
 		}
 
@@ -543,6 +589,43 @@ func TestDeactivateRevokesTokensAndReactivateLeavesThemRevoked(t *testing.T) {
 			t.Errorf("another user's token stopped working: %v", err)
 		}
 	})
+}
+
+func TestTokenRefsOmitPrunedTokens(t *testing.T) {
+	d := openDB(t)
+	tokens := NewTokens(d)
+	root, _ := newRoot(t, d)
+	_, live := newAPIToken(t, d, root)
+	_, revoked := newAPIToken(t, d, root)
+	if err := tokens.Revoke(t.Context(), actorFor(root.ID, 1), root.ID, revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+	ids := []int64{live.ID, revoked.ID, 999}
+
+	refs, err := tokens.Refs(t.Context(), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[int64]TokenRef{
+		live.ID:    {Label: "ci", UserID: root.ID},
+		revoked.ID: {Label: "ci", UserID: root.ID},
+	}
+	if !maps.Equal(refs, expected) {
+		t.Errorf("before pruning, Refs = %v, want %v", refs, expected)
+	}
+
+	later := time.Now().Add(tokenRetention + day).UnixMilli()
+	if err := inTx(t.Context(), d, func(tx *sql.Tx) error { return pruneTokens(t.Context(), tx, later) }); err != nil {
+		t.Fatal(err)
+	}
+	refs, err = tokens.Refs(t.Context(), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(expected, revoked.ID)
+	if !maps.Equal(refs, expected) {
+		t.Errorf("after pruning, Refs = %v, want %v", refs, expected)
+	}
 }
 
 func TestTokenPrefix(t *testing.T) {

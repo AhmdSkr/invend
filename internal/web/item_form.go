@@ -54,10 +54,11 @@ func (s *site) newItemForm(w http.ResponseWriter, r *http.Request) {
 	s.show(w, r, http.StatusOK, p)
 }
 
-// createItem stores the item the new form sent, then the image chosen with
-// it, and goes to the new item's page. The whole body is held in memory. An
-// image refused once the item exists leaves the item, and its page says why
-// the image was not stored.
+// createItem stores the item the new form sent with the image chosen with
+// it, in one write, and goes to the new item's page. The whole body is held
+// in memory. An image that is refused is checked before the item is stored,
+// which is then stored without it, and its page says why the image was not
+// stored.
 func (s *site) createItem(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(multipartMemory); err != nil && !errors.Is(err, http.ErrNotMultipart) {
 		s.refuseUnreadForm(w, r, err, newItemPath)
@@ -81,8 +82,14 @@ func (s *site) createItem(w http.ResponseWriter, r *http.Request) {
 		in.SellingPrice = &f.Price
 	}
 	data, isChosen, imageErr := chosenImage(r)
+	if isChosen && imageErr == nil {
+		imageErr = catalog.CheckImage(data)
+	}
+	if isChosen && imageErr == nil {
+		in.Image = data
+	}
 
-	item, err := s.items.Create(r.Context(), in)
+	item, err := s.items.Create(r.Context(), s.actorOf(r), in)
 	if err != nil {
 		// A browser can't refill a file input, so the form says the image
 		// it had is gone.
@@ -92,13 +99,6 @@ func (s *site) createItem(w http.ResponseWriter, r *http.Request) {
 		}
 		s.refuseItemForm(w, r, p, err)
 		return
-	}
-	if !isChosen {
-		http.Redirect(w, r, itemPath(item.ID), http.StatusSeeOther)
-		return
-	}
-	if imageErr == nil {
-		_, imageErr = s.items.SetImage(r.Context(), item.ID, data, item.Version)
 	}
 	if imageErr != nil {
 		message := imageRefusal(imageErr)
@@ -162,13 +162,13 @@ func (s *site) updateItem(w http.ResponseWriter, r *http.Request) {
 		s.refuseUnreadForm(w, r, err, itemEditPath(id))
 		return
 	}
-	version, ok := s.itemVersion(w, r)
+	version, ok := s.formVersion(w, r)
 	if !ok {
 		return
 	}
 	f := itemFieldsFrom(r)
 	_, isPriceSent := r.PostForm[catalog.FieldSellingPrice]
-	_, err := s.items.Patch(r.Context(), id, patchOf(f, isPriceSent), version)
+	_, err := s.items.Patch(r.Context(), s.actorOf(r), id, patchOf(f, isPriceSent), version)
 	switch {
 	case err == nil:
 		http.Redirect(w, r, itemPath(id), http.StatusSeeOther)

@@ -10,23 +10,44 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/catalog"
 )
 
 // addItem stores in straight through the catalog and returns it.
 func (s *testSite) addItem(t *testing.T, in catalog.NewItem) catalog.Item {
 	t.Helper()
-	item, err := s.items.Create(t.Context(), in)
+	item, err := s.items.Create(t.Context(), s.actor(t), in)
 	if err != nil {
 		t.Fatalf("create item %q: %v", in.SKU, err)
 	}
 	return item
 }
 
+// actor is who the catalog writes made straight from a test are made as: the
+// first user, who is added without a key when nobody has set up yet.
+func (s *testSite) actor(t *testing.T) audit.Actor {
+	t.Helper()
+	var id int64
+	err := s.db.QueryRowContext(t.Context(), "SELECT coalesce(min(id), 0) FROM users").Scan(&id)
+	if err == nil && id == 0 {
+		_, err = s.db.ExecContext(t.Context(),
+			"INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('seed', zeroblob(32), 0, 0, 0)")
+		if err == nil {
+			err = s.db.QueryRowContext(t.Context(), "SELECT min(id) FROM users").Scan(&id)
+		}
+	}
+	if err != nil {
+		t.Fatalf("find the actor: %v", err)
+	}
+	session := int64(1)
+	return audit.Actor{UserID: id, Via: audit.ViaSession, SessionID: &session}
+}
+
 // signInClerk adds a user who is not root and returns their session token.
 func (s *testSite) signInClerk(t *testing.T) string {
 	t.Helper()
-	_, key, err := s.site.users.Add(t.Context(), "clerk")
+	_, key, err := s.site.users.Add(t.Context(), s.actor(t), "clerk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +202,7 @@ func TestArchivedItemsAreListedOnlyWhenAskedFor(t *testing.T) {
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp"})
 	s.addItem(t, catalog.NewItem{SKU: "NEW", Name: "New lamp"})
-	if _, err := s.items.Archive(t.Context(), old.ID); err != nil {
+	if _, err := s.items.Archive(t.Context(), s.actor(t), old.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -205,7 +226,7 @@ func TestTheFilterOffersArchivedCategoriesWhenTheyAreListed(t *testing.T) {
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp", Category: "Retired"})
 	s.addItem(t, catalog.NewItem{SKU: "NEW", Name: "New lamp", Category: "Lamps"})
-	if _, err := s.items.Archive(t.Context(), old.ID); err != nil {
+	if _, err := s.items.Archive(t.Context(), s.actor(t), old.ID); err != nil {
 		t.Fatal(err)
 	}
 	const retired = `<option value="Retired">Retired</option>`
@@ -246,7 +267,7 @@ func TestTheRefilledCategoryChoicesKeepThePick(t *testing.T) {
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp", Category: "Lighting"})
 	s.addItem(t, catalog.NewItem{SKU: "NEW", Name: "Tin of paint", Category: "Paint"})
-	if _, err := s.items.Archive(t.Context(), old.ID); err != nil {
+	if _, err := s.items.Archive(t.Context(), s.actor(t), old.ID); err != nil {
 		t.Fatal(err)
 	}
 	selected := regexp.MustCompile(`<option value="([^"]*)" selected>`)
@@ -445,11 +466,28 @@ func TestRootIsLedToSetTheCurrencyFromTheItemsPages(t *testing.T) {
 		})
 	}
 	t.Run("once a currency is set", func(t *testing.T) {
-		if _, err := s.currency.SetCode(t.Context(), "USD", 0); err != nil {
+		if _, err := s.currency.SetCode(t.Context(), s.actor(t), "USD", 0); err != nil {
 			t.Fatal(err)
 		}
 		if body := s.do(t, http.MethodGet, "/items", nil, root).Body.String(); strings.Contains(body, banner) {
 			t.Error("the banner stays once a currency is set")
 		}
 	})
+}
+
+func TestItemPageLinksItsHistory(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	active := s.addItem(t, catalog.NewItem{SKU: "HIST-1", Name: "Desk lamp"})
+	archived := s.addItem(t, catalog.NewItem{SKU: "HIST-2", Name: "Old lamp"})
+	if _, err := s.items.Archive(t.Context(), s.actor(t), archived.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []catalog.Item{active, archived} {
+		body := s.do(t, http.MethodGet, fmt.Sprintf("/items/%d", item.ID), nil, root).Body.String()
+		link := fmt.Sprintf(`<a href="/items/%d/history" class="btn btn-circle`, item.ID)
+		if !strings.Contains(body, link) || !strings.Contains(body, `data-tip="History" aria-label="History"`) {
+			t.Errorf("item %s's page has no History button", item.SKU)
+		}
+	}
 }

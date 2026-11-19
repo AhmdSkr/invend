@@ -8,6 +8,10 @@ import (
 	"github.com/AhmdSkr/invend/internal/auth"
 )
 
+// accountStale is what the replace-key form says when the user changed since
+// the page was loaded.
+const accountStale = "Your account changed since the page was loaded. Check it and try again."
+
 func (s *site) home(w http.ResponseWriter, r *http.Request) {
 	s.show(w, r, http.StatusOK, homePage{viewer: viewerOf(r.Context())})
 }
@@ -37,12 +41,22 @@ func (s *site) account(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The history is always the session's own user's.
+	history, historyPager, latest, err := s.accountHistory(r, who.user.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	p := accountPage{
-		viewer:      viewerOf(r.Context()),
-		Sessions:    rows,
-		Tokens:      tokens,
-		TokenScope:  string(auth.ScopeRead),
-		TokenExpiry: "90",
+		viewer:        viewerOf(r.Context()),
+		Version:       who.user.Version,
+		Sessions:      rows,
+		Tokens:        tokens,
+		TokenScope:    string(auth.ScopeRead),
+		TokenExpiry:   "90",
+		History:       history,
+		HistoryPager:  historyPager,
+		HistoryLatest: latest,
 	}
 	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(accountPath)); ok {
 		p.Toasts = []toast{{Text: re.message, IsError: true}}
@@ -54,7 +68,7 @@ func (s *site) account(w http.ResponseWriter, r *http.Request) {
 			p.TokenExpiry = expiry
 		}
 	}
-	s.showTables(w, r, http.StatusOK, p, tokensTable)
+	s.showTables(w, r, http.StatusOK, p, tokensTable, historyTable)
 }
 
 // endSession ends one of the user's sessions. One that has already ended, or
@@ -67,7 +81,12 @@ func (s *site) endSession(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusNotFound, noSuchPage)
 		return
 	}
-	if err := s.sessions.End(r.Context(), id, who.user.ID); err != nil && !errors.Is(err, auth.ErrNoSession) {
+	if err := s.sessions.End(
+		r.Context(),
+		s.actorOf(r),
+		id,
+		who.user.ID,
+	); err != nil && !errors.Is(err, auth.ErrNoSession) {
 		s.fail(w, r, err)
 		return
 	}
@@ -81,7 +100,7 @@ func (s *site) endSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *site) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	who, _ := userFrom(r.Context())
-	if err := s.sessions.EndOthers(r.Context(), who.user.ID, who.session.ID); err != nil {
+	if err := s.sessions.EndOthers(r.Context(), s.actorOf(r), who.user.ID, who.session.ID); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -92,8 +111,19 @@ func (s *site) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 // the old key is signed out everywhere but here. If this session ended first,
 // nothing changed and the browser goes to sign in, as for any ended session.
 func (s *site) replaceKey(w http.ResponseWriter, r *http.Request) {
+	if !s.parseForm(w, r) {
+		return
+	}
+	version, ok := s.formVersion(w, r)
+	if !ok {
+		return
+	}
 	who, _ := userFrom(r.Context())
-	key, err := s.users.ReplaceKey(r.Context(), who.user.ID, who.session.ID)
+	key, err := s.users.ReplaceKey(r.Context(), s.actorOf(r), who.user.ID, who.session.ID, version)
+	if errors.Is(err, auth.ErrStale) {
+		s.refuse(w, r, tableReturn(r, accountPath, tokensTable), accountStale, "", nil)
+		return
+	}
 	if errors.Is(err, auth.ErrNoSession) {
 		clearSessionCookie(w)
 		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)

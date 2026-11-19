@@ -29,7 +29,7 @@ func mustList(t *testing.T, s *Items, f Filter, offset, limit int) ([]Item, int)
 
 func mustArchive(t *testing.T, s *Items, id int64) {
 	t.Helper()
-	if _, err := s.Archive(t.Context(), id); err != nil {
+	if _, err := s.Archive(t.Context(), actor, id); err != nil {
 		t.Fatalf("Archive(%d): %v", id, err)
 	}
 }

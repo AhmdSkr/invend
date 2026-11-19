@@ -1,14 +1,20 @@
 package web
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AhmdSkr/invend/internal/audit"
 )
 
 func sessionID(t *testing.T, s *testSite, token string) int64 {
@@ -169,14 +175,18 @@ func TestReplacingTheKey(t *testing.T) {
 func TestReplacingTheKeyAfterThisSessionEndedSignsIn(t *testing.T) {
 	s := newSite(t)
 	_, here := s.setUp(t)
-	req := httptest.NewRequest(http.MethodPost, "/account/key", nil)
-	req.AddCookie(session(here))
-	who, ok, err := s.site.lookup(req)
+	read := httptest.NewRequest(http.MethodGet, "/account", nil)
+	read.AddCookie(session(here))
+	who, ok, err := s.site.lookup(read)
 	if err != nil || !ok {
 		t.Fatalf("lookup = %v, %v", ok, err)
 	}
+	form := url.Values{"version": {strconv.FormatInt(who.user.Version, 10)}}
+	req := httptest.NewRequest(http.MethodPost, "/account/key", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(session(here))
 	// Another device ends this session after the request was let through.
-	if err := s.sessions.End(t.Context(), who.session.ID, who.user.ID); err != nil {
+	if err := s.sessions.End(t.Context(), s.actor(t), who.session.ID, who.user.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -233,5 +243,155 @@ func TestAccountChangesKeepTheTokensTablePage(t *testing.T) {
 	rec := s.postForKey(t, "/account/key", page, here)
 	if !strings.Contains(rec.Body.String(), `<a href="/account?tokens.page=2" class="btn btn-primary btn-sm">Continue</a>`) {
 		t.Error("Continue after a new key does not lead back to the tokens table's page")
+	}
+}
+
+func TestTheReplaceKeyFormCarriesTheUsersVersion(t *testing.T) {
+	s := newSite(t)
+	_, here := s.setUp(t)
+	version := s.userOf(t, here).Version
+
+	body := s.do(t, http.MethodGet, "/account", nil, here).Body.String()
+
+	want := `<input type="hidden" name="version" value="` + strconv.FormatInt(version, 10) + `">`
+	form, _, _ := strings.Cut(body[strings.Index(body, `action="/account/key"`):], "</form>")
+	if !strings.Contains(form, want) {
+		t.Errorf("replace key form = %s, want %s", form, want)
+	}
+}
+
+func TestAStaleReplaceKeyFormIsRefusedAndChangesNothing(t *testing.T) {
+	s := newSite(t)
+	oldKey, here := s.setUp(t)
+	other := s.signIn(t, rootName, oldKey)
+	stale := s.userOf(t, here).Version
+
+	// Another change to the account lands after the page was read.
+	rec := s.do(t, http.MethodPost, "/account/key", url.Values{}, other)
+	keyIn(t, s.followToKey(t, rec, other))
+	if s.userOf(t, other).Version == stale {
+		t.Fatal("the version did not move")
+	}
+	before := s.userOf(t, other)
+
+	rec = s.do(t, http.MethodPost, "/account/key", url.Values{"version": {strconv.FormatInt(stale, 10)}}, other)
+
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/account" || refusalCookieIn(rec) == nil {
+		t.Fatalf("got %d to %q, want a refusal to /account", rec.Code, rec.Header().Get("Location"))
+	}
+	page := s.doWith(t, http.MethodGet, "/account", nil, session(other), refusalCookieIn(rec))
+	if !inErrorToast(page.Body.String(), accountStale) {
+		t.Errorf("the account page does not say %q in a toast", accountStale)
+	}
+	if got := s.userOf(t, other); got != before {
+		t.Errorf("user = %+v, want it unchanged at %+v", got, before)
+	}
+}
+
+func TestReplacingTheOwnKeyRecordsOneActionWithTheSessionsItEnds(t *testing.T) {
+	tests := []struct {
+		name string
+		// others is how many other live sessions the account has.
+		others int
+	}{
+		{name: "with two other live sessions", others: 2},
+		{name: "with no other session"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t)
+			key, here := s.setUp(t)
+			var otherIDs []int64
+			for range tt.others {
+				other := s.signIn(t, rootName, key)
+				_, sess, err := s.sessions.Lookup(t.Context(), other)
+				if err != nil {
+					t.Fatal(err)
+				}
+				otherIDs = append(otherIDs, sess.ID)
+			}
+			// One session that ended before is no effect of the change.
+			gone := s.signIn(t, rootName, key)
+			if _, sess, err := s.sessions.Lookup(t.Context(), gone); err != nil {
+				t.Fatal(err)
+			} else if err := s.sessions.End(t.Context(), s.actor(t), sess.ID, sess.UserID); err != nil {
+				t.Fatal(err)
+			}
+			user, sess, err := s.sessions.Lookup(t.Context(), here)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := s.lastActionID(t)
+
+			rec := s.postForKey(t, "/account/key", url.Values{}, here)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("replace key = %d, want 200", rec.Code)
+			}
+			rows := s.auditRows(t)
+			version := s.userOf(t, here).Version
+			expected := auditRow{
+				UserID:     user.ID,
+				Via:        audit.ViaSession,
+				SessionID:  sql.NullInt64{Int64: sess.ID, Valid: true},
+				Address:    sql.NullString{String: "192.0.2.1", Valid: true},
+				Action:     "user.replace_key",
+				Resource:   "users",
+				ResourceID: user.ID,
+				Version:    sql.NullInt64{Int64: version, Valid: true},
+			}
+			if got := rows[len(rows)-1]; len(rows) != int(before)+1 || !reflect.DeepEqual(got, expected) {
+				t.Errorf("audit rows = %+v, want one more row %+v", rows, expected)
+			}
+			effects, subjects := s.auditAfter(t, before)
+			var expectedEffects []effectRow
+			for _, id := range otherIDs {
+				expectedEffects = append(expectedEffects, effectRow{"session.ended", "sessions", id})
+			}
+			slices.SortFunc(effects, func(x, y effectRow) int { return cmp.Compare(x.ResourceID, y.ResourceID) })
+			if !slices.Equal(effects, expectedEffects) {
+				t.Errorf("effects = %+v, want %+v", effects, expectedEffects)
+			}
+			if len(subjects) != 0 {
+				t.Errorf("subjects = %+v, want none", subjects)
+			}
+		})
+	}
+}
+
+func TestAKeyReplacementThatIsRefusedRecordsNothing(t *testing.T) {
+	tests := []struct {
+		name string
+		form func(version int64) url.Values
+		// expected is the status of the answer.
+		expected int
+	}{
+		{
+			name:     "a version that no longer matches",
+			form:     func(version int64) url.Values { return url.Values{"version": {strconv.FormatInt(version+1, 10)}} },
+			expected: http.StatusSeeOther,
+		},
+		{
+			name:     "a version that is not a number",
+			form:     func(int64) url.Values { return url.Values{"version": {"x"}} },
+			expected: http.StatusBadRequest,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t)
+			key, here := s.setUp(t)
+			s.signIn(t, rootName, key)
+			before := s.userTableCounts(t)
+
+			rec := s.do(t, http.MethodPost, "/account/key", tt.form(s.userOf(t, here).Version), here)
+
+			if rec.Code != tt.expected {
+				t.Errorf("status = %d, want %d", rec.Code, tt.expected)
+			}
+			if got := s.userTableCounts(t); !reflect.DeepEqual(got, before) {
+				t.Errorf("row counts = %v, want %v", got, before)
+			}
+		})
 	}
 }

@@ -1,13 +1,19 @@
 package web
 
 import (
+	"database/sql"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/AhmdSkr/invend/internal/audit"
 )
 
 func TestEveryPageLeadsToSetupUntilRootExists(t *testing.T) {
@@ -205,5 +211,135 @@ func TestSetupCodeGuessesAreThrottled(t *testing.T) {
 	wantWaitSaid(t, rec)
 	if countUsers(t, s) != 0 {
 		t.Error("a throttled attempt created root")
+	}
+}
+
+func TestSetupRecordsOneActionAtTheSessionItOpens(t *testing.T) {
+	tests := []struct {
+		name      string
+		isTrusted bool
+		header    string
+		// expected is the address the throttle counts the request against.
+		expected string
+	}{
+		{name: "a direct request", expected: "192.0.2.1"},
+		{name: "a client behind a trusted proxy", isTrusted: true, header: "198.51.100.9", expected: "198.51.100.9"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t)
+			if tt.isTrusted {
+				// httptest requests come from 192.0.2.1.
+				s.site.trusted = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+				s.forwardedFor(tt.header)
+			}
+
+			_, token := s.setUp(t)
+
+			user, sess, err := s.sessions.Lookup(t.Context(), token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected := []auditRow{{
+				UserID:     user.ID,
+				Via:        audit.ViaSetup,
+				SessionID:  sql.NullInt64{Int64: sess.ID, Valid: true},
+				Address:    sql.NullString{String: tt.expected, Valid: true},
+				Action:     "setup",
+				Resource:   "users",
+				ResourceID: user.ID,
+				Version:    sql.NullInt64{Int64: 1, Valid: true},
+			}}
+			if got := s.auditRows(t); !reflect.DeepEqual(got, expected) {
+				t.Errorf("audit rows = %+v, want %+v", got, expected)
+			}
+			effects, subjects := s.auditAfter(t, 0)
+			if expectedEffects := []effectRow{{"currency.set", "currency", 1}}; !slices.Equal(effects, expectedEffects) {
+				t.Errorf("effects = %+v, want %+v", effects, expectedEffects)
+			}
+			if len(subjects) != 0 {
+				t.Errorf("subjects = %+v, want none", subjects)
+			}
+		})
+	}
+}
+
+func TestARefusedSetupRecordsNothing(t *testing.T) {
+	tests := []struct {
+		name string
+		form func(code string) url.Values
+		// isDone finishes a first setup before the request.
+		isDone bool
+		// isPastShortcut sends the request past the check for a finished
+		// setup, as one already under way would be.
+		isPastShortcut bool
+	}{
+		{name: "a wrong code", form: func(string) url.Values {
+			return url.Values{"code": {"WRONGWRONGWRONGWRONG"}, "username": {"second"}, "currency": {"USD"}}
+		}},
+		{name: "a bad username", form: func(code string) url.Values {
+			return url.Values{"code": {code}, "username": {"two words"}, "currency": {"USD"}}
+		}},
+		{name: "an unknown currency", form: func(code string) url.Values {
+			return url.Values{"code": {code}, "username": {"second"}, "currency": {"ZZZ"}}
+		}},
+		{name: "a setup that is already done", isDone: true, form: func(code string) url.Values {
+			return url.Values{"code": {code}, "username": {"second"}, "currency": {"USD"}}
+		}},
+		{name: "a used code", isDone: true, isPastShortcut: true, form: func(code string) url.Values {
+			return url.Values{"code": {code}, "username": {"second"}, "currency": {"USD"}}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t)
+			code := s.setupCode(t)
+			if tt.isDone {
+				s.setUp(t)
+			}
+			before := s.userTableCounts(t)
+			before["currency"] = s.tableCount(t, "currency")
+			if tt.isPastShortcut {
+				s.site.setup.done.Store(false)
+			}
+
+			rec := s.do(t, http.MethodPost, "/setup", tt.form(code), "")
+
+			if sessionCookieIn(rec) != nil {
+				t.Error("a refused setup signed in")
+			}
+			got := s.userTableCounts(t)
+			got["currency"] = s.tableCount(t, "currency")
+			if !reflect.DeepEqual(got, before) {
+				t.Errorf("row counts = %v, want %v", got, before)
+			}
+		})
+	}
+}
+
+func TestASetupWhoseAuditRowCannotBeWrittenLeavesNothingAndKeepsTheCode(t *testing.T) {
+	for _, table := range []string{"action_audit", "system_audit"} {
+		t.Run(table+" refusing rows", func(t *testing.T) {
+			s := newSite(t)
+			code := s.setupCode(t)
+			if _, err := s.db.ExecContext(t.Context(), "CREATE TRIGGER test_refuses BEFORE INSERT ON "+table+
+				" BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
+				t.Fatal(err)
+			}
+
+			rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {code}, "username": {rootName}, "currency": {"USD"}}, "")
+
+			if rec.Code != http.StatusInternalServerError || sessionCookieIn(rec) != nil {
+				t.Errorf("got %d with a session cookie %v, want 500 and none", rec.Code, sessionCookieIn(rec) != nil)
+			}
+			for _, name := range []string{"users", "sessions", "currency", "action_audit", "system_audit"} {
+				if n := s.tableCount(t, name); n != 0 {
+					t.Errorf("%d rows left in %s, want none", n, name)
+				}
+			}
+			if s.site.setup.done.Load() {
+				t.Error("a failed setup finished setup")
+			}
+		})
 	}
 }

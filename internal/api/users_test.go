@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -36,7 +37,14 @@ func TestMeDescribesTheCallerAndItsToken(t *testing.T) {
 	f.root()
 	ann := f.user("ann")
 	never, neverTok := f.token(ann, auth.ScopeRead)
-	expiringTok, expiring, err := f.tokens.Create(t.Context(), ann, "short", auth.ScopeReadWrite, auth.Expiry30Days)
+	expiringTok, expiring, err := f.tokens.Create(
+		t.Context(),
+		f.actor(),
+		ann,
+		"short",
+		auth.ScopeReadWrite,
+		auth.Expiry30Days,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,12 +88,13 @@ func TestListUsersPagesThroughEveryUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.users.Deactivate(t.Context(), everyone[2].ID); err != nil { // bob
+	if err := f.users.Deactivate(t.Context(), f.actor(), everyone[2].ID, versionOf(t, f.users, everyone[2].ID)); err != nil { // bob
 		t.Fatal(err)
 	}
 
 	var names []string
 	var deactivated []string
+	versions := map[string]float64{}
 	pages := 0
 	for target := "/api/v1/users?limit=2"; target != ""; pages++ {
 		if pages > 5 {
@@ -96,6 +105,7 @@ func TestListUsersPagesThroughEveryUser(t *testing.T) {
 		for _, item := range items {
 			u := item.(map[string]any)
 			names = append(names, u["name"].(string))
+			versions[u["name"].(string)], _ = u["version"].(float64)
 			at, present := u["deactivated_at"]
 			if !present {
 				t.Errorf("%v has no deactivated_at", u)
@@ -116,6 +126,9 @@ func TestListUsersPagesThroughEveryUser(t *testing.T) {
 	}
 	if !slices.Equal(deactivated, []string{"bob"}) {
 		t.Errorf("deactivated = %v, want [bob]", deactivated)
+	}
+	if want := map[string]float64{"root": 1, "carol": 1, "bob": 2, "alice": 1, "dave": 1}; !maps.Equal(versions, want) {
+		t.Errorf("versions = %v, want %v", versions, want)
 	}
 	if pages != 3 {
 		t.Errorf("pages = %d, want 3", pages)
@@ -151,11 +164,18 @@ func TestGetUserReturnsOneUser(t *testing.T) {
 	root := f.root()
 	ann := f.user("ann")
 	secret, _ := f.token(root, auth.ScopeRead)
-	if err := f.users.Deactivate(t.Context(), ann.ID); err != nil {
+	if err := f.users.Deactivate(t.Context(), f.actor(), ann.ID, versionOf(t, f.users, ann.ID)); err != nil {
 		t.Fatal(err)
 	}
 
-	body := readJSON(t, f.get("/api/v1/users/"+itoa(root.ID), secret))
+	rec := f.get("/api/v1/users/"+itoa(root.ID), secret)
+	if got := rec.Header().Get("ETag"); got != `"1"` {
+		t.Errorf("root's ETag = %q, want its version 1, quoted", got)
+	}
+	body := readJSON(t, rec)
+	if body["version"] != float64(1) {
+		t.Errorf("root's version = %v, want 1", body["version"])
+	}
 	if body["id"] != float64(root.ID) || body["name"] != "root" || body["is_root"] != true {
 		t.Errorf("root = %v", body)
 	}
@@ -163,13 +183,28 @@ func TestGetUserReturnsOneUser(t *testing.T) {
 		t.Errorf("root's deactivated_at = %v (present %v), want null", at, present)
 	}
 
-	body = readJSON(t, f.get("/api/v1/users/"+itoa(ann.ID), secret))
-	if body["name"] != "ann" || body["is_root"] != false {
-		t.Errorf("ann = %v", body)
+	rec = f.get("/api/v1/users/"+itoa(ann.ID), secret)
+	// Deactivating was the one change since ann was made.
+	if got := rec.Header().Get("ETag"); got != `"2"` {
+		t.Errorf("ann's ETag = %q, want its version 2, quoted", got)
+	}
+	body = readJSON(t, rec)
+	if body["name"] != "ann" || body["is_root"] != false || body["version"] != float64(2) {
+		t.Errorf("ann = %v, want version 2", body)
 	}
 	for _, field := range []string{"created_at", "deactivated_at"} {
 		if s, _ := body[field].(string); !utcSecond.MatchString(s) {
 			t.Errorf("%s = %v, want RFC 3339 in UTC", field, body[field])
 		}
 	}
+}
+
+// versionOf is the version users holds id at now.
+func versionOf(t *testing.T, users *auth.Users, id int64) int64 {
+	t.Helper()
+	user, err := users.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user.Version
 }

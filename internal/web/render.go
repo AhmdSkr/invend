@@ -30,7 +30,9 @@ func newRenderer(fsys fs.FS, static *staticFiles) (*renderer, error) {
 		// them into the reader's zone, and an unlabelled time would mislead.
 		"when":    func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04") + " UTC" },
 		"rfc3339": func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-		"year":    func() int { return time.Now().Year() },
+		// The whole date and time, for a title over a shorter time.
+		"fullWhen": func(t time.Time) string { return t.UTC().Format("Monday 2 January 2006, 15:04") + " UTC" },
+		"year":     func() int { return time.Now().Year() },
 	}
 	shells, err := template.New("").Funcs(funcs).ParseFS(fsys, "templates/shell/*.html")
 	if err != nil {

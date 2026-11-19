@@ -105,7 +105,7 @@
             <dialog id="rename-{{.ID}}" class="modal" aria-labelledby="rename-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="rename-{{.ID}}-title" class="text-lg font-bold">Rename user</h3>
-                <form method="post" action="/users/{{.ID}}/rename" class="fieldset pt-2">{{template "users-page-field" $.Pager.Page}}
+                <form method="post" action="/users/{{.ID}}/rename" class="fieldset pt-2">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}">
                   <label for="rename-{{.ID}}-name" class="fieldset-legend break-words">New name for {{.Name}}</label>
                   <input type="text" id="rename-{{.ID}}-name" name="username" value="{{.Name}}" autocomplete="off" autocapitalize="none" spellcheck="false"
                          maxlength="32" required autofocus class="input w-full">
@@ -125,7 +125,7 @@
                 <p class="py-4 break-words">{{.Name}} gets a new key, and their current one stops working and signs them out everywhere. Their API tokens are revoked.</p>
                 <div class="modal-action">
                   <button type="button" command="close" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm">Cancel</button>
-                  <form method="post" action="/users/{{.ID}}/key">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+                  <form method="post" action="/users/{{.ID}}/key">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
                 </div>
               </div>
               <form method="dialog" class="modal-backdrop"><button>Close</button></form>
@@ -139,7 +139,7 @@
                 <p class="py-4 break-words">{{.Name}} is signed out everywhere, their API tokens are revoked, and they can't sign in until reactivated.</p>
                 <div class="modal-action">
                   <button type="button" command="close" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
-                  <form method="post" action="/users/{{.ID}}/deactivate">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+                  <form method="post" action="/users/{{.ID}}/deactivate">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
                 </div>
               </div>
               <form method="dialog" class="modal-backdrop"><button>Close</button></form>
@@ -152,7 +152,7 @@
                 <p class="py-4 break-words">{{.Name}} gets a new key to sign in with. Their old key and their API tokens stay invalid.</p>
                 <div class="modal-action">
                   <button type="button" command="close" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
-                  <form method="post" action="/users/{{.ID}}/reactivate">{{template "users-page-field" $.Pager.Page}}<button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+                  <form method="post" action="/users/{{.ID}}/reactivate">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
                 </div>
               </div>
               <form method="dialog" class="modal-backdrop"><button>Close</button></form>

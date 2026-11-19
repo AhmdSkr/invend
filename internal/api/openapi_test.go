@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/AhmdSkr/invend/internal/audit"
 )
 
 // openAPIDoc is the part of the document the tests read.
@@ -154,5 +156,30 @@ func TestOpenAPIDocumentIsServedWithoutAToken(t *testing.T) {
 	}
 	if !bytes.Equal(rec.Body.Bytes(), openAPIDocument) {
 		t.Error("the body is not the embedded document")
+	}
+}
+
+func TestOpenAPIDocumentListsEveryAuditResource(t *testing.T) {
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name   string `json:"name"`
+				Schema struct {
+					Enum []string `json:"enum"`
+				} `json:"schema"`
+			} `json:"parameters"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(openAPIDocument, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var enum []string
+	for _, p := range doc.Paths["/audit"]["get"].Parameters {
+		if p.Name == "resource" {
+			enum = p.Schema.Enum
+		}
+	}
+	if got, want := slices.Sorted(slices.Values(enum)), audit.Resources(); !slices.Equal(got, want) {
+		t.Errorf("resource enum = %v, want %v", got, want)
 	}
 }

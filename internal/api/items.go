@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/currency"
 )
@@ -28,6 +29,7 @@ type itemBody struct {
 	SellingPrice *string  `json:"selling_price"`
 	Currency     *string  `json:"currency"`
 	HasImage     bool     `json:"has_image"`
+	ImageID      *int64   `json:"image_id"`
 	ArchivedAt   *string  `json:"archived_at"`
 	CreatedAt    string   `json:"created_at"`
 	UpdatedAt    string   `json:"updated_at"`
@@ -81,6 +83,7 @@ type currencyBody struct {
 	Code     string `json:"code"`
 	Decimals int    `json:"decimals"`
 	Symbol   string `json:"symbol"`
+	Version  int64  `json:"version"`
 }
 
 // fieldProblem is one refused field of a 422 problem.
@@ -155,7 +158,7 @@ func (a *api) createItem(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &in); err != nil {
 		return err
 	}
-	item, err := a.o.Items.Create(r.Context(), catalog.NewItem{
+	item, err := a.o.Items.Create(r.Context(), a.actorOf(r), catalog.NewItem{
 		SKU:          in.SKU,
 		Name:         in.Name,
 		Description:  in.Description,
@@ -205,7 +208,7 @@ func (a *api) patchItem(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errNotFound
 	}
-	item, err := a.o.Items.Patch(r.Context(), id, catalog.Patch{
+	item, err := a.o.Items.Patch(r.Context(), a.actorOf(r), id, catalog.Patch{
 		SKU:          in.SKU.c,
 		Name:         in.Name.c,
 		Description:  in.Description.c,
@@ -221,21 +224,26 @@ func (a *api) patchItem(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *api) archiveItem(w http.ResponseWriter, r *http.Request) error {
-	return setArchived(w, r, a.o.Items.Archive)
+	return setArchived(w, r, a.actorOf(r), a.o.Items.Archive)
 }
 
 func (a *api) unarchiveItem(w http.ResponseWriter, r *http.Request) error {
-	return setArchived(w, r, a.o.Items.Unarchive)
+	return setArchived(w, r, a.actorOf(r), a.o.Items.Unarchive)
 }
 
 // setArchived runs archive or unarchive on the item in the path and answers
 // 204 with its new ETag.
-func setArchived(w http.ResponseWriter, r *http.Request, set func(context.Context, int64) (catalog.Item, error)) error {
+func setArchived(
+	w http.ResponseWriter,
+	r *http.Request,
+	who audit.Actor,
+	set func(context.Context, audit.Actor, int64) (catalog.Item, error),
+) error {
 	id, ok := itemID(r)
 	if !ok {
 		return errNotFound
 	}
-	item, err := set(r.Context(), id)
+	item, err := set(r.Context(), who, id)
 	if err != nil {
 		return itemProblem(err)
 	}
@@ -253,10 +261,12 @@ func (a *api) getCurrency(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	w.Header().Set("ETag", etag(setting.Version))
 	return writeJSON(w, currencyBody{
 		Code:     setting.Currency.Code,
 		Decimals: setting.Currency.Exponent,
 		Symbol:   setting.Symbol,
+		Version:  setting.Version,
 	})
 }
 
@@ -303,6 +313,7 @@ func newItemBody(item catalog.Item, cur *currency.Currency) (itemBody, error) {
 		Category:    optionalText(item.Category),
 		Tags:        item.Tags,
 		HasImage:    item.HasImage,
+		ImageID:     item.ImageID,
 		ArchivedAt:  optionalTimestamp(item.ArchivedAt),
 		CreatedAt:   timestamp(item.CreatedAt),
 		UpdatedAt:   timestamp(item.UpdatedAt),

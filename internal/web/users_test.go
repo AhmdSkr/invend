@@ -141,7 +141,7 @@ func TestUsersPageListsAndPagesForRoot(t *testing.T) {
 	rootKey, root := s.setUp(t)
 	rootID := s.userID(t, rootName, rootKey)
 	for i := range 22 {
-		if _, _, err := s.site.users.Add(t.Context(), fmt.Sprintf("user%02d", i)); err != nil {
+		if _, _, err := s.site.users.Add(t.Context(), s.actor(t), fmt.Sprintf("user%02d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -185,7 +185,7 @@ func TestUsersPageListsUsersByID(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	for _, name := range []string{"zed", "Bea", "amy"} {
-		if _, _, err := s.site.users.Add(t.Context(), name); err != nil {
+		if _, _, err := s.site.users.Add(t.Context(), s.actor(t), name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -228,7 +228,7 @@ var renameDialog = regexp.MustCompile(
 		`<dialog id="rename-(\d+)" class="modal" aria-labelledby="rename-(\d+)-title">\s*` +
 		`<div class="modal-box[^"]*">\s*` +
 		`<h3 id="rename-\d+-title" class="[^"]*">Rename user</h3>\s*` +
-		`<form method="post" action="/users/(\d+)/rename"[^>]*><input type="hidden" name="users\.page" value="\d+">\s*` +
+		`<form method="post" action="/users/(\d+)/rename"[^>]*><input type="hidden" name="users\.page" value="\d+"><input type="hidden" name="version" value="\d+">\s*` +
 		`<label for="rename-(\d+)-name" class="[^"]*">New name for ([^<]+)</label>\s*` +
 		`<input type="text" id="rename-(\d+)-name" name="username" value="([^"]*)"[^>]*required[^>]*>\s*` +
 		`<div class="modal-action">\s*` +
@@ -596,7 +596,14 @@ func TestIssuingAUserANewKey(t *testing.T) {
 	rootID := s.userID(t, rootName, rootKey)
 	clerkID, oldKey := s.addUser(t, root, "clerk")
 	clerk := s.signIn(t, "clerk", oldKey)
-	_, secret, err := s.tokens.Create(t.Context(), s.userOf(t, clerk), "sync", auth.ScopeRead, auth.ExpiryNone)
+	_, secret, err := s.tokens.Create(
+		t.Context(),
+		s.actor(t),
+		s.userOf(t, clerk),
+		"sync",
+		auth.ScopeRead,
+		auth.ExpiryNone,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +666,7 @@ func TestUserChangesReturnToTheirPage(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	for i := range 22 {
-		if _, _, err := s.site.users.Add(t.Context(), fmt.Sprintf("user%02d", i)); err != nil {
+		if _, _, err := s.site.users.Add(t.Context(), s.actor(t), fmt.Sprintf("user%02d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -779,4 +786,107 @@ func TestRenameFocusesTheName(t *testing.T) {
 	if n := strings.Count(body, "autofocus"); n != 1 {
 		t.Errorf("%d autofocus attributes, want only the rename field's", n)
 	}
+}
+
+// Every form that changes a user sends the version the page was read at.
+func TestUserFormsCarryTheUsersVersion(t *testing.T) {
+	body := renderPage(t, usersPage{viewer: viewer{Username: rootName, IsRoot: true}, Users: []auth.User{
+		{ID: 1, Name: rootName, IsRoot: true, CreatedAt: signedIn, KeyIssuedAt: signedIn, Version: 11},
+		{ID: 7, Name: "alice", CreatedAt: signedIn, KeyIssuedAt: signedIn, Version: 5},
+		{ID: 9, Name: "carol", CreatedAt: signedIn, KeyIssuedAt: signedIn, DeactivatedAt: signedIn, Version: 8},
+	}}).Body.String()
+
+	tests := []struct {
+		name   string
+		action string
+		want   string
+	}{
+		{name: "rename", action: userPath(7, "rename"), want: "5"},
+		{name: "new key", action: userPath(7, "key"), want: "5"},
+		{name: "deactivate", action: userPath(7, "deactivate"), want: "5"},
+		{name: "reactivate", action: userPath(9, "reactivate"), want: "8"},
+		{name: "rename of another row", action: userPath(9, "rename"), want: "8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			form := regexp.MustCompile(`(?s)<form method="post" action="` + regexp.QuoteMeta(tt.action) + `"[^>]*>(.*?)</form>`)
+			m := form.FindStringSubmatch(body)
+			if m == nil {
+				t.Fatalf("no form posting to %s", tt.action)
+			}
+			if !strings.Contains(m[1], `<input type="hidden" name="version" value="`+tt.want+`">`) {
+				t.Errorf("form %s = %s, want a hidden version %s", tt.action, m[1], tt.want)
+			}
+		})
+	}
+	// Root's row has none of these forms.
+	if strings.Contains(body, `action="/users/1/`) {
+		t.Error("root has a change form")
+	}
+}
+
+// A form read before another change is refused with a toast and changes
+// nothing, whichever change it asks for.
+func TestAStaleUserFormIsRefusedAndChangesNothing(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	clerkID, clerkKey := s.addUser(t, root, "clerk")
+	stale := s.storedUser(t, clerkID).Version
+	// Someone else renames the user after the page was read.
+	if err := s.site.users.Rename(t.Context(), s.actor(t), clerkID, "cashier", stale); err != nil {
+		t.Fatal(err)
+	}
+	now := s.storedUser(t, clerkID)
+
+	tests := []struct {
+		name   string
+		action string
+		form   url.Values
+	}{
+		{name: "rename", action: "rename", form: url.Values{"username": {"teller"}}},
+		{name: "new key", action: "key", form: url.Values{}},
+		{name: "deactivate", action: "deactivate", form: url.Values{}},
+		{name: "reactivate", action: "reactivate", form: url.Values{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.form.Set("version", strconv.FormatInt(stale, 10))
+			rec := s.do(t, http.MethodPost, userPath(clerkID, tt.action), tt.form, root)
+
+			s.wantRefused(t, rec, root, "/users", userStale)
+			if got := s.storedUser(t, clerkID); got != now {
+				t.Errorf("user = %+v, want it unchanged at %+v", got, now)
+			}
+			s.signIn(t, "cashier", clerkKey) // the key was not replaced
+		})
+	}
+}
+
+// A form with no version, or one no page could have sent, is not read.
+func TestAUserFormWithoutAVersionIsRefused(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	clerkID, _ := s.addUser(t, root, "clerk")
+
+	for _, version := range []string{"", "x", "0", "-1"} {
+		t.Run("version "+version, func(t *testing.T) {
+			form := url.Values{"username": {"cashier"}, "version": {version}}
+			if rec := s.do(t, http.MethodPost, userPath(clerkID, "rename"), form, root); rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400", rec.Code)
+			}
+		})
+	}
+	if got := s.storedUser(t, clerkID).Name; got != "clerk" {
+		t.Errorf("name = %q, want it unchanged", got)
+	}
+}
+
+// storedUser reads user id as it is stored now.
+func (s *testSite) storedUser(t *testing.T, id int64) auth.User {
+	t.Helper()
+	user, err := s.site.users.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user
 }

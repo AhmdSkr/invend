@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/currency"
 	"github.com/AhmdSkr/invend/internal/db"
 )
@@ -16,8 +17,16 @@ func openDB(t *testing.T) *db.DB {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { d.Close() })
+	_, err = d.ExecContext(t.Context(),
+		"INSERT INTO users (id, name, key_hash, is_root, created_at, key_issued_at) VALUES (1, 'root', zeroblob(32), 1, 0, 0)")
+	if err != nil {
+		t.Fatalf("add user: %v", err)
+	}
 	return d
 }
+
+// actor is who the store's writes are made as; openDB holds their user.
+var actor = audit.Actor{UserID: 1, Via: audit.ViaSession, SessionID: ptr(int64(10)), Address: "203.0.113.5"}
 
 // storePrice puts a priced item straight into the database.
 func storePrice(t *testing.T, d *db.DB) {
@@ -32,7 +41,7 @@ func storePrice(t *testing.T, d *db.DB) {
 // mustSetCode sets code and returns the stored setting.
 func mustSetCode(t *testing.T, c *Currency, code string, version int64) CurrencySetting {
 	t.Helper()
-	got, err := c.SetCode(t.Context(), code, version)
+	got, err := c.SetCode(t.Context(), actor, code, version)
 	if err != nil {
 		t.Fatalf("SetCode(%q, %d): %v", code, version, err)
 	}
@@ -80,7 +89,7 @@ func TestFirstSetCodeStoresTheCodesDefaultSymbol(t *testing.T) {
 
 func TestSetCodeRefusesAnUnknownCode(t *testing.T) {
 	c := NewCurrency(openDB(t))
-	if _, err := c.SetCode(t.Context(), "XYZ", 0); !errors.Is(err, currency.ErrUnknownCode) {
+	if _, err := c.SetCode(t.Context(), actor, "XYZ", 0); !errors.Is(err, currency.ErrUnknownCode) {
 		t.Errorf("SetCode = %v, want currency.ErrUnknownCode", err)
 	}
 	if _, err := c.Get(t.Context()); !errors.Is(err, ErrNoCurrency) {
@@ -91,14 +100,14 @@ func TestSetCodeRefusesAnUnknownCode(t *testing.T) {
 func TestSetCodeAgainWhileNoPriceIsStored(t *testing.T) {
 	c := NewCurrency(openDB(t))
 	usd := mustSetCode(t, c, "USD", 0)
-	renamed, err := c.SetSymbol(t.Context(), "US$", usd.Version)
+	renamed, err := c.SetSymbol(t.Context(), actor, "US$", usd.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	same := mustSetCode(t, c, "usd", renamed.Version)
-	if same.Symbol != "US$" || same.Version != renamed.Version+1 {
-		t.Errorf("setting the same code = %+v, want symbol US$ kept and version %d", same, renamed.Version+1)
+	if same != renamed {
+		t.Errorf("setting the same code = %+v, want %+v unchanged", same, renamed)
 	}
 
 	jpy := mustSetCode(t, c, "JPY", same.Version)
@@ -115,7 +124,7 @@ func TestSetCodeIsRefusedOnceAPriceIsStored(t *testing.T) {
 	usd := mustSetCode(t, c, "USD", 0)
 	storePrice(t, d)
 
-	if _, err := c.SetCode(t.Context(), "EUR", usd.Version); !errors.Is(err, ErrPricesStored) {
+	if _, err := c.SetCode(t.Context(), actor, "EUR", usd.Version); !errors.Is(err, ErrPricesStored) {
 		t.Errorf("SetCode = %v, want ErrPricesStored", err)
 	}
 	priced := usd
@@ -124,8 +133,8 @@ func TestSetCodeIsRefusedOnceAPriceIsStored(t *testing.T) {
 
 	// The code it already has changes nothing a price depends on.
 	same := mustSetCode(t, c, "USD", usd.Version)
-	if same.Currency != usd.Currency || same.Version != usd.Version+1 {
-		t.Errorf("setting the same code = %+v, want USD at version %d", same, usd.Version+1)
+	if same.Currency != usd.Currency || same.Version != usd.Version {
+		t.Errorf("setting the same code = %+v, want USD kept at version %d", same, usd.Version)
 	}
 }
 
@@ -136,7 +145,7 @@ func TestHasPricesSaysWhetherAPriceIsStored(t *testing.T) {
 	if usd.HasPrices {
 		t.Error("SetCode with no price stored says HasPrices")
 	}
-	symbol, err := c.SetSymbol(t.Context(), "US$", usd.Version)
+	symbol, err := c.SetSymbol(t.Context(), actor, "US$", usd.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +162,7 @@ func TestHasPricesSaysWhetherAPriceIsStored(t *testing.T) {
 	if !got.HasPrices {
 		t.Error("Get with a price stored says no HasPrices")
 	}
-	symbol, err = c.SetSymbol(t.Context(), "$", got.Version)
+	symbol, err = c.SetSymbol(t.Context(), actor, "$", got.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +190,7 @@ func TestSetCodeRefusesAStaleVersion(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := c.SetCode(t.Context(), "GBP", tt.version); !errors.Is(err, ErrStale) {
+			if _, err := c.SetCode(t.Context(), actor, "GBP", tt.version); !errors.Is(err, ErrStale) {
 				t.Errorf("SetCode = %v, want ErrStale", err)
 			}
 			wantStored(t, c, eur)
@@ -191,7 +200,7 @@ func TestSetCodeRefusesAStaleVersion(t *testing.T) {
 
 func TestSetCodeWithAVersionButNoCurrencyIsStale(t *testing.T) {
 	c := NewCurrency(openDB(t))
-	if _, err := c.SetCode(t.Context(), "USD", 1); !errors.Is(err, ErrStale) {
+	if _, err := c.SetCode(t.Context(), actor, "USD", 1); !errors.Is(err, ErrStale) {
 		t.Errorf("SetCode = %v, want ErrStale", err)
 	}
 }
@@ -218,7 +227,7 @@ func TestSetSymbolChecksTheSymbol(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := NewCurrency(openDB(t))
 			usd := mustSetCode(t, c, "USD", 0)
-			got, err := c.SetSymbol(t.Context(), tt.symbol, usd.Version)
+			got, err := c.SetSymbol(t.Context(), actor, tt.symbol, usd.Version)
 			if !tt.ok {
 				if !errors.Is(err, ErrInvalidSymbol) {
 					t.Errorf("SetSymbol(%q) = %v, want ErrInvalidSymbol", tt.symbol, err)
@@ -244,18 +253,18 @@ func TestSetSymbolAnyTimeButNotStale(t *testing.T) {
 	usd := mustSetCode(t, c, "USD", 0)
 	storePrice(t, d)
 
-	got, err := c.SetSymbol(t.Context(), "US$", usd.Version)
+	got, err := c.SetSymbol(t.Context(), actor, "US$", usd.Version)
 	if err != nil {
 		t.Fatalf("SetSymbol with a price stored: %v", err)
 	}
-	if _, err := c.SetSymbol(t.Context(), "$", usd.Version); !errors.Is(err, ErrStale) {
+	if _, err := c.SetSymbol(t.Context(), actor, "$", usd.Version); !errors.Is(err, ErrStale) {
 		t.Errorf("SetSymbol at an old version = %v, want ErrStale", err)
 	}
 	wantStored(t, c, got)
 }
 
 func TestSetSymbolWithNoCurrencySet(t *testing.T) {
-	if _, err := NewCurrency(openDB(t)).SetSymbol(t.Context(), "$", 1); !errors.Is(err, ErrNoCurrency) {
+	if _, err := NewCurrency(openDB(t)).SetSymbol(t.Context(), actor, "$", 1); !errors.Is(err, ErrNoCurrency) {
 		t.Errorf("SetSymbol = %v, want ErrNoCurrency", err)
 	}
 }

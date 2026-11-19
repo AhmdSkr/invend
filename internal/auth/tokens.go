@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/db"
 )
 
@@ -31,10 +33,14 @@ var (
 	listTokensSQL string
 	//go:embed queries/revoke_token.sql
 	revokeTokenSQL string
+	//go:embed queries/token_exists.sql
+	tokenExistsSQL string
 	//go:embed queries/revoke_all_tokens.sql
 	revokeAllTokensSQL string
 	//go:embed queries/prune_tokens.sql
 	pruneTokensSQL string
+	//go:embed queries/token_refs.sql
+	tokenRefsSQL string
 )
 
 // tokenPrefix marks a string as an Invend API token, so one that leaks is
@@ -163,7 +169,9 @@ func NewTokens(d *db.DB) *Tokens { return &Tokens{db: d} }
 // requests at once cannot both take the last place.
 //
 // Tokens revoked or expired long enough ago are deleted here too.
-func (t *Tokens) Create(ctx context.Context, owner User, label string, scope Scope, expiry Expiry) (Token, string, error) {
+func (t *Tokens) Create(
+	ctx context.Context, who audit.Actor, owner User, label string, scope Scope, expiry Expiry,
+) (Token, string, error) {
 	if err := CheckLabel(label); err != nil {
 		return Token{}, "", err
 	}
@@ -202,7 +210,12 @@ func (t *Tokens) Create(ctx context.Context, owner User, label string, scope Sco
 		if live >= MaxLiveTokens {
 			return ErrTooManyTokens
 		}
-		return tx.QueryRowContext(ctx, insertTokenSQL, owner.ID, label, string(scope), hash, ms, expires).Scan(&tok.ID)
+		err = tx.QueryRowContext(ctx, insertTokenSQL, owner.ID, label, string(scope), hash, ms, expires).Scan(&tok.ID)
+		if err != nil {
+			return err
+		}
+		_, err = recordSession(ctx, tx, who, "token.create", "tokens", tok.ID)
+		return err
 	})
 	if err != nil {
 		return Token{}, "", fmt.Errorf("create token: %w", err)
@@ -297,20 +310,80 @@ func (t *Tokens) List(ctx context.Context, userID int64, offset, limit int) ([]T
 
 // Revoke revokes one of userID's tokens; it is refused from then on. It
 // returns ErrNoToken if userID has no such token, so one user cannot revoke
-// another's. Revoking again succeeds and keeps the time of the first.
-func (t *Tokens) Revoke(ctx context.Context, userID, tokenID int64) error {
-	res, err := t.db.ExecContext(ctx, revokeTokenSQL, time.Now().UnixMilli(), tokenID, userID)
+// another's. Revoking again succeeds, keeps the time of the first and records
+// nothing. When userID is not the actor, the action also names userID as its
+// subject.
+func (t *Tokens) Revoke(ctx context.Context, who audit.Actor, userID, tokenID int64) error {
+	err := inTx(ctx, t.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, revokeTokenSQL, time.Now().UnixMilli(), tokenID, userID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, tokenExistsSQL, tokenID, userID).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return ErrNoToken
+			}
+			return nil
+		}
+		rec, err := recordSession(ctx, tx, who, "token.revoke", "tokens", tokenID)
+		if err != nil {
+			return err
+		}
+		// The recorder refuses the actor as a subject, so a user revoking
+		// their own token gets no subject row.
+		if userID != who.UserID {
+			return rec.Subject(ctx, tx, userID, NoteTokenRevoked)
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("revoke token: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("revoke token: %w", err)
-	}
-	if n == 0 {
-		return ErrNoToken
 	}
 	return nil
+}
+
+// TokenRef is what names a token where it is mentioned: its label and owner.
+type TokenRef struct {
+	Label  string
+	UserID int64
+}
+
+// Refs returns the label and owner of each token in ids, read in one query.
+// A token pruned since, or never made, is not in the map.
+func (t *Tokens) Refs(ctx context.Context, ids []int64) (map[int64]TokenRef, error) {
+	refs := make(map[int64]TokenRef, len(ids))
+	if len(ids) == 0 {
+		return refs, nil
+	}
+	arg, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("read token refs: %w", err)
+	}
+	rows, err := t.db.QueryContext(ctx, tokenRefsSQL, string(arg))
+	if err != nil {
+		return nil, fmt.Errorf("read token refs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var ref TokenRef
+		if err := rows.Scan(&id, &ref.Label, &ref.UserID); err != nil {
+			return nil, fmt.Errorf("read token refs: %w", err)
+		}
+		refs[id] = ref
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read token refs: %w", err)
+	}
+	return refs, nil
 }
 
 // pruneTokens deletes tokens revoked or expired more than tokenRetention

@@ -64,6 +64,8 @@ type NewItem struct {
 	// SellingPrice is the price as typed, read in the stored currency; nil
 	// is no price. An empty string is not a price and is refused.
 	SellingPrice *string
+	// Image is the item's image, stored with it; nil is none.
+	Image []byte
 }
 
 // Change is one field of a Patch. Its zero value keeps what is stored; Set

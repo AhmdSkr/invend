@@ -43,7 +43,14 @@ func TestSignInFailuresAllLookTheSame(t *testing.T) {
 	key, root := s.setUp(t)
 	goneID, goneKey := s.addUser(t, root, "xyzzy")
 	wantRedirect(t, s.do(t, http.MethodPost, userPath(goneID, "deactivate"), url.Values{}, root), "/users")
-	_, apiToken, err := s.tokens.Create(t.Context(), s.userOf(t, root), "ci", auth.ScopeReadWrite, auth.ExpiryNone)
+	_, apiToken, err := s.tokens.Create(
+		t.Context(),
+		s.actor(t),
+		s.userOf(t, root),
+		"ci",
+		auth.ScopeReadWrite,
+		auth.ExpiryNone,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

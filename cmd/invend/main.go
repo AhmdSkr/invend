@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/api"
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/config"
@@ -198,6 +199,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 		Tokens:         tokens,
 		Currency:       cur,
 		Items:          items,
+		Audit:          audit.NewLog(database),
 		TrustedProxies: cfg.TrustedProxies,
 		Logger:         logger,
 	})
@@ -209,6 +211,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 		Tokens:         tokens,
 		Items:          items,
 		Currency:       cur,
+		Audit:          audit.NewLog(database),
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
 	}))

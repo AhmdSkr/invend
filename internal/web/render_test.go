@@ -69,6 +69,14 @@ var samplePages = []struct {
 		`<td class="cell-tint cell-warning">Expired</td>`, `<td class="cell-tint cell-neutral">Revoked</td>`, "Read and write",
 		`datetime="2026-03-31T09:30:00Z"`, "Showing 1–3 of 3", `<div class="toast toast-bottom toast-end page-toasts">`,
 	}},
+	{name: "account with history", page: accountPage{
+		viewer: viewer{Username: "mona"}, Tokens: tokenList{Base: "/account/tokens", Pager: pager{Table: "tokens", Page: 1, Last: 1}},
+		History: accountHistorySample(), HistoryLatest: "5 min ago",
+		HistoryPager: pager{Table: "history", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+	}, want: []string{
+		`id="table-history"`, `aria-label="Your account history, newest first"`, "2</span> actions", "latest 5 min ago",
+		"Not shown: how and from where", "&#34;&gt;&lt;script&gt;", "Showing 1–2 of 2", `hx-target="#table-history"`,
+	}},
 	{name: "account with no tokens", page: accountPage{viewer: viewer{Username: "clerk"}, Tokens: tokenList{Base: "/account/tokens", Pager: pager{Table: "tokens", Page: 1, Last: 1}}},
 		want: []string{`id="table-tokens"`, "No API tokens yet."}},
 	{name: "new token", page: tokenPage{viewer: viewer{Username: hostile}, Label: hostile, Scope: auth.ScopeReadWrite, Secret: "int_" + strings.Repeat("ef", 32)}, want: []string{
@@ -173,6 +181,28 @@ var samplePages = []struct {
 		viewer: viewer{Username: "clerk"},
 		Item:   catalog.Item{ID: 8, SKU: "BLB", Name: "Bulb", Tags: []string{}, Version: 1, CreatedAt: signedIn, UpdatedAt: signedIn},
 	}, want: []string{`action="/items/8/image"`, ">Upload image<", "No image yet"}},
+	{name: "item history", page: itemHistoryPage{
+		viewer: viewer{Username: hostile}, ItemID: feedItem, Name: hostile, SKU: hostile, Latest: 3, LastChanged: "3 min ago",
+		Feed:  feedList{Label: "Versions, newest first", Rows: historySampleRows()},
+		Pager: pager{Table: "history", Page: 1, Last: 1, Total: 3, From: 1, To: 3},
+	}, want: []string{
+		"History of &#34;&gt;&lt;script&gt;", `href="/items"`, "menu-active", `href="/items/42"`, `<li>History</li>`, `id="table-history"`,
+		`aria-label="Versions, newest first"`, `<li id="v3"`, `<li id="v1"`, "Changes from v2", "Who and how weren't recorded",
+		"Created with", `href="/items/42/history/3"`, "View version", "Showing 1–3 of 3", "3</span> versions", "last changed 3 min ago",
+	}},
+	{name: "item history, never changed", page: itemHistoryPage{
+		viewer: viewer{Username: "clerk"}, ItemID: feedItem, Name: "Mug", SKU: "NEW-1", Latest: 1, LastChanged: "2 min ago",
+		Feed:  feedList{Label: "Versions, newest first", Rows: historySampleRows()[2:]},
+		Pager: pager{Table: "history", Page: 1, Last: 1, Total: 1, From: 1, To: 1},
+	}, want: []string{"This item has never been changed", "created 2 min ago", "Created with"}},
+	{name: "item version", page: versionSample(2, 3), want: []string{
+		"v2 of &#34;&gt;&lt;script&gt;", "You are viewing", "version 2 of 3", "Go to the current version", `rel="prev"`, `rel="next"`,
+		`href="/items/42/history#v2"`, `<a href="/images/22" target="_blank" rel="noopener"`, "Changes from <span class=\"font-mono\">v1</span>",
+		"<bdi>$</bdi>&nbsp;12.50", "Tags (2)", `<bdi dir="auto">steel</bdi>`, "<template data-feed-more-template>",
+	}},
+	{name: "item version, the first and current", page: versionSample(1, 1), want: []string{
+		"This is the current version", "Open the item", "First version", "This is version 1", "Previous</button>",
+	}},
 	{name: "new item", page: itemFormPage{
 		viewer: viewer{Username: hostile},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},
@@ -215,6 +245,33 @@ var samplePages = []struct {
 	{name: "new item, no currency", page: itemFormPage{viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true}, want: []string{
 		`name="selling_price" inputmode="decimal" disabled`, "Root hasn't set the currency yet", `<a href="/currency" class="link">Set the currency</a>`,
 	}},
+	{name: "audit", page: auditPage{
+		viewer:    viewer{Username: hostile, IsRoot: true},
+		Feed:      feedList{Label: "Actions, newest first", Rows: markedFeed(func(string) string { return hostile })},
+		Pager:     pager{Table: "audit", Page: 1, Last: 1, Total: 3, From: 1, To: 3},
+		Latest:    "3 min ago",
+		Users:     userChoices([]auth.User{{ID: 1, Name: "root"}, {ID: 2, Name: hostile}}, 0),
+		Resources: resourceChoices(),
+		Badges:    []filterBadge{},
+	}, want: []string{
+		"Audit · Invend", `href="/audit"`, "menu-active", `id="table-audit"`, `<ul class="list" aria-label="Actions, newest first" data-feed-list>`,
+		`<option value="items">Items</option>`, `<option value="2">&#34;&gt;&lt;script&gt;`, "3</span> actions", "latest 3 min ago",
+		`action="/audit"`, `name="resource_id"`, "Showing 1–3 of 3", `data-time="clock"`, "<template data-feed-day-template>",
+	}},
+	{name: "audit filtered to nothing", page: auditPage{
+		viewer:    viewer{Username: "root", IsRoot: true},
+		Filter:    auditFilter{UserID: 2, Resource: "items", ResourceID: 9999},
+		Feed:      feedList{Label: "Actions, newest first", Rows: []feedRow{}},
+		Pager:     pager{Table: "audit", Page: 1, Last: 1},
+		Users:     userChoices([]auth.User{{ID: 1, Name: "root"}, {ID: 2, Name: hostile}}, 2),
+		Resources: resourceChoices(),
+		Badges:    auditBadges(auditFilter{UserID: 2, Resource: "items", ResourceID: 9999}, []auth.User{{ID: 2, Name: hostile}}),
+		Toasts:    []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"No actions match these filters", `<a href="/audit" class="btn btn-sm">Clear all filters</a>`, `<option value="2" selected>`,
+		`<option value="items" selected>Items</option>`, `value="9999"`, "Showing only", `href="/audit?resource=items&amp;resource_id=9999"`,
+		`href="/audit?user=2"`, "0</span> actions", toastStack,
+	}},
 	{name: "error, signed in", page: errorPage{viewer: viewer{Username: "root"}, Status: http.StatusNotFound, Message: hostile}, want: []string{
 		"Page not found", `action="/sign-out"`, "&lt;script&gt;", "Page not found · Invend",
 	}},
@@ -253,30 +310,34 @@ var scriptTag = regexp.MustCompile(`<script src="/static/([a-z.-]+)\.[0-9a-f]{12
 // layout loads htmx; a page loads a script of its own only if it uses it.
 // sampleScripts overrides it for a sample that uses more than its page's usual.
 var pageScripts = map[string][]string{
-	"home":        {"htmx.min.js"},
-	"error":       {"htmx.min.js"},
-	"key":         {"htmx.min.js", "copy-key.js"},
-	"account":     {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"users":       {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"token":       {"htmx.min.js", "copy-key.js"},
-	"user-tokens": {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"currency":    {"htmx.min.js"},
-	"items":       {"htmx.min.js", "combobox.js"},
-	"item":        {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
-	"item-form":   {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"home":         {"htmx.min.js"},
+	"error":        {"htmx.min.js"},
+	"key":          {"htmx.min.js", "copy-key.js"},
+	"account":      {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js"},
+	"users":        {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"token":        {"htmx.min.js", "copy-key.js"},
+	"user-tokens":  {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"currency":     {"htmx.min.js"},
+	"items":        {"htmx.min.js", "combobox.js"},
+	"item":         {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
+	"item-form":    {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"audit":        {"htmx.min.js", "local-time.js", "feed.js"},
+	"item-history": {"htmx.min.js", "local-time.js", "feed.js"},
+	"item-version": {"htmx.min.js", "local-time.js", "feed.js"},
 }
 
 var sampleScripts = map[string][]string{
-	"account with tokens":  {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
-	"users":                {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
-	"error, signed out":    {},
-	"users with a new key": {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
-	"currency":             {"htmx.min.js", "toast-close.js"},
-	"items":                {"htmx.min.js", "combobox.js", "toast-close.js"},
-	"item":                 {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
-	"item archived":        {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"new item":             {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
-	"edit item":            {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"account with tokens":       {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js", "toast-close.js"},
+	"users":                     {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
+	"error, signed out":         {},
+	"users with a new key":      {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
+	"currency":                  {"htmx.min.js", "toast-close.js"},
+	"items":                     {"htmx.min.js", "combobox.js", "toast-close.js"},
+	"item":                      {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
+	"item archived":             {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"new item":                  {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
+	"edit item":                 {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"audit filtered to nothing": {"htmx.min.js", "local-time.js", "feed.js", "toast-close.js"},
 }
 
 // eventHandler finds an on*= attribute, such as onclick, inside a tag.
@@ -310,7 +371,7 @@ func wantConfirmDialog(t *testing.T, body string, d confirmDialog) {
 		`<div class="modal-action">\s*` +
 		`<button type="button" command="close" commandfor="` + id + `" class="btn[^"]*">Cancel</button>\s*` +
 		`<form method="post" action="` + regexp.QuoteMeta(d.action) + `">` +
-		`(?:<input type="hidden" name="[a-z.]+" value="\d+">)?` +
+		`(?:<input type="hidden" name="[a-z.]+" value="\d+">)*` +
 		`<button type="submit" class="btn ` + regexp.QuoteMeta(d.confirm) + ` btn-sm">Confirm</button></form>\s*` +
 		`</div>\s*</div>\s*` +
 		`<form method="dialog" class="modal-backdrop"><button>Close</button></form>\s*</dialog>`)
@@ -581,7 +642,7 @@ func TestEveryPageTitleEndsWithInvend(t *testing.T) {
 // item's own page and its forms keep the blobs, as the original did.
 var dotGridSamples = map[string]bool{
 	"users": true, "users with a new key": true, "user tokens": true, "currency": true, "currency not set": true,
-	"items": true, "items, none yet, no currency": true,
+	"items": true, "items, none yet, no currency": true, "audit": true, "audit filtered to nothing": true,
 }
 
 // A page opts into the dot grid by holding it, and the stylesheet then hides

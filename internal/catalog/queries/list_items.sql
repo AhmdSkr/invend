@@ -4,7 +4,7 @@
 -- ?2 is a category, matched exactly, or NULL for any; ?3 includes archived
 -- items.
 SELECT id, sku, name, description, unit, category, selling_price,
-	EXISTS (SELECT 1 FROM item_images WHERE item_id = items.id),
+	image_id,
 	version, archived_at, created_at, updated_at
 FROM items
 WHERE (?1 IS NULL OR lower(sku) LIKE ?1 ESCAPE '\' OR lower(name) LIKE ?1 ESCAPE '\')

@@ -11,6 +11,7 @@ import (
 	"path"
 	"runtime/debug"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/server"
@@ -22,6 +23,7 @@ type Options struct {
 	Tokens   *auth.Tokens
 	Items    *catalog.Items
 	Currency *catalog.Currency
+	Audit    *audit.Log
 	Logger   *slog.Logger
 	// TrustedProxies are the proxies whose X-Forwarded-For names the client
 	// when a refused token is logged.
@@ -51,9 +53,34 @@ type api struct {
 type handlerFunc func(w http.ResponseWriter, r *http.Request) error
 
 // Handler returns the API. Mount it at /api/: it answers every path under
-// there, unknown ones included, so none of them reach the site's pages.
+// there, unknown ones included, so none of them reach the site's pages. It
+// panics when o lacks a store or the logger, so a server missing one fails
+// as it starts rather than on the first request that needs it.
 func Handler(o Options) http.Handler {
+	if err := o.validate(); err != nil {
+		panic(err)
+	}
 	return newAPI(o)
+}
+
+// validate reports the first store, or the logger, that o lacks.
+func (o Options) validate() error {
+	for _, field := range []struct {
+		name      string
+		isMissing bool
+	}{
+		{"Users", o.Users == nil},
+		{"Tokens", o.Tokens == nil},
+		{"Items", o.Items == nil},
+		{"Currency", o.Currency == nil},
+		{"Audit", o.Audit == nil},
+		{"Logger", o.Logger == nil},
+	} {
+		if field.isMissing {
+			return fmt.Errorf("api: Options.%s is nil", field.name)
+		}
+	}
+	return nil
 }
 
 func newAPI(o Options) *api {
@@ -68,10 +95,14 @@ func newAPI(o Options) *api {
 	a.handle("PATCH /api/v1/items/{id}", route{}, a.patchItem)
 	a.handle("POST /api/v1/items/{id}/archive", route{}, a.archiveItem)
 	a.handle("POST /api/v1/items/{id}/unarchive", route{}, a.unarchiveItem)
+	a.handle("GET /api/v1/items/{id}/versions", route{}, a.listItemVersions)
+	a.handle("GET /api/v1/items/{id}/versions/{n}", route{}, a.getItemVersion)
 	a.handle("GET /api/v1/items/{id}/image", route{}, a.getItemImage)
+	a.handle("GET /api/v1/images/{id}", route{}, a.getImage)
 	a.handle("PUT /api/v1/items/{id}/image", route{}, a.putItemImage)
 	a.handle("DELETE /api/v1/items/{id}/image", route{}, a.deleteItemImage)
 	a.handle("GET /api/v1/currency", route{}, a.getCurrency)
+	a.handle("GET /api/v1/audit", route{isRootOnly: true}, a.listAudit)
 	return a
 }
 

@@ -14,7 +14,7 @@ func ptr[T any](v T) *T { return &v }
 // mustCreate creates in and returns the stored item.
 func mustCreate(t *testing.T, s *Items, in NewItem) Item {
 	t.Helper()
-	item, err := s.Create(t.Context(), in)
+	item, err := s.Create(t.Context(), actor, in)
 	if err != nil {
 		t.Fatalf("Create(%+v): %v", in, err)
 	}
@@ -100,7 +100,7 @@ func TestCreateWithNoTagsHasAnEmptyList(t *testing.T) {
 
 func TestCreateReportsEveryBadField(t *testing.T) {
 	d := openDB(t)
-	_, err := NewItems(d).Create(t.Context(), NewItem{
+	_, err := NewItems(d).Create(t.Context(), actor, NewItem{
 		SKU: " ", Name: "", Description: "a\x00", Unit: "\x01", Category: "\x02",
 		Tags: []string{"a", "A"}, SellingPrice: ptr("12"),
 	})
@@ -133,13 +133,13 @@ func TestCreateWithAPrice(t *testing.T) {
 		})
 	}
 
-	_, err := s.Create(t.Context(), NewItem{SKU: "KIT-z", Name: "Kit", SellingPrice: ptr("1.234")})
+	_, err := s.Create(t.Context(), actor, NewItem{SKU: "KIT-z", Name: "Kit", SellingPrice: ptr("1.234")})
 	wantFields(t, err, FieldSellingPrice)
 }
 
 func TestCreateWithAPriceBeforeTheCurrencyIsSet(t *testing.T) {
 	d := openDB(t)
-	_, err := NewItems(d).Create(t.Context(), NewItem{SKU: "KIT-1", Name: "Kit", SellingPrice: ptr("12")})
+	_, err := NewItems(d).Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", SellingPrice: ptr("12")})
 	wantFields(t, err, FieldSellingPrice)
 	if n := countItems(t, d); n != 0 {
 		t.Errorf("%d items stored after a refusal, want 0", n)
@@ -150,7 +150,7 @@ func TestCreateRefusesASKUTakenIgnoringCase(t *testing.T) {
 	d := openDB(t)
 	s := NewItems(d)
 	mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	if _, err := s.Create(t.Context(), NewItem{SKU: "kit-1", Name: "Other", Tags: []string{"x"}}); !errors.Is(err, ErrSKUTaken) {
+	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "kit-1", Name: "Other", Tags: []string{"x"}}); !errors.Is(err, ErrSKUTaken) {
 		t.Errorf("Create = %v, want ErrSKUTaken", err)
 	}
 	if n := countItems(t, d); n != 1 {
@@ -173,7 +173,7 @@ func TestPatchKeepsClearsAndSets(t *testing.T) {
 		Tags: []string{"a", "b"}, SellingPrice: ptr("1.00"),
 	})
 
-	got, err := s.Patch(t.Context(), item.ID, Patch{
+	got, err := s.Patch(t.Context(), actor, item.ID, Patch{
 		Name:        Set(" New kit "),
 		Description: Clear[string](),
 		Unit:        Set(" "),
@@ -204,22 +204,23 @@ func TestPatchKeepsClearsAndSets(t *testing.T) {
 	}
 }
 
-func TestPatchWithNothingStillRaisesTheVersion(t *testing.T) {
+func TestPatchWithNothingChangesNothing(t *testing.T) {
 	s := NewItems(openDB(t))
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	got, err := s.Patch(t.Context(), item.ID, Patch{}, item.Version)
+	got, err := s.Patch(t.Context(), actor, item.ID, Patch{}, item.Version)
 	if err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
-	if got.Version != item.Version+1 {
-		t.Errorf("Version = %d, want %d", got.Version, item.Version+1)
+	if !reflect.DeepEqual(got, item) {
+		t.Errorf("Patch = %+v, want the item as it was, %+v", got, item)
 	}
+	wantItem(t, s, item)
 }
 
 func TestPatchRefusesClearingARequiredField(t *testing.T) {
 	s := NewItems(openDB(t))
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	_, err := s.Patch(t.Context(), item.ID, Patch{SKU: Clear[string](), Name: Set("  "), Unit: Set("box")}, item.Version)
+	_, err := s.Patch(t.Context(), actor, item.ID, Patch{SKU: Clear[string](), Name: Set("  "), Unit: Set("box")}, item.Version)
 	wantFields(t, err, FieldSKU, FieldName)
 	wantItem(t, s, item)
 }
@@ -241,7 +242,7 @@ func TestPatchReplacesTags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := s.Patch(t.Context(), item.ID, Patch{Tags: tt.tags}, item.Version)
+			got, err := s.Patch(t.Context(), actor, item.ID, Patch{Tags: tt.tags}, item.Version)
 			if err != nil {
 				t.Fatalf("Patch: %v", err)
 			}
@@ -253,7 +254,7 @@ func TestPatchReplacesTags(t *testing.T) {
 		})
 	}
 
-	_, err := s.Patch(t.Context(), item.ID, Patch{Tags: Set([]string{"a", "A"})}, item.Version)
+	_, err := s.Patch(t.Context(), actor, item.ID, Patch{Tags: Set([]string{"a", "A"})}, item.Version)
 	wantFields(t, err, FieldTags)
 	wantItem(t, s, item)
 }
@@ -263,12 +264,12 @@ func TestPatchSetsAndClearsThePrice(t *testing.T) {
 	s := NewItems(d)
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
 
-	_, err := s.Patch(t.Context(), item.ID, Patch{SellingPrice: Set("5")}, item.Version)
+	_, err := s.Patch(t.Context(), actor, item.ID, Patch{SellingPrice: Set("5")}, item.Version)
 	wantFields(t, err, FieldSellingPrice)
 	wantItem(t, s, item)
 
 	mustSetCode(t, NewCurrency(d), "JPY", 0)
-	got, err := s.Patch(t.Context(), item.ID, Patch{SellingPrice: Set("1250")}, item.Version)
+	got, err := s.Patch(t.Context(), actor, item.ID, Patch{SellingPrice: Set("1250")}, item.Version)
 	if err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
@@ -276,11 +277,11 @@ func TestPatchSetsAndClearsThePrice(t *testing.T) {
 		t.Errorf("SellingPrice = %v, want 1250", got.SellingPrice)
 	}
 
-	_, err = s.Patch(t.Context(), item.ID, Patch{SellingPrice: Set("12.5")}, got.Version)
+	_, err = s.Patch(t.Context(), actor, item.ID, Patch{SellingPrice: Set("12.5")}, got.Version)
 	wantFields(t, err, FieldSellingPrice)
 	wantItem(t, s, got)
 
-	cleared, err := s.Patch(t.Context(), item.ID, Patch{SellingPrice: Clear[string]()}, got.Version)
+	cleared, err := s.Patch(t.Context(), actor, item.ID, Patch{SellingPrice: Clear[string]()}, got.Version)
 	if err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
@@ -293,7 +294,7 @@ func TestPatchRefusesAStaleVersion(t *testing.T) {
 	s := NewItems(openDB(t))
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
 	for _, version := range []int64{item.Version - 1, item.Version + 1} {
-		if _, err := s.Patch(t.Context(), item.ID, Patch{Name: Set("New")}, version); !errors.Is(err, ErrStale) {
+		if _, err := s.Patch(t.Context(), actor, item.ID, Patch{Name: Set("New")}, version); !errors.Is(err, ErrStale) {
 			t.Errorf("Patch at version %d = %v, want ErrStale", version, err)
 		}
 	}
@@ -304,7 +305,7 @@ func TestPatchChecksInOrder(t *testing.T) {
 	s := NewItems(openDB(t))
 	mustCreate(t, s, NewItem{SKU: "TAKEN", Name: "Other"})
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	archived, err := s.Archive(t.Context(), item.ID)
+	archived, err := s.Archive(t.Context(), actor, item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,20 +325,20 @@ func TestPatchChecksInOrder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := s.Patch(t.Context(), tt.id, tt.patch, tt.version); !errors.Is(err, tt.want) {
+			if _, err := s.Patch(t.Context(), actor, tt.id, tt.patch, tt.version); !errors.Is(err, tt.want) {
 				t.Errorf("Patch = %v, want %v", err, tt.want)
 			}
 			wantItem(t, s, archived)
 		})
 	}
 
-	active, err := s.Unarchive(t.Context(), item.ID)
+	active, err := s.Unarchive(t.Context(), actor, item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.Patch(t.Context(), item.ID, bad, active.Version)
+	_, err = s.Patch(t.Context(), actor, item.ID, bad, active.Version)
 	wantFields(t, err, FieldName)
-	if _, err := s.Patch(t.Context(), item.ID, taken, active.Version); !errors.Is(err, ErrSKUTaken) {
+	if _, err := s.Patch(t.Context(), actor, item.ID, taken, active.Version); !errors.Is(err, ErrSKUTaken) {
 		t.Errorf("Patch to a taken SKU = %v, want ErrSKUTaken", err)
 	}
 	wantItem(t, s, active)
@@ -346,7 +347,7 @@ func TestPatchChecksInOrder(t *testing.T) {
 func TestPatchMayChangeTheCaseOfItsOwnSKU(t *testing.T) {
 	s := NewItems(openDB(t))
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	got, err := s.Patch(t.Context(), item.ID, Patch{SKU: Set("kit-1")}, item.Version)
+	got, err := s.Patch(t.Context(), actor, item.ID, Patch{SKU: Set("kit-1")}, item.Version)
 	if err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
@@ -359,12 +360,12 @@ func TestArchiveAndUnarchive(t *testing.T) {
 	s := NewItems(openDB(t))
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
 
-	if _, err := s.Unarchive(t.Context(), item.ID); !errors.Is(err, ErrWrongState) {
+	if _, err := s.Unarchive(t.Context(), actor, item.ID); !errors.Is(err, ErrWrongState) {
 		t.Errorf("Unarchive of an active item = %v, want ErrWrongState", err)
 	}
 	wantItem(t, s, item)
 
-	archived, err := s.Archive(t.Context(), item.ID)
+	archived, err := s.Archive(t.Context(), actor, item.ID)
 	if err != nil {
 		t.Fatalf("Archive: %v", err)
 	}
@@ -376,12 +377,12 @@ func TestArchiveAndUnarchive(t *testing.T) {
 	}
 	wantItem(t, s, archived)
 
-	if _, err := s.Archive(t.Context(), item.ID); !errors.Is(err, ErrWrongState) {
+	if _, err := s.Archive(t.Context(), actor, item.ID); !errors.Is(err, ErrWrongState) {
 		t.Errorf("Archive of an archived item = %v, want ErrWrongState", err)
 	}
 	wantItem(t, s, archived)
 
-	active, err := s.Unarchive(t.Context(), item.ID)
+	active, err := s.Unarchive(t.Context(), actor, item.ID)
 	if err != nil {
 		t.Fatalf("Unarchive: %v", err)
 	}
@@ -393,10 +394,10 @@ func TestArchiveAndUnarchive(t *testing.T) {
 
 func TestArchiveAndUnarchiveAMissingItem(t *testing.T) {
 	s := NewItems(openDB(t))
-	if _, err := s.Archive(t.Context(), 42); !errors.Is(err, ErrNoItem) {
+	if _, err := s.Archive(t.Context(), actor, 42); !errors.Is(err, ErrNoItem) {
 		t.Errorf("Archive = %v, want ErrNoItem", err)
 	}
-	if _, err := s.Unarchive(t.Context(), 42); !errors.Is(err, ErrNoItem) {
+	if _, err := s.Unarchive(t.Context(), actor, 42); !errors.Is(err, ErrNoItem) {
 		t.Errorf("Unarchive = %v, want ErrNoItem", err)
 	}
 }

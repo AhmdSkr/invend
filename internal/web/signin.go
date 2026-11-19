@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/server"
 )
@@ -21,7 +22,9 @@ const invalidUsernameAccount = "invalid username"
 // startSession signs user in on this device: a new session, always a new
 // token, sent as the cookie. It returns the new session.
 func (s *site) startSession(w http.ResponseWriter, r *http.Request, user auth.User) (auth.Session, error) {
-	token, sess, err := s.sessions.Create(r.Context(), user, auth.DeviceName(r.UserAgent()))
+	// The session does not exist yet: Create adds it to the actor.
+	who := audit.Actor{UserID: user.ID, Via: audit.ViaSession, Address: s.addressOf(r)}
+	token, sess, err := s.sessions.Create(r.Context(), who, user, auth.DeviceName(r.UserAgent()))
 	if err != nil {
 		return auth.Session{}, err
 	}
@@ -95,7 +98,7 @@ func (s *site) signInSubmit(w http.ResponseWriter, r *http.Request) {
 // too, not just the browser's.
 func (s *site) signOut(w http.ResponseWriter, r *http.Request) {
 	who, _ := userFrom(r.Context())
-	if err := s.sessions.EndToken(r.Context(), who.token); err != nil {
+	if err := s.sessions.EndToken(r.Context(), s.actorOf(r), who.token); err != nil {
 		s.fail(w, r, err)
 		return
 	}

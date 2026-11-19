@@ -16,7 +16,7 @@ import (
 // itemFields are the keys every item body has.
 var itemFields = []string{
 	"archived_at", "category", "created_at", "currency", "description", "has_image",
-	"id", "name", "selling_price", "sku", "tags", "unit", "updated_at",
+	"id", "image_id", "name", "selling_price", "sku", "tags", "unit", "updated_at",
 }
 
 // sendJSON sends body as JSON, with ifMatch as If-Match unless it is empty.
@@ -33,7 +33,7 @@ func (f *fixture) sendJSON(method, target, secret, body, ifMatch string) *httpte
 // item stores an item through the store.
 func (f *fixture) item(in catalog.NewItem) catalog.Item {
 	f.t.Helper()
-	it, err := f.items.Create(f.t.Context(), in)
+	it, err := f.items.Create(f.t.Context(), f.actor(), in)
 	if err != nil {
 		f.t.Fatalf("create item: %v", err)
 	}
@@ -42,7 +42,7 @@ func (f *fixture) item(in catalog.NewItem) catalog.Item {
 
 func (f *fixture) setCurrency(code string) catalog.CurrencySetting {
 	f.t.Helper()
-	setting, err := f.currency.SetCode(f.t.Context(), code, 0)
+	setting, err := f.currency.SetCode(f.t.Context(), f.actor(), code, 0)
 	if err != nil {
 		f.t.Fatalf("set currency: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestGetItemShowsEveryField(t *testing.T) {
 	}
 
 	f.setCurrency("USD")
-	if _, err := f.items.Patch(t.Context(), it.ID, catalog.Patch{SellingPrice: catalog.Set("12.5")}, 1); err != nil {
+	if _, err := f.items.Patch(t.Context(), f.actor(), it.ID, catalog.Patch{SellingPrice: catalog.Set("12.5")}, 1); err != nil {
 		t.Fatal(err)
 	}
 	body = readJSON(t, f.get(itemPath(it.ID), secret))
@@ -244,7 +244,7 @@ func TestPatchItemNeedsTheOneCurrentETag(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
-	if _, err := f.items.Patch(t.Context(), it.ID, catalog.Patch{Name: catalog.Set("Pear")}, 1); err != nil {
+	if _, err := f.items.Patch(t.Context(), f.actor(), it.ID, catalog.Patch{Name: catalog.Set("Pear")}, 1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -284,7 +284,7 @@ func TestPatchItemAnswersTheFirstCheckThatFails(t *testing.T) {
 	f := newFixture(t)
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
-	if _, err := f.items.Archive(t.Context(), it.ID); err != nil {
+	if _, err := f.items.Archive(t.Context(), f.actor(), it.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -369,7 +369,7 @@ func TestListItemsPagesAndFilters(t *testing.T) {
 		f.item(in)
 	}
 	archived := f.item(catalog.NewItem{SKU: "F-5", Name: "Elderberry", Category: "Fruit"})
-	if _, err := f.items.Archive(t.Context(), archived.ID); err != nil {
+	if _, err := f.items.Archive(t.Context(), f.actor(), archived.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -457,8 +457,29 @@ func TestGetCurrencyAnswers404UntilOneIsSet(t *testing.T) {
 
 	setting := f.setCurrency("KWD")
 	body := readJSON(t, f.get("/api/v1/currency", secret))
-	want := map[string]any{"code": "KWD", "decimals": float64(3), "symbol": setting.Symbol}
+	want := map[string]any{"code": "KWD", "decimals": float64(3), "symbol": setting.Symbol, "version": float64(setting.Version)}
 	if !maps.Equal(body, want) {
 		t.Errorf("currency = %v, want %v", body, want)
+	}
+
+	rec := f.get("/api/v1/currency", secret)
+	if got := rec.Header().Get("ETag"); got != etag(setting.Version) {
+		t.Errorf("ETag = %q, want %q", got, etag(setting.Version))
+	}
+}
+
+func TestItemBodyShowsItsImageID(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
+	if body := readJSON(t, f.get(itemPath(it.ID), secret)); body["image_id"] != nil {
+		t.Errorf("image_id = %v, want null", body["image_id"])
+	}
+	withImage, err := f.items.SetImage(t.Context(), f.actor(), it.ID, pngImage, it.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := readJSON(t, f.get(itemPath(it.ID), secret)); body["image_id"] != float64(*withImage.ImageID) {
+		t.Errorf("image_id = %v, want %d", body["image_id"], *withImage.ImageID)
 	}
 }

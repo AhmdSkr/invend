@@ -125,6 +125,11 @@
         "responses": {
           "200": {
             "description": "The user.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -457,6 +462,84 @@
         }
       }
     },
+    "/items/{id}/versions": {
+      "get": {
+        "operationId": "listItemVersions",
+        "summary": "An item's versions",
+        "description": "The item as each recorded version held it, newest first, the current one included, each with the action that made it. The cursor is the last version seen, and the next page holds the versions below it. No version carries an address, session or token. An unknown item gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemVersionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/versions/{n}": {
+      "get": {
+        "operationId": "getItemVersion",
+        "summary": "One version of an item",
+        "description": "The item as version `n` held it. An unknown item, or a version not recorded, gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "$ref": "#/components/parameters/versionNumber"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/items/{id}/image": {
       "get": {
         "operationId": "getItemImage",
@@ -621,6 +704,60 @@
         }
       }
     },
+    "/images/{id}": {
+      "get": {
+        "operationId": "getImage",
+        "summary": "Any stored image",
+        "description": "An image by its own ID, whether it is an item's current image or a past one. It never changes, so its ETag is its quoted ID. The response has the stored type, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-cache`. `If-None-Match` naming the ETag gets 304.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The image's ID. Anything else gets 404.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ifNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "image/png": {},
+              "image/jpeg": {},
+              "image/webp": {}
+            }
+          },
+          "304": {
+            "description": "The image is the one that ETag names.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/currency": {
       "get": {
         "operationId": "getCurrency",
@@ -629,6 +766,11 @@
         "responses": {
           "200": {
             "description": "The currency.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -649,6 +791,81 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/audit": {
+      "get": {
+        "operationId": "listAudit",
+        "summary": "Every recorded action",
+        "description": "The audit: every recorded action, newest first, with its effects and subjects. Root's tokens only; any other gets 404. Nothing in the API writes it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "user",
+            "in": "query",
+            "required": false,
+            "description": "Only actions this user took. A whole number from 1, given once, or 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "description": "Only actions on this resource. One the audit records, given once, or 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "currency",
+                "items",
+                "sessions",
+                "tokens",
+                "users"
+              ]
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "Only actions on the resource with this ID. Needs `resource`; a whole number from 1, given once, or 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of actions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditActionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -713,6 +930,16 @@
         "description": "ETags already held, or `*`. One naming the item's current ETag, compared weakly, gets 304.",
         "schema": {
           "type": "string"
+        }
+      },
+      "versionNumber": {
+        "name": "n",
+        "in": "path",
+        "required": true,
+        "description": "The version's number. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -911,7 +1138,8 @@
           "name",
           "is_root",
           "created_at",
-          "deactivated_at"
+          "deactivated_at",
+          "version"
         ],
         "properties": {
           "id": {
@@ -934,6 +1162,11 @@
             ],
             "format": "date-time",
             "description": "Null while the user is active."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Goes up by one with every change to the user. The same number is the ETag."
           }
         }
       },
@@ -1004,6 +1237,7 @@
           "selling_price",
           "currency",
           "has_image",
+          "image_id",
           "archived_at",
           "created_at",
           "updated_at"
@@ -1058,6 +1292,13 @@
           },
           "has_image": {
             "type": "boolean"
+          },
+          "image_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the item's current image, or null for none. Read it at /images/{id}."
           },
           "archived_at": {
             "type": [
@@ -1218,7 +1459,8 @@
         "required": [
           "code",
           "decimals",
-          "symbol"
+          "symbol",
+          "version"
         ],
         "properties": {
           "code": {
@@ -1232,13 +1474,252 @@
           },
           "symbol": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Goes up by one with every change. It is the currency's ETag."
+          }
+        }
+      },
+      "VersionAction": {
+        "type": "object",
+        "description": "The action that made a version: who, how they got in, what they did and when.",
+        "required": [
+          "user_id",
+          "via",
+          "at",
+          "action"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "integer"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "session",
+              "token",
+              "cli",
+              "setup"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "action": {
+            "type": "string",
+            "description": "What was done, as `item.edit`."
+          }
+        }
+      },
+      "ItemVersion": {
+        "description": "An item as one version held it. `updated_at` is that version's time.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Item"
+          },
+          {
+            "type": "object",
+            "required": [
+              "version",
+              "action"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "action": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when no action was recorded for this version."
+              }
+            }
+          }
+        ]
+      },
+      "ItemVersionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemVersion"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "Effect": {
+        "type": "object",
+        "description": "Something the system did because of an action.",
+        "required": [
+          "effect",
+          "resource",
+          "resource_id"
+        ],
+        "properties": {
+          "effect": {
+            "type": "string",
+            "description": "What was done, as `session.ended`."
+          },
+          "resource": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "integer"
+          }
+        }
+      },
+      "Subject": {
+        "type": "object",
+        "description": "Another user an action was about.",
+        "required": [
+          "user_id",
+          "note"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "AuditAction": {
+        "type": "object",
+        "description": "One recorded action.",
+        "required": [
+          "id",
+          "at",
+          "user_id",
+          "via",
+          "session_id",
+          "token_id",
+          "token_label",
+          "address",
+          "action",
+          "resource",
+          "resource_id",
+          "version",
+          "effects",
+          "subjects"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Who acted."
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "session",
+              "token",
+              "cli",
+              "setup"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "token_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "token_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The token's label when it acted."
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's address, or its IPv6 /64, or null when none was kept."
+          },
+          "action": {
+            "type": "string",
+            "description": "What was done, as `item.edit`."
+          },
+          "resource": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "integer"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The version the action raised, or null for none."
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            }
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subject"
+            }
+          }
+        }
+      },
+      "AuditActionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditAction"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
           }
         }
       }
     },
     "headers": {
       "ETag": {
-        "description": "The item's strong ETag: its version, quoted.",
+        "description": "The strong ETag of the item, user or currency: its version, quoted.",
         "schema": {
           "type": "string"
         }

@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/auth"
@@ -93,12 +94,27 @@ func (homePage) Section() string      { return "home" }
 // token form: its defaults, or what a refused one sent.
 type accountPage struct {
 	viewer
+	// Version is the user's version, which the replace-key form sends back.
+	Version     int64
 	Sessions    []sessionRow
 	Tokens      tokenList
 	Toasts      []toast
 	TokenLabel  string
 	TokenScope  string
 	TokenExpiry string
+	// History is the viewer's own history, a page at a time; HistoryLatest
+	// says how long ago its newest action was, empty when there is none.
+	History       feedList
+	HistoryPager  pager
+	HistoryLatest string
+}
+
+// HistoryEmpty is what the history shows before the viewer has any.
+func (accountPage) HistoryEmpty() feedEmpty {
+	return feedEmpty{
+		Icon: "account", Title: "No history yet",
+		Text: "What you do, and what others do to your account, will show here.",
+	}
 }
 
 // sessionRow is one session as the account page shows it.
@@ -428,6 +444,57 @@ func (itemPage) templateName() string { return "item" }
 func (p itemPage) Title() string      { return p.Item.Name }
 func (itemPage) Section() string      { return "items" }
 
+// itemHistoryPage lists one item's versions, newest first, a page at a
+// time. Name and SKU are the item's current ones. Latest is the item's
+// current version, and LastChanged says how long ago it was made.
+type itemHistoryPage struct {
+	viewer
+	ItemID      int64
+	Name        string
+	SKU         string
+	Latest      int64
+	LastChanged string
+	Feed        feedList
+	Pager       pager
+}
+
+func (itemHistoryPage) templateName() string { return "item-history" }
+func (p itemHistoryPage) Title() string      { return "History of " + p.Name }
+func (itemHistoryPage) Section() string      { return "items" }
+
+// NeverChanged says the item has only the version it was created as.
+func (p itemHistoryPage) NeverChanged() bool { return p.Latest == 1 }
+
+// itemVersionPage shows one version of an item, read-only. Item is the item
+// as that version held it, and Number that version; Latest is the item's
+// current version. Row says who made it, how and when, and what it changed.
+// PrevHref and NextHref lead to the versions either side, empty where none
+// is recorded. HistoryHref is the history page that lists this version.
+type itemVersionPage struct {
+	viewer
+	prices
+	Item        catalog.Item
+	Number      int64
+	Latest      int64
+	Row         feedRow
+	PrevHref    string
+	NextHref    string
+	HistoryHref string
+}
+
+func (itemVersionPage) templateName() string { return "item-version" }
+func (p itemVersionPage) Title() string {
+	return "v" + strconv.FormatInt(p.Number, 10) + " of " + p.Item.Name
+}
+func (itemVersionPage) Section() string { return "items" }
+
+// IsCurrent says this is the item's current version.
+func (p itemVersionPage) IsCurrent() bool { return p.Number == p.Latest }
+
+// PrevNumber and NextNumber are the versions either side of this one.
+func (p itemVersionPage) PrevNumber() int64 { return p.Number - 1 }
+func (p itemVersionPage) NextNumber() int64 { return p.Number + 1 }
+
 // itemFormPage is the new item form, or the edit form of item ItemID, read
 // at Version. ItemName and ItemSKU are the stored ones, heading the edit
 // form and leading back to the item.
@@ -548,6 +615,71 @@ type combobox struct {
 	MaxLength   int
 	IsInvalid   bool
 	IsSmall     bool
+}
+
+// feedList is a feed's rows, as the feed-list template draws them, with the
+// name the list is announced by.
+type feedList struct {
+	Label string
+	Rows  []feedRow
+}
+
+// feedEmpty is what a feed shows when it has no rows: an icon from
+// shell/icons.html, a title, a sentence, and a link named Action, when Href
+// is set.
+type feedEmpty struct {
+	Icon   string
+	Title  string
+	Text   string
+	Href   string
+	Action string
+}
+
+// choice is one option of a select.
+type choice struct {
+	Value string
+	Label string
+}
+
+// filterBadge is a filter the list is narrowed by, with the link that drops
+// it. Mono shows the value in mono, as an ID is.
+type filterBadge struct {
+	Label string
+	Value string
+	Href  string
+	Mono  bool
+}
+
+// auditPage is root's audit: every recorded action, newest first, a page at
+// a time, narrowed by Filter. Latest says how long ago the newest action the
+// filter picks was taken, empty when there is none. Users and Resources are
+// what the filter offers; Badges are the filters in use. Toasts say why a
+// filter that could not be read was dropped.
+type auditPage struct {
+	viewer
+	Filter    auditFilter
+	Feed      feedList
+	Pager     pager
+	Latest    string
+	Users     []choice
+	Resources []choice
+	Badges    []filterBadge
+	Toasts    []toast
+}
+
+func (auditPage) templateName() string { return "audit" }
+func (auditPage) Title() string        { return "Audit" }
+func (auditPage) Section() string      { return "audit" }
+
+// Empty is what the page shows when no action matches.
+func (p auditPage) Empty() feedEmpty {
+	if len(p.Badges) == 0 {
+		return feedEmpty{Icon: "audit", Title: "No actions yet", Text: "What people and programs do will show here."}
+	}
+	return feedEmpty{
+		Icon: "audit", Title: "No actions match these filters", Text: "Remove a filter above to see more.",
+		Href: auditPath, Action: "Clear all filters",
+	}
 }
 
 // currencyPage shows root the currency and the forms that change it. Setting

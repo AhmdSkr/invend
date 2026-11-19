@@ -185,7 +185,9 @@ func TestTheSidebarHasNoCurrencyEntry(t *testing.T) {
 
 	for _, target := range []string{"/", "/account"} {
 		for who, token := range map[string]string{"root": root, "clerk": clerk} {
-			if strings.Contains(s.do(t, http.MethodGet, target, nil, token).Body.String(), `href="/currency"`) {
+			// Root's own history may link the currency it set; the sidebar
+			// never offers it.
+			if strings.Contains(s.do(t, http.MethodGet, target, nil, token).Body.String(), `<li><a href="/currency"`) {
 				t.Errorf("GET %s shows %s a Currency entry", target, who)
 			}
 		}
@@ -297,8 +299,8 @@ func TestAStaleCurrencyFormIsRefused(t *testing.T) {
 
 	s.wantCurrencyRefused(t, s.postCurrency(t, "symbol", "$$", 1, root), root, currencyStale)
 	s.wantCurrencyRefused(t, s.postCurrency(t, "code", "EUR", 1, root), root, currencyStale)
-	if got := s.storedCurrency(t); got.Symbol != "US$" || got.Currency.Code != "USD" {
-		t.Errorf("stored %+v, want USD with US$ kept", got)
+	if got := s.storedCurrency(t); got.Symbol != "US$" || got.Currency.Code != "USD" || got.Version != 2 {
+		t.Errorf("stored %+v, want USD with US$ kept at version 2", got)
 	}
 
 	t.Run("the page shows what is stored, not what was refused", func(t *testing.T) {
@@ -322,7 +324,7 @@ func TestAStaleCurrencyFormIsRefused(t *testing.T) {
 
 func TestSignInLandsRootOnTheCurrencyPageUntilOneIsSet(t *testing.T) {
 	s, key := siteWithoutCurrency(t)
-	clerk, clerkKey, err := s.site.users.Add(t.Context(), "clerk")
+	clerk, clerkKey, err := s.site.users.Add(t.Context(), s.actor(t), "clerk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +336,7 @@ func TestSignInLandsRootOnTheCurrencyPageUntilOneIsSet(t *testing.T) {
 	wantRedirect(t, signIn(rootName, key), "/currency")
 	wantRedirect(t, signIn(clerk.Name, clerkKey), "/")
 
-	if _, err := s.currency.SetCode(t.Context(), "USD", 0); err != nil {
+	if _, err := s.currency.SetCode(t.Context(), s.actor(t), "USD", 0); err != nil {
 		t.Fatal(err)
 	}
 	wantRedirect(t, signIn(rootName, key), "/")

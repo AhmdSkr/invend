@@ -1,6 +1,6 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* Each change is confirmed in a modal <dialog>, as on the users page: its
      button opens it through an invoker command (command/commandfor), or
@@ -120,7 +120,7 @@
   <div id="table-tokens" class="scroll-mt-20">{{template "table-tokens" .}}</div>
 </div>
 
-<div class="card bg-base-100 border border-base-300 shadow-sm">
+<div class="card bg-base-100 border border-base-300 shadow-sm mb-4">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4">
     <div>
       <h2 class="font-semibold">Access key</h2>
@@ -133,13 +133,34 @@
         <p class="py-4 break-words">Every other device is signed out, and your current key stops working. Your API tokens keep working.</p>
         <div class="modal-action">
           <button type="button" command="close" commandfor="confirm-replace-key" class="btn btn-sm">Cancel</button>
-          <form method="post" action="/account/key"><input type="hidden" name="tokens.page" value="{{$.Tokens.Pager.Page}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+          <form method="post" action="/account/key"><input type="hidden" name="tokens.page" value="{{$.Tokens.Pager.Page}}"><input type="hidden" name="version" value="{{$.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
         </div>
       </div>
       <form method="dialog" class="modal-backdrop"><button>Close</button></form>
     </dialog>
   </div>
 </div>
+
+{{/* The viewer's own history: what they did, and what others did to their
+     account, from the session's user alone. It pages on its own, as
+     history.page in the address. */}}
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 px-4 pt-4 pb-3 border-b border-base-300">
+    <div>
+      <h2 class="font-semibold">History</h2>
+      <p class="text-sm text-base-content/70">What you did, and what others did to your account. Only you can see this.</p>
+    </div>
+    <p class="text-sm text-base-content/70"><span class="font-semibold text-base-content tabular-nums">{{.HistoryPager.Total}}</span> {{if eq .HistoryPager.Total 1}}action{{else}}actions{{end}}{{with .HistoryLatest}} <span aria-hidden="true">·</span> latest {{.}}{{end}}</p>
+  </div>
+  <div id="table-history" class="scroll-mt-20">{{template "table-history" .}}</div>
+</div>
 {{end}}
 
 {{define "table-tokens"}}{{template "tokens-table" .Tokens}}{{end}}
+
+{{/* The history and its pager, also answered alone to htmx turning pages.
+     An empty history has no pager. */}}
+{{define "table-history"}}
+{{if .History.Rows}}{{template "feed-list" .History}}{{else}}{{template "feed-empty" .HistoryEmpty}}{{end}}
+{{template "pager" .HistoryPager}}
+{{end}}

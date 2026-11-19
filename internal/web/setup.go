@@ -9,6 +9,7 @@ import (
 
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/currency"
+	"github.com/AhmdSkr/invend/internal/server"
 )
 
 // setupAccount is the name setup code attempts are throttled under. It can't
@@ -97,7 +98,12 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, key, err := s.users.CreateRoot(r.Context(), name)
+	made, err := s.users.RunSetup(r.Context(), auth.Setup{
+		Name:         name,
+		Device:       auth.DeviceName(r.UserAgent()),
+		Address:      s.addressOf(r),
+		CurrencyCode: cur.Code,
+	})
 	if errors.Is(err, auth.ErrRootExists) {
 		st.finish()
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -109,23 +115,11 @@ func (s *site) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	st.finish()
 	s.limiter.Success(setupAccount, client)
-	s.log.InfoContext(r.Context(), "root account created", "user_id", user.ID)
-	// Root exists now whatever happens to the currency; without one, root
-	// is led to the currency page instead, here and at every sign-in.
-	next := "/"
-	if _, err := s.currency.SetCode(r.Context(), cur.Code, 0); err != nil {
-		s.log.ErrorContext(r.Context(), "set currency at setup", "error", err)
-		next = currencyPath
-	}
-
-	sess, err := s.startSession(w, r, user)
-	if err != nil {
-		// With no session to hold the key for, this answer is the only place
-		// left to show it, so it is shown here rather than lost, in the
-		// signed-out layout; Continue then leads to the sign-in page.
-		s.log.ErrorContext(r.Context(), "sign in after setup", "error", err)
-		s.show(w, r, http.StatusOK, keyPage{newKey: newKey{Owner: user.Name, Key: key, IsOwn: true}, Next: "/sign-in"})
-		return
-	}
-	s.redirectToKey(w, r, sess.ID, keyPage{newKey: newKey{Owner: user.Name, Key: key, IsOwn: true}, Next: next})
+	s.log.InfoContext(r.Context(), "root account created", "user_id", made.User.ID)
+	server.LogUser(r.Context(), made.User.ID)
+	setSessionCookie(w, made.Token)
+	s.redirectToKey(w, r, made.Session.ID, keyPage{
+		newKey: newKey{Owner: made.User.Name, Key: made.Key, IsOwn: true},
+		Next:   "/",
+	})
 }

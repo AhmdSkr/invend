@@ -37,7 +37,7 @@ func TestCreateNeverReusesAnID(t *testing.T) {
 	root, _ := newRoot(t, d)
 	newSession(t, d, root)
 	newest, ended := newSession(t, d, root)
-	if err := NewSessions(d).EndToken(t.Context(), newest); err != nil {
+	if err := NewSessions(d).EndToken(t.Context(), actorFor(root.ID, 1), newest); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,7 +55,7 @@ func TestCreateRefusesASignInOvertakenByAChange(t *testing.T) {
 		wantErr error
 	}{
 		{"key issued", func(t *testing.T, users *Users, id int64) {
-			if _, err := users.IssueKey(t.Context(), id); err != nil {
+			if _, err := users.IssueKey(t.Context(), rootActor(t, users.db), id, versionOf(t, users, id)); err != nil {
 				t.Fatal(err)
 			}
 		}, ErrKeyChanged},
@@ -65,27 +65,28 @@ func TestCreateRefusesASignInOvertakenByAChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, kept := newSession(t, users.db, user)
-			if _, err := users.ReplaceKey(t.Context(), id, kept.ID); err != nil {
+			if _, err := users.ReplaceKey(t.Context(), actorFor(id, kept.ID), id, kept.ID, versionOf(t, users, id)); err != nil {
 				t.Fatal(err)
 			}
-			if err := NewSessions(users.db).End(t.Context(), kept.ID, id); err != nil {
+			if err := NewSessions(users.db).End(t.Context(), actorFor(id, kept.ID), kept.ID, id); err != nil {
 				t.Fatal(err)
 			}
 		}, ErrKeyChanged},
 		{"deactivated", func(t *testing.T, users *Users, id int64) {
-			if err := users.Deactivate(t.Context(), id); err != nil {
+			if err := users.Deactivate(t.Context(), rootActor(t, users.db), id, versionOf(t, users, id)); err != nil {
 				t.Fatal(err)
 			}
 		}, ErrNoUser},
 		{"deactivated and reactivated", func(t *testing.T, users *Users, id int64) {
-			if err := users.Deactivate(t.Context(), id); err != nil {
+			if err := users.Deactivate(t.Context(), rootActor(t, users.db), id, versionOf(t, users, id)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := users.Reactivate(t.Context(), id); err != nil {
+			if _, err := users.Reactivate(t.Context(), rootActor(t, users.db), id, versionOf(t, users, id)); err != nil {
 				t.Fatal(err)
 			}
 		}, ErrKeyChanged},
 		{"removed", func(t *testing.T, users *Users, id int64) {
+			allowUserDeletes(t, users.db)
 			if _, err := users.db.ExecContext(t.Context(), "DELETE FROM users WHERE id = ?", id); err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +105,12 @@ func TestCreateRefusesASignInOvertakenByAChange(t *testing.T) {
 
 			tt.change(t, users, signedIn.ID)
 
-			if _, _, err := NewSessions(d).Create(t.Context(), signedIn, "Firefox on Linux"); !errors.Is(err, tt.wantErr) {
+			if _, _, err := NewSessions(d).Create(
+				t.Context(),
+				actorFor(signedIn.ID, 1),
+				signedIn,
+				"Firefox on Linux",
+			); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Create = %v, want %v", err, tt.wantErr)
 			}
 			if n := count(t, d, "sessions"); n != 0 {
@@ -294,16 +300,21 @@ func TestEndEndsOnlyTheUsersOwnSession(t *testing.T) {
 	exec(t, d, "INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('other', randomblob(32), 0, 0, 0)")
 	token, sess := newSession(t, d, root)
 
-	if err := sessions.End(t.Context(), sess.ID, root.ID+1); !errors.Is(err, ErrNoSession) {
+	if err := sessions.End(
+		t.Context(),
+		actorFor(root.ID+1, sess.ID),
+		sess.ID,
+		root.ID+1,
+	); !errors.Is(err, ErrNoSession) {
 		t.Errorf("End by another user = %v, want ErrNoSession", err)
 	}
-	if err := sessions.End(t.Context(), sess.ID, root.ID); err != nil {
+	if err := sessions.End(t.Context(), actorFor(root.ID, sess.ID), sess.ID, root.ID); err != nil {
 		t.Fatalf("End: %v", err)
 	}
 	if _, _, err := sessions.Lookup(t.Context(), token); !errors.Is(err, ErrNoSession) {
 		t.Errorf("Lookup after End = %v, want ErrNoSession", err)
 	}
-	if err := sessions.End(t.Context(), sess.ID, root.ID); !errors.Is(err, ErrNoSession) {
+	if err := sessions.End(t.Context(), actorFor(root.ID, sess.ID), sess.ID, root.ID); !errors.Is(err, ErrNoSession) {
 		t.Errorf("second End = %v, want ErrNoSession", err)
 	}
 }
@@ -316,7 +327,7 @@ func TestEndOthersKeepsOnlyTheCurrentSession(t *testing.T) {
 	newSession(t, d, root)
 	newSession(t, d, root)
 
-	if err := sessions.EndOthers(t.Context(), root.ID, keep.ID); err != nil {
+	if err := sessions.EndOthers(t.Context(), actorFor(root.ID, keep.ID), root.ID, keep.ID); err != nil {
 		t.Fatalf("EndOthers: %v", err)
 	}
 	if _, _, err := sessions.Lookup(t.Context(), keepToken); err != nil {
@@ -333,13 +344,13 @@ func TestEndTokenSignsOut(t *testing.T) {
 	root, _ := newRoot(t, d)
 	token, _ := newSession(t, d, root)
 
-	if err := sessions.EndToken(t.Context(), token); err != nil {
+	if err := sessions.EndToken(t.Context(), actorFor(root.ID, 1), token); err != nil {
 		t.Fatalf("EndToken: %v", err)
 	}
 	if _, _, err := sessions.Lookup(t.Context(), token); !errors.Is(err, ErrNoSession) {
 		t.Errorf("Lookup after sign-out = %v, want ErrNoSession", err)
 	}
-	if err := sessions.EndToken(t.Context(), token); err != nil {
+	if err := sessions.EndToken(t.Context(), actorFor(root.ID, 1), token); err != nil {
 		t.Errorf("signing out twice = %v, want nil", err)
 	}
 }

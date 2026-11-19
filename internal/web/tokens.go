@@ -86,7 +86,14 @@ func (s *site) createToken(w http.ResponseWriter, r *http.Request) {
 	label := strings.TrimSpace(r.PostFormValue("label"))
 	// An expiry the form does not offer stays zero, which Create refuses.
 	expiry := expiries[r.PostFormValue("expiry")]
-	tok, secret, err := s.tokens.Create(r.Context(), who.user, label, auth.Scope(r.PostFormValue("scope")), expiry)
+	tok, secret, err := s.tokens.Create(
+		r.Context(),
+		s.actorOf(r),
+		who.user,
+		label,
+		auth.Scope(r.PostFormValue("scope")),
+		expiry,
+	)
 	if err != nil {
 		s.refuseToken(w, r, err, label, tokenPicks(r))
 		return
@@ -206,7 +213,7 @@ func (s *site) revokeToken(w http.ResponseWriter, r *http.Request, userID int64,
 	if !ok {
 		return
 	}
-	if err := s.tokens.Revoke(r.Context(), userID, tokenID); err != nil {
+	if err := s.tokens.Revoke(r.Context(), s.actorOf(r), userID, tokenID); err != nil {
 		if errors.Is(err, auth.ErrNoToken) {
 			s.renderError(w, r, http.StatusNotFound, noSuchPage)
 			return

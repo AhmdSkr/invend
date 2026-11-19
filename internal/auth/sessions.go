@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/db"
 )
 
@@ -61,10 +62,36 @@ func NewSessions(d *db.DB) *Sessions { return &Sessions{db: d} }
 // their key has changed, ErrKeyChanged. Either way no session is stored.
 // device is a name from DeviceName.
 //
+// who is the user signing in and the address they came from, with no session:
+// the one opened here is the session the sign-in is recorded under, in the
+// same transaction.
+//
 // Expired sessions, and API tokens past tokenRetention, are deleted here:
 // signing in is rare and already writes, and nothing else would shrink the
 // tables.
-func (s *Sessions) Create(ctx context.Context, user User, device string) (string, Session, error) {
+func (s *Sessions) Create(
+	ctx context.Context, who audit.Actor, user User, device string,
+) (string, Session, error) {
+	var token string
+	var sess Session
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		token, sess, err = createSession(ctx, tx, user, device)
+		if err != nil {
+			return err
+		}
+		who.SessionID = &sess.ID
+		_, err = recordSession(ctx, tx, who, "session.sign_in", "sessions", sess.ID)
+		return err
+	})
+	if err != nil {
+		return "", Session{}, fmt.Errorf("create session: %w", err)
+	}
+	return token, sess, nil
+}
+
+// createSession is Create inside the caller's transaction.
+func createSession(ctx context.Context, tx *sql.Tx, user User, device string) (string, Session, error) {
 	token, hash := newToken()
 	now := time.Now()
 	ms := now.UnixMilli()
@@ -75,31 +102,28 @@ func (s *Sessions) Create(ctx context.Context, user User, device string) (string
 		LastUsedAt: time.UnixMilli(ms),
 		ExpiresAt:  time.UnixMilli(now.Add(idleLimit).UnixMilli()),
 	}
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, pruneSessionsSQL, ms); err != nil {
-			return err
-		}
-		if err := pruneTokens(ctx, tx, ms); err != nil {
-			return err
-		}
-		err := tx.QueryRowContext(
-			ctx,
-			insertSessionSQL,
-			hash,
-			device,
-			ms,
-			ms,
-			sess.ExpiresAt.UnixMilli(),
-			user.ID,
-			user.KeyVersion,
-		).Scan(&sess.ID)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		return whyRefused(ctx, tx, user)
-	})
+	if _, err := tx.ExecContext(ctx, pruneSessionsSQL, ms); err != nil {
+		return "", Session{}, err
+	}
+	if err := pruneTokens(ctx, tx, ms); err != nil {
+		return "", Session{}, err
+	}
+	err := tx.QueryRowContext(
+		ctx,
+		insertSessionSQL,
+		hash,
+		device,
+		ms,
+		ms,
+		sess.ExpiresAt.UnixMilli(),
+		user.ID,
+		user.KeyVersion,
+	).Scan(&sess.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = whyRefused(ctx, tx, user)
+	}
 	if err != nil {
-		return "", Session{}, fmt.Errorf("create session: %w", err)
+		return "", Session{}, err
 	}
 	return token, sess, nil
 }
@@ -182,34 +206,70 @@ func (s *Sessions) List(ctx context.Context, userID int64) ([]Session, error) {
 }
 
 // End ends one of userID's sessions. It returns ErrNoSession if userID has no
-// such session, so one user cannot end another's.
-func (s *Sessions) End(ctx context.Context, sessionID, userID int64) error {
-	res, err := s.db.ExecContext(ctx, endSessionSQL, sessionID, userID)
+// such session, so one user cannot end another's; nothing is recorded then.
+func (s *Sessions) End(ctx context.Context, who audit.Actor, sessionID, userID int64) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, endSessionSQL, sessionID, userID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNoSession
+		}
+		_, err = recordSession(ctx, tx, who, "session.end", "sessions", sessionID)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("end session: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("end session: %w", err)
-	}
-	if n == 0 {
-		return ErrNoSession
 	}
 	return nil
 }
 
-// EndOthers ends every session of userID except keepSessionID.
-func (s *Sessions) EndOthers(ctx context.Context, userID, keepSessionID int64) error {
-	if _, err := s.db.ExecContext(ctx, endOtherSessionsSQL, userID, keepSessionID); err != nil {
+// EndOthers ends every session of userID except keepSessionID. It records
+// one action, on the kept session, with an effect for each session ended, and
+// nothing when there was none.
+func (s *Sessions) EndOthers(ctx context.Context, who audit.Actor, userID, keepSessionID int64) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		ended, err := takeIDs(ctx, tx, endOtherSessionsSQL, userID, keepSessionID)
+		if err != nil {
+			return err
+		}
+		if len(ended) == 0 {
+			return nil
+		}
+		rec, err := recordSession(ctx, tx, who, "session.end_others", "sessions", keepSessionID)
+		if err != nil {
+			return err
+		}
+		return recordEffects(ctx, tx, rec, "session.ended", "sessions", ended)
+	})
+	if err != nil {
 		return fmt.Errorf("end other sessions: %w", err)
 	}
 	return nil
 }
 
 // EndToken ends the session token belongs to, for signing out. A token that
-// matches nothing is not an error: the session is ended either way.
-func (s *Sessions) EndToken(ctx context.Context, token string) error {
-	if _, err := s.db.ExecContext(ctx, endTokenSQL, digest(token)); err != nil {
+// matches nothing is not an error: the session is ended either way, and
+// nothing is recorded.
+func (s *Sessions) EndToken(ctx context.Context, who audit.Actor, token string) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		ended, err := takeIDs(ctx, tx, endTokenSQL, digest(token))
+		if err != nil {
+			return err
+		}
+		for _, id := range ended {
+			if _, err := recordSession(ctx, tx, who, "session.sign_out", "sessions", id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("end session: %w", err)
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/catalog"
 )
 
@@ -121,14 +122,14 @@ func (s *site) unarchiveItem(w http.ResponseWriter, r *http.Request) {
 func (s *site) setItemArchived(
 	w http.ResponseWriter,
 	r *http.Request,
-	change func(ctx context.Context, id int64) (catalog.Item, error),
+	change func(ctx context.Context, who audit.Actor, id int64) (catalog.Item, error),
 	wrongState string,
 ) {
 	id, ok := s.itemID(w, r)
 	if !ok {
 		return
 	}
-	if _, err := change(r.Context(), id); err != nil {
+	if _, err := change(r.Context(), s.actorOf(r), id); err != nil {
 		var message string
 		if errors.Is(err, catalog.ErrWrongState) {
 			message = wrongState

@@ -61,21 +61,21 @@ func TestEveryRefusedTokenGetsTheSame401(t *testing.T) {
 		f := newFixture(t)
 		root := f.root()
 		ann := f.user("ann")
-		_, bobKey, err := f.users.Add(t.Context(), "bob")
+		_, bobKey, err := f.users.Add(t.Context(), f.actor(), "bob")
 		if err != nil {
 			t.Fatal(err)
 		}
 		good, _ := f.token(root, auth.ScopeReadWrite)
-		_, expiring, err := f.tokens.Create(t.Context(), root, "short", auth.ScopeRead, auth.Expiry30Days)
+		_, expiring, err := f.tokens.Create(t.Context(), f.actor(), root, "short", auth.ScopeRead, auth.Expiry30Days)
 		if err != nil {
 			t.Fatal(err)
 		}
 		revoked, revokedTok := f.token(root, auth.ScopeRead)
-		if err := f.tokens.Revoke(t.Context(), root.ID, revokedTok.ID); err != nil {
+		if err := f.tokens.Revoke(t.Context(), f.actor(), root.ID, revokedTok.ID); err != nil {
 			t.Fatal(err)
 		}
 		deactivated, _ := f.token(ann, auth.ScopeRead)
-		if err := f.users.Deactivate(t.Context(), ann.ID); err != nil {
+		if err := f.users.Deactivate(t.Context(), f.actor(), ann.ID, versionOf(t, f.users, ann.ID)); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(31 * 24 * time.Hour)
@@ -169,10 +169,10 @@ func TestRevokeAndDeactivationCountOnTheNextRequest(t *testing.T) {
 		}
 	}
 
-	if err := f.tokens.Revoke(t.Context(), root.ID, rootTok.ID); err != nil {
+	if err := f.tokens.Revoke(t.Context(), f.actor(), root.ID, rootTok.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.users.Deactivate(t.Context(), ann.ID); err != nil {
+	if err := f.users.Deactivate(t.Context(), f.actor(), ann.ID, versionOf(t, f.users, ann.ID)); err != nil {
 		t.Fatal(err)
 	}
 

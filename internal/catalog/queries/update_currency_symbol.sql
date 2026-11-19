@@ -1,4 +1,4 @@
-UPDATE currency SET symbol = ?, version = version + 1
-WHERE id = 1 AND version = ?
-RETURNING code, exponent, symbol, version,
-	EXISTS (SELECT 1 FROM items WHERE selling_price IS NOT NULL);
+-- Changes the symbol only if the version still matches. The database raises
+-- the version.
+UPDATE currency SET symbol = ?, updated_at = ?
+WHERE id = 1 AND version = ?;
