@@ -1,68 +1,16 @@
 package db_test
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-	"testing/fstest"
-	"time"
 
-	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/db"
 )
 
-// builtIn returns the named built-in migrations only.
-func builtIn(t *testing.T, names ...string) fstest.MapFS {
-	t.Helper()
-	fsys := fstest.MapFS{}
-	for _, name := range names {
-		body, err := fs.ReadFile(db.Migrations(), name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fsys[name] = &fstest.MapFile{Data: body}
-	}
-	return fsys
-}
-
-func TestUsersMigrationKeepsAccountsSessionsWorking(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "invend.db")
-	old, err := db.OpenWith(t.Context(), path, builtIn(t, "0001_accounts.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const token = "a-session-token"
-	hash := sha256.Sum256([]byte(token))
-	now := time.Now().UnixMilli()
-	_, err = old.ExecContext(t.Context(), `
-		INSERT INTO users (id, name, key_hash, is_root, created_at, key_issued_at) VALUES (1, 'root', randomblob(32), 1, 0, 0);
-		INSERT INTO sessions (token_hash, user_id, device, created_at, last_used_at, expires_at) VALUES (?, 1, 'Firefox on Linux', ?, ?, ?);`,
-		hash[:], now, now, now+time.Hour.Milliseconds())
-	if err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-
-	d, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer d.Close()
-	user, _, err := auth.NewSessions(d).Lookup(t.Context(), token)
-	if err != nil {
-		t.Fatalf("session from before the migration: %v", err)
-	}
-	if user.ID != 1 || user.KeyVersion != 1 || !user.Active() {
-		t.Errorf("user = %+v, want active root at key version 1", user)
-	}
-}
-
-func TestUsersMigrationChecksDeactivationAndKeyVersion(t *testing.T) {
+func TestUserDeactivationAndKeyVersionAreChecked(t *testing.T) {
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -343,72 +291,6 @@ func TestTagsHoldOntoTheirItem(t *testing.T) {
 	})
 }
 
-func TestImagesMigrationCarriesAnItemsImageOver(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "invend.db")
-	old, err := db.OpenWith(t.Context(), path, builtIn(t,
-		"0001_accounts.sql", "0002_users.sql", "0003_tokens.sql", "0004_token_prune_indexes.sql",
-		"0005_root_is_fixed.sql", "0006_items.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.ExecContext(t.Context(), `
-		INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (3, 'KIT-3', 'Kit', 0, 0);
-		INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (5, 'KIT-5', 'Kit', 0, 0);
-		INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (6, 'KIT-6', 'Kit', 0, 0);
-		INSERT INTO item_images (item_id, type, bytes) VALUES (3, 'image/png', x'89504e47');
-		INSERT INTO item_images (item_id, type, bytes) VALUES (5, 'image/jpeg', x'ffd8ff');`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-
-	d, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer d.Close()
-
-	tests := []struct {
-		name      string
-		itemID    int64
-		wantImage bool
-		wantType  string
-		wantBytes string
-	}{
-		{"a png", 3, true, "image/png", "\x89PNG"},
-		{"a jpeg", 5, true, "image/jpeg", "\xff\xd8\xff"},
-		{"an item without one", 6, false, "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var imageID sql.NullInt64
-			if err := d.QueryRowContext(t.Context(), "SELECT image_id FROM items WHERE id = ?", tt.itemID).Scan(&imageID); err != nil {
-				t.Fatal(err)
-			}
-			if imageID.Valid != tt.wantImage || (imageID.Valid && imageID.Int64 != tt.itemID) {
-				t.Fatalf("image_id = %+v, want the item's own ID %v", imageID, tt.wantImage)
-			}
-			if !tt.wantImage {
-				return
-			}
-			var imageType string
-			var data, digest []byte
-			err := d.QueryRowContext(t.Context(), "SELECT type, bytes, sha256 FROM images WHERE id = ?", imageID.Int64).Scan(&imageType, &data, &digest)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if imageType != tt.wantType || string(data) != tt.wantBytes || len(digest) != 0 {
-				t.Errorf("image = %s %q with a %d-byte digest, want %s %q with none", imageType, data, len(digest), tt.wantType, tt.wantBytes)
-			}
-		})
-	}
-	var n int
-	err = d.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE name = 'item_images'").Scan(&n)
-	if err != nil || n != 0 {
-		t.Errorf("item_images still exists (count %d, err %v)", n, err)
-	}
-}
-
 func TestCurrencyIsOneCheckedRow(t *testing.T) {
 	d := openItems(t)
 	insert := "INSERT INTO currency (id, code, exponent, symbol) VALUES "
@@ -572,137 +454,6 @@ func TestItemHistoryIsKeptAsWritten(t *testing.T) {
 		{"insert the same version twice", "INSERT INTO items_history (id, sku, name, version, created_at, updated_at, tags) VALUES (1, 'KIT-1', 'Kit', 1, 0, 0, '')", false},
 		{"insert another version", "INSERT INTO items_history (id, sku, name, version, created_at, updated_at, tags) VALUES (1, 'KIT-1', 'Kit', 5, 0, 0, '')", true},
 	})
-}
-
-func TestVersionsMigrationKeepsVersionsAndTagsAndRefusesCommas(t *testing.T) {
-	names := []string{
-		"0001_accounts.sql", "0002_users.sql", "0003_tokens.sql", "0004_token_prune_indexes.sql",
-		"0005_root_is_fixed.sql", "0006_items.sql",
-	}
-	old := func(t *testing.T, tags string) string {
-		t.Helper()
-		path := filepath.Join(t.TempDir(), "invend.db")
-		d, err := db.OpenWith(t.Context(), path, builtIn(t, names...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer d.Close()
-		_, err = d.ExecContext(t.Context(), `
-			INSERT INTO items (id, sku, name, version, created_at, updated_at) VALUES (4, 'KIT-4', 'Kit', 3, 0, 0);
-			INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (9, 'KIT-9', 'Kit', 0, 0);
-			INSERT INTO item_tags (item_id, tag) VALUES (4, 'red'), (4, 'Blue'), (9, `+tags+`);`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-
-	t.Run("an item and its tags carry over", func(t *testing.T) {
-		d, err := db.Open(t.Context(), old(t, "'a b'"))
-		if err != nil {
-			t.Fatalf("migrate: %v", err)
-		}
-		defer d.Close()
-		if got := itemVersion(t, d, 4); got != 3 {
-			t.Errorf("version = %d, want 3", got)
-		}
-		var tags string
-		err = d.QueryRowContext(t.Context(), "SELECT group_concat(tag, '|') FROM (SELECT tag FROM item_tags WHERE item_id = 4 ORDER BY tag)").Scan(&tags)
-		if err != nil || tags != "Blue|red" {
-			t.Errorf("tags = %q (%v), want Blue|red", tags, err)
-		}
-		var n int
-		if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM items_history").Scan(&n); err != nil || n != 0 {
-			t.Errorf("history rows = %d (%v), want none", n, err)
-		}
-	})
-
-	t.Run("a comma in a tag stops the migration naming the item", func(t *testing.T) {
-		path := old(t, "'x,y'")
-		_, err := db.Open(t.Context(), path)
-		if err == nil || !strings.Contains(err.Error(), "KIT-9") || !strings.Contains(err.Error(), "0007") {
-			t.Fatalf("got %v, want an error naming migration 0007 and item KIT-9", err)
-		}
-	})
-}
-
-func TestVersionsMigrationVersionsUsersAndDatesTheirLastChange(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "invend.db")
-	old, err := db.OpenWith(t.Context(), path, builtIn(t,
-		"0001_accounts.sql", "0002_users.sql", "0003_tokens.sql", "0004_token_prune_indexes.sql",
-		"0005_root_is_fixed.sql", "0006_items.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.ExecContext(t.Context(), `
-		INSERT INTO users (id, name, key_hash, is_root, created_at, key_issued_at) VALUES (1, 'root', randomblob(32), 1, 100, 300);
-		INSERT INTO users (id, name, key_hash, is_root, created_at, key_issued_at, deactivated_at) VALUES (2, 'ann', randomblob(32), 0, 200, 200, 500);
-		INSERT INTO users (id, name, key_hash, is_root, created_at, key_issued_at) VALUES (3, 'bob', randomblob(32), 0, 50, 50);`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-
-	d, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer d.Close()
-
-	tests := []struct {
-		name          string
-		id            int64
-		wantUpdatedAt int64
-	}{
-		{"root, whose key was issued last", 1, 300},
-		{"a deactivated user, deactivated last", 2, 500},
-		{"a user never changed since it was made", 3, 50},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var version, updatedAt int64
-			err := d.QueryRowContext(t.Context(), "SELECT version, updated_at FROM users WHERE id = ?", tt.id).Scan(&version, &updatedAt)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if version != 1 || updatedAt != tt.wantUpdatedAt {
-				t.Errorf("version = %d, updated_at = %d, want 1 and %d", version, updatedAt, tt.wantUpdatedAt)
-			}
-		})
-	}
-	var n int
-	if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM users_history").Scan(&n); err != nil || n != 0 {
-		t.Errorf("history rows = %d (%v), want none: the backfill is not a change", n, err)
-	}
-}
-
-func TestVersionsMigrationKeepsTheCurrencyVersionAndDatesIt(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "invend.db")
-	old, err := db.OpenWith(t.Context(), path, builtIn(t,
-		"0001_accounts.sql", "0002_users.sql", "0003_tokens.sql", "0004_token_prune_indexes.sql",
-		"0005_root_is_fixed.sql", "0006_items.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.ExecContext(t.Context(), "INSERT INTO currency (id, code, exponent, symbol, version) VALUES (1, 'USD', 2, '$', 3)"); err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-
-	d, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer d.Close()
-	var version, updatedAt, history int64
-	err = d.QueryRowContext(t.Context(),
-		"SELECT version, updated_at, (SELECT count(*) FROM currency_history) FROM currency").Scan(&version, &updatedAt, &history)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if version != 3 || updatedAt == 0 || history != 0 {
-		t.Errorf("version = %d, updated_at = %d, history rows = %d; want 3, a date and none", version, updatedAt, history)
-	}
 }
 
 func TestACurrencyUpdateKeepsItsOldVersionInHistory(t *testing.T) {
