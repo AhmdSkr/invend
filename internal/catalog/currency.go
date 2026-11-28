@@ -47,9 +47,9 @@ type CurrencySetting struct {
 	// Version goes up by one with every change, which the database does. A
 	// change must carry the version it was read at.
 	Version int64
-	// HasPrices says whether any price is stored, so the code can no
-	// longer change.
-	HasPrices bool
+	// InUse says whether a price or a cost is stored in the currency, so the
+	// code can no longer change.
+	InUse bool
 }
 
 // Currency stores the deployment's one currency.
@@ -88,7 +88,7 @@ func (c *Currency) SetCode(
 	symbol := currency.DefaultSymbol(cur.Code)
 
 	var setting CurrencySetting
-	err = inTx(ctx, c.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, c.db, func(tx *sql.Tx) error {
 		var err error
 		if version == 0 {
 			setting, err = insertCurrency(ctx, tx, cur, symbol)
@@ -116,7 +116,7 @@ func (c *Currency) SetCode(
 			return ErrPricesStored
 		}
 		res, err := tx.ExecContext(ctx, updateCurrencyCodeSQL, cur.Code, cur.Exponent, symbol, time.Now().UnixMilli(), version)
-		if isTriggerRefusal(err) {
+		if db.IsTriggerRefusal(err) {
 			// The check above should have caught it; the trigger is the backstop.
 			return ErrPricesStored
 		}
@@ -163,7 +163,7 @@ func (c *Currency) SetSymbol(
 	}
 
 	var setting CurrencySetting
-	err = inTx(ctx, c.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, c.db, func(tx *sql.Tx) error {
 		var err error
 		setting, err = readCurrent(ctx, tx, version)
 		if err != nil || setting.Symbol == symbol {
@@ -263,6 +263,6 @@ type rowScanner interface {
 // stored, in that order.
 func scanSetting(row rowScanner) (CurrencySetting, error) {
 	var s CurrencySetting
-	err := row.Scan(&s.Currency.Code, &s.Currency.Exponent, &s.Symbol, &s.Version, &s.HasPrices)
+	err := row.Scan(&s.Currency.Code, &s.Currency.Exponent, &s.Symbol, &s.Version, &s.InUse)
 	return s, err
 }

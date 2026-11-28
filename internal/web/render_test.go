@@ -15,6 +15,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/currency"
+	"github.com/AhmdSkr/invend/internal/ledger"
 )
 
 // hostile is markup a user could put in a field. Every page renders it, so the
@@ -124,7 +125,7 @@ var samplePages = []struct {
 	}},
 	{name: "currency", page: currencyPage{
 		viewer:  viewer{Username: hostile, IsRoot: true},
-		Setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "LBP"}, Symbol: hostile, Version: 3, HasPrices: true},
+		Setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "LBP"}, Symbol: hostile, Version: 3, InUse: true},
 		Code:    "LBP",
 		Symbol:  hostile,
 		Toasts:  []toast{{Text: hostile, IsError: true}},
@@ -155,11 +156,75 @@ var samplePages = []struct {
 		`<div id="items-toasts">`, toastStack, "Showing 1–2 of 2",
 		`hx-trigger="input changed delay:300ms from:#items-q, change from:#items-category, change from:#items-archived"`,
 		`<div class="w-full sm:w-52" data-picker="filter">`, `<select id="items-category" name="category" aria-label="Category"`,
-		`data-combobox hidden`, `aria-controls="items-category-options"`, `placeholder="All categories" class="input input-sm w-full`,
+		`data-combobox hidden`, `aria-controls="items-category-options"`, `placeholder="All categories" class="w-full min-w-0 cursor-pointer outline-none placeholder:text-base-content`,
 	}},
 	{name: "items, none yet, no currency", page: itemsPage{
 		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Pager: pager{Table: "items", Page: 1, Last: 1},
 	}, want: []string{"No items match this filter.", `<th class="text-right">Selling price</th>`, `href="/currency"`, "No currency is set"}},
+	{name: "purchases", page: purchasesPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},
+		Rows: []ledger.PurchaseRow{
+			{ID: 7, Supplier: hostile, Reference: hostile, Lines: 3, Total: 123456789, MadeByID: 2, MadeByName: hostile, CreatedAt: signedIn},
+			{ID: 6, Lines: 1, Total: 500, CreatedAt: signedIn, VoidedAt: signedIn},
+		},
+		Pager:  pager{Table: "purchases", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+		Filter: purchaseFilter{Q: hostile, Item: hostile, From: "2026-03-01", MadeBy: 2, IncludeVoided: true},
+		Users:  []choice{{Value: "", Label: "Anyone"}, {Value: "2", Label: hostile}},
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		`href="/purchases"`, "menu-active", "Purchases · Invend", `id="table-purchases"`, `href="/purchases/new"`, `name="q"`, `name="item"`,
+		`name="from" value="2026-03-01"`, `name="to"`, `<option value="2" selected>`, `name="voided" value="include" checked`,
+		`href="/purchases/7"`, ">#0007</a>", "<bdi>&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89", `datetime="2026-03-01T09:30:00Z"`,
+		`line-through`, `(voided)`, "Total (USD)", "days in UTC", `hx-get="/purchases"`, `hx-target="#table-purchases"`, `hx-push-url="true"`,
+		`<div id="purchases-toasts">`, toastStack, "Showing 1–2 of 2",
+		`<noscript><button type="submit" class="btn btn-sm">Search</button></noscript>`,
+	}},
+	{name: "purchases, none yet", page: purchasesPage{
+		viewer: viewer{Username: "root", IsRoot: true}, Pager: pager{Table: "purchases", Page: 1, Last: 1},
+	}, want: []string{"No purchases yet."}},
+	{name: "purchase", page: purchasePage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		Purchase: ledger.Purchase{
+			ID: 7, Supplier: hostile, Reference: hostile, Note: hostile, MadeByID: 2, MadeByName: hostile, CreatedAt: signedIn, Total: 3000,
+			Lines: []ledger.Line{
+				{LineNo: 1, ItemID: 4, ItemSKU: hostile, ItemName: hostile, Quantity: 3, UnitCost: 1000},
+				{LineNo: 2, ItemID: 5, ItemSKU: "GONE", ItemName: "Removed line", Quantity: 1, UnitCost: 100, RemovedAt: signedIn},
+			},
+		},
+	}, want: []string{
+		`href="/purchases"`, "menu-active", "Purchase #0007 · Invend", `<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
+		`<span class="sr-only print:not-sr-only">Purchase </span>#0007</p>`, `aria-label="Purchase #0007"`, "<li>#0007</li>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;",
+		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", `datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4"><svg `,
+		`<link rel="stylesheet" media="print" href="/static/receipt-print.`,
+	}},
+	{name: "purchase voided", page: purchasePage{
+		viewer: viewer{Username: "root"}, Is58: true,
+		Purchase: ledger.Purchase{ID: 8, CreatedAt: signedIn, VoidedAt: signedIn},
+	}, want: []string{"Voided", `href="/static/receipt-print-58.`}},
+	{name: "new purchase", page: purchaseFormPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		Fields: purchaseFields{Supplier: hostile, Reference: hostile, Note: hostile},
+		Lines: []cartLine{
+			{ItemText: "4", Quantity: "3", Cost: hostile, SKU: hostile, Name: hostile, Unit: hostile, OnHand: 2, Value: 300, IsKnown: true, IsArchived: true, Reason: hostile},
+			{ItemText: hostile, Quantity: "1", Cost: "1.00"},
+		},
+		Reasons:   map[string]string{"supplier": hostile, "reference": hostile, "note": hostile, "lines": hostile},
+		Suppliers: []string{hostile}, Key: hostile,
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"New purchase · Invend", `href="/purchases"`, "menu-active", `action="/purchases/new"`, `data-purchase-form`, `data-lookup-url="/purchases/new/lookup"`,
+		`data-currency-code="USD"`, `data-currency-symbol="$"`, `data-currency-exponent="2"`, `<datalist id="supplier-suggestions">`,
+		`aria-describedby="supplier-error"`, `aria-describedby="reference-error"`, `aria-describedby="note-error"`, `id="cart-error"`,
+		`name="line_item[]" value="4"`, `name="line_quantity[]" value="3"`, `data-stock-quantity="2"`, `data-stock-value="300"`, `data-archived`, `data-line-reason`,
+		`Unknown item <bdi dir="auto">&#34;&gt;&lt;script&gt;`, `<template id="cart-line-template">`, `<dialog id="scan-dialog"`, `data-zxing-src="/static/zxing.min.`, `command="close" commandfor="scan-dialog"`,
+		"<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", toastStack,
+	}},
+	{name: "new purchase, no currency", page: purchaseFormPage{
+		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Key: "0123456789abcdef0123456789abcdef",
+	}, want: []string{"No currency is set", `href="/currency"`, `data-submit disabled`, `value="0123456789abcdef0123456789abcdef"`, "This page needs script"}},
 	{name: "item", page: itemPage{
 		viewer: viewer{Username: hostile},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
@@ -310,20 +375,23 @@ var scriptTag = regexp.MustCompile(`<script src="/static/([a-z.-]+)\.[0-9a-f]{12
 // layout loads htmx; a page loads a script of its own only if it uses it.
 // sampleScripts overrides it for a sample that uses more than its page's usual.
 var pageScripts = map[string][]string{
-	"home":         {"htmx.min.js"},
-	"error":        {"htmx.min.js"},
-	"key":          {"htmx.min.js", "copy-key.js"},
-	"account":      {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js"},
-	"users":        {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"token":        {"htmx.min.js", "copy-key.js"},
-	"user-tokens":  {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"currency":     {"htmx.min.js"},
-	"items":        {"htmx.min.js", "combobox.js"},
-	"item":         {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
-	"item-form":    {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
-	"audit":        {"htmx.min.js", "local-time.js", "feed.js"},
-	"item-history": {"htmx.min.js", "local-time.js", "feed.js"},
-	"item-version": {"htmx.min.js", "local-time.js", "feed.js"},
+	"home":          {"htmx.min.js"},
+	"error":         {"htmx.min.js"},
+	"key":           {"htmx.min.js", "copy-key.js"},
+	"account":       {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js"},
+	"users":         {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"token":         {"htmx.min.js", "copy-key.js"},
+	"user-tokens":   {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"currency":      {"htmx.min.js"},
+	"items":         {"htmx.min.js", "combobox.js"},
+	"item":          {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
+	"item-form":     {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"audit":         {"htmx.min.js", "local-time.js", "feed.js"},
+	"purchases":     {"htmx.min.js", "local-time.js"},
+	"purchase":      {"htmx.min.js", "local-time.js", "receipt-print.js"},
+	"purchase-form": {"htmx.min.js", "dialog-commands.js", "cart.js"},
+	"item-history":  {"htmx.min.js", "local-time.js", "feed.js"},
+	"item-version":  {"htmx.min.js", "local-time.js", "feed.js"},
 }
 
 var sampleScripts = map[string][]string{
@@ -338,6 +406,8 @@ var sampleScripts = map[string][]string{
 	"new item":                  {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
 	"edit item":                 {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
 	"audit filtered to nothing": {"htmx.min.js", "local-time.js", "feed.js", "toast-close.js"},
+	"purchases":                 {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"new purchase":              {"htmx.min.js", "dialog-commands.js", "cart.js", "toast-close.js"},
 }
 
 // eventHandler finds an on*= attribute, such as onclick, inside a tag.
@@ -643,6 +713,7 @@ func TestEveryPageTitleEndsWithInvend(t *testing.T) {
 var dotGridSamples = map[string]bool{
 	"users": true, "users with a new key": true, "user tokens": true, "currency": true, "currency not set": true,
 	"items": true, "items, none yet, no currency": true, "audit": true, "audit filtered to nothing": true,
+	"purchases": true, "purchases, none yet": true,
 }
 
 // A page opts into the dot grid by holding it, and the stylesheet then hides

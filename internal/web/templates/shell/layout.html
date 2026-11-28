@@ -1,6 +1,6 @@
 {{/* layout wraps the pages inside the app. Each page embeds a viewer: one
      with no .Username gets the signed-out shell, no navbar or sidebar and
-     nothing to navigate to. Every signed-in user sees Items; only root sees
+     nothing to navigate to. Every signed-in user sees Items and Purchases; only root sees
      the Users and Audit entries, and the routes refuse everyone else whatever the
      sidebar shows. The currency page has no entry: root is led to it by
      sign-in and the banners while none is set. */}}
@@ -79,6 +79,10 @@
           <li><a href="/items" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "items"}} menu-active{{end}}" data-tip="Items">
             <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "items"}}</span>
             <span class="is-drawer-close:hidden">Items</span>
+          </a></li>
+          <li><a href="/purchases" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "purchases"}} menu-active{{end}}" data-tip="Purchases">
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "purchases"}}</span>
+            <span class="is-drawer-close:hidden">Purchases</span>
           </a></li>
           <li class="menu-title text-base-content/70 is-drawer-close:hidden mt-2">Settings</li>
           {{if .IsRoot}}

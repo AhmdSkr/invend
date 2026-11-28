@@ -74,7 +74,7 @@ func (s *Sessions) Create(
 ) (string, Session, error) {
 	var token string
 	var sess Session
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var err error
 		token, sess, err = createSession(ctx, tx, user, device)
 		if err != nil {
@@ -208,7 +208,7 @@ func (s *Sessions) List(ctx context.Context, userID int64) ([]Session, error) {
 // End ends one of userID's sessions. It returns ErrNoSession if userID has no
 // such session, so one user cannot end another's; nothing is recorded then.
 func (s *Sessions) End(ctx context.Context, who audit.Actor, sessionID, userID int64) error {
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, endSessionSQL, sessionID, userID)
 		if err != nil {
 			return err
@@ -233,7 +233,7 @@ func (s *Sessions) End(ctx context.Context, who audit.Actor, sessionID, userID i
 // one action, on the kept session, with an effect for each session ended, and
 // nothing when there was none.
 func (s *Sessions) EndOthers(ctx context.Context, who audit.Actor, userID, keepSessionID int64) error {
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		ended, err := takeIDs(ctx, tx, endOtherSessionsSQL, userID, keepSessionID)
 		if err != nil {
 			return err
@@ -257,7 +257,7 @@ func (s *Sessions) EndOthers(ctx context.Context, who audit.Actor, userID, keepS
 // matches nothing is not an error: the session is ended either way, and
 // nothing is recorded.
 func (s *Sessions) EndToken(ctx context.Context, who audit.Actor, token string) error {
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		ended, err := takeIDs(ctx, tx, endTokenSQL, digest(token))
 		if err != nil {
 			return err

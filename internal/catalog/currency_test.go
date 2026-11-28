@@ -128,7 +128,7 @@ func TestSetCodeIsRefusedOnceAPriceIsStored(t *testing.T) {
 		t.Errorf("SetCode = %v, want ErrPricesStored", err)
 	}
 	priced := usd
-	priced.HasPrices = true
+	priced.InUse = true
 	wantStored(t, c, priced)
 
 	// The code it already has changes nothing a price depends on.
@@ -138,19 +138,48 @@ func TestSetCodeIsRefusedOnceAPriceIsStored(t *testing.T) {
 	}
 }
 
-func TestHasPricesSaysWhetherAPriceIsStored(t *testing.T) {
+func TestSetCodeIsRefusedOnceStockIsStored(t *testing.T) {
 	d := openDB(t)
 	c := NewCurrency(d)
 	usd := mustSetCode(t, c, "USD", 0)
-	if usd.HasPrices {
-		t.Error("SetCode with no price stored says HasPrices")
+	// An unpriced item with stock: only the stock holds the currency.
+	for _, s := range []string{
+		"INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (1, 'KIT-1', 'Kit', 0, 0)",
+		"INSERT INTO item_stock (item_id, quantity, value) VALUES (1, 3, 3000)",
+	} {
+		if _, err := d.ExecContext(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	inUse := usd
+	inUse.InUse = true
+	wantStored(t, c, inUse)
+
+	if _, err := c.SetCode(t.Context(), actor, "EUR", usd.Version); !errors.Is(err, ErrPricesStored) {
+		t.Errorf("SetCode = %v, want ErrPricesStored", err)
+	}
+	wantStored(t, c, inUse)
+
+	same := mustSetCode(t, c, "USD", usd.Version)
+	if same.Currency != usd.Currency || same.Version != usd.Version || !same.InUse {
+		t.Errorf("setting the same code = %+v, want USD kept at version %d and in use", same, usd.Version)
+	}
+}
+
+func TestInUseSaysWhetherAPriceOrACostIsStored(t *testing.T) {
+	d := openDB(t)
+	c := NewCurrency(d)
+	usd := mustSetCode(t, c, "USD", 0)
+	if usd.InUse {
+		t.Error("SetCode with nothing stored says InUse")
 	}
 	symbol, err := c.SetSymbol(t.Context(), actor, "US$", usd.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if symbol.HasPrices {
-		t.Error("SetSymbol with no price stored says HasPrices")
+	if symbol.InUse {
+		t.Error("SetSymbol with nothing stored says InUse")
 	}
 	wantStored(t, c, symbol)
 
@@ -159,19 +188,19 @@ func TestHasPricesSaysWhetherAPriceIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.HasPrices {
-		t.Error("Get with a price stored says no HasPrices")
+	if !got.InUse {
+		t.Error("Get with a price stored says not InUse")
 	}
 	symbol, err = c.SetSymbol(t.Context(), actor, "$", got.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !symbol.HasPrices {
-		t.Error("SetSymbol with a price stored says no HasPrices")
+	if !symbol.InUse {
+		t.Error("SetSymbol with a price stored says not InUse")
 	}
 	same := mustSetCode(t, c, "USD", symbol.Version)
-	if !same.HasPrices {
-		t.Error("SetCode with a price stored says no HasPrices")
+	if !same.InUse {
+		t.Error("SetCode with a price stored says not InUse")
 	}
 }
 
@@ -276,11 +305,11 @@ func TestTriggerRefusalsAreRecognised(t *testing.T) {
 	storePrice(t, d)
 
 	_, err := d.ExecContext(t.Context(), "UPDATE currency SET code = 'EUR'")
-	if !isTriggerRefusal(err) {
+	if !db.IsTriggerRefusal(err) {
 		t.Errorf("changing the code under a price: %v, not a trigger refusal", err)
 	}
 	_, err = d.ExecContext(t.Context(), "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('KIT-1', 'Kit', 0, 0)")
-	if err == nil || isTriggerRefusal(err) {
+	if err == nil || db.IsTriggerRefusal(err) {
 		t.Errorf("a taken sku: %v, want a refusal that is not a trigger's", err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/audit"
+	"github.com/AhmdSkr/invend/internal/db"
 )
 
 var (
@@ -160,7 +161,7 @@ func (s *Items) changeImage(
 	f func(*sql.Tx, Item) (any, bool, error),
 ) (Item, error) {
 	var item Item
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		cur, err := getItem(ctx, tx, id)
 		switch {
 		case err != nil:

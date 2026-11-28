@@ -26,6 +26,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/config"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/ledger"
 	"github.com/AhmdSkr/invend/internal/server"
 	"github.com/AhmdSkr/invend/internal/web"
 )
@@ -192,6 +193,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 
 	users, tokens := auth.NewUsers(database), auth.NewTokens(database)
 	cur, items := catalog.NewCurrency(database), catalog.NewItems(database)
+	purchases := ledger.NewPurchases(database)
 	site, err := web.Routes(context.Background(), web.Options{
 		Check:          database.Check,
 		Users:          users,
@@ -199,6 +201,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 		Tokens:         tokens,
 		Currency:       cur,
 		Items:          items,
+		Purchases:      purchases,
 		Audit:          audit.NewLog(database),
 		TrustedProxies: cfg.TrustedProxies,
 		Logger:         logger,
@@ -211,6 +214,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 		Tokens:         tokens,
 		Items:          items,
 		Currency:       cur,
+		Purchases:      purchases,
 		Audit:          audit.NewLog(database),
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,

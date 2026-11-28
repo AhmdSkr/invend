@@ -16,6 +16,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/ledger"
 	"github.com/AhmdSkr/invend/internal/server"
 	"github.com/AhmdSkr/invend/internal/throttle"
 )
@@ -43,13 +44,14 @@ func must[T any](v T, err error) T {
 // usable; it is a function rather than the database itself so /health can be
 // tested failing.
 type Options struct {
-	Check    func(context.Context) error
-	Users    *auth.Users
-	Sessions *auth.Sessions
-	Tokens   *auth.Tokens
-	Currency *catalog.Currency
-	Items    *catalog.Items
-	Audit    *audit.Log
+	Check     func(context.Context) error
+	Users     *auth.Users
+	Sessions  *auth.Sessions
+	Tokens    *auth.Tokens
+	Currency  *catalog.Currency
+	Items     *catalog.Items
+	Purchases *ledger.Purchases
+	Audit     *audit.Log
 	// TrustedProxies are the peers whose X-Forwarded-For names the client.
 	TrustedProxies []netip.Prefix
 	Logger         *slog.Logger
@@ -62,6 +64,7 @@ type site struct {
 	tokens    *auth.Tokens
 	currency  *catalog.Currency
 	items     *catalog.Items
+	purchases *ledger.Purchases
 	audit     *audit.Log
 	limiter   *throttle.Limiter
 	trusted   []netip.Prefix
@@ -97,6 +100,7 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 		tokens:    o.Tokens,
 		currency:  o.Currency,
 		items:     o.Items,
+		purchases: o.Purchases,
 		audit:     o.Audit,
 		limiter:   throttle.New(o.Logger),
 		trusted:   o.TrustedProxies,
@@ -151,6 +155,11 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m.Handle("GET /images/{id}", s.requireSession(s.image))
 	m.Handle("POST /items/{id}/image", s.requireSession(s.setItemImage))
 	m.Handle("POST /items/{id}/image/remove", s.requireSession(s.removeItemImage))
+	m.Handle("GET /purchases", s.requireSession(s.listPurchases))
+	m.Handle("GET /purchases/new", s.requireSession(s.newPurchaseForm))
+	m.Handle("POST /purchases/new", s.requireSession(s.createPurchase))
+	m.Handle("GET /purchases/new/lookup", s.requireSession(s.lookupCartItems))
+	m.Handle("GET /purchases/{id}", s.requireSession(s.showPurchase))
 	m.Handle("GET /currency", s.requireRoot(s.currencyPage))
 	m.Handle("POST /currency/code", s.requireRoot(s.setCurrencyCode))
 	m.Handle("POST /currency/symbol", s.requireRoot(s.setCurrencySymbol))

@@ -1,7 +1,7 @@
 -- A page of the versions of item ?1, newest first: the live row, then each
 -- kept one, with the action that made it when one was recorded. The columns
--- are item.sql's, then the tags joined by commas as items_history keeps them,
--- then the action's user, way in, time and name, NULL when there is none.
+-- are item.sql's, the last the tags joined by commas as items_history keeps
+-- them, then the action's user, way in, time and name, NULL when there is none.
 WITH v AS (
 	SELECT id, sku, name, description, unit, category, selling_price,
 		image_id,

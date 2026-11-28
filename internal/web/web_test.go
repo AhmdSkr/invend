@@ -24,6 +24,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/ledger"
 	"github.com/AhmdSkr/invend/internal/server"
 )
 
@@ -48,14 +49,15 @@ func newRoutes(t *testing.T, d *db.DB, check func(context.Context) error, logger
 		d = openDB(t)
 	}
 	h, err := Routes(t.Context(), Options{
-		Check:    check,
-		Users:    auth.NewUsers(d),
-		Sessions: auth.NewSessions(d),
-		Tokens:   auth.NewTokens(d),
-		Currency: catalog.NewCurrency(d),
-		Items:    catalog.NewItems(d),
-		Audit:    audit.NewLog(d),
-		Logger:   logger,
+		Check:     check,
+		Users:     auth.NewUsers(d),
+		Sessions:  auth.NewSessions(d),
+		Tokens:    auth.NewTokens(d),
+		Currency:  catalog.NewCurrency(d),
+		Items:     catalog.NewItems(d),
+		Purchases: ledger.NewPurchases(d),
+		Audit:     audit.NewLog(d),
+		Logger:    logger,
 	})
 	if err != nil {
 		t.Fatalf("Routes: %v", err)
@@ -257,14 +259,15 @@ func TestHealthGivesTheCheckADeadline(t *testing.T) {
 
 // testSite is the routes over a fresh database, with the log kept.
 type testSite struct {
-	h        http.Handler
-	site     *site
-	db       *db.DB
-	sessions *auth.Sessions
-	tokens   *auth.Tokens
-	currency *catalog.Currency
-	items    *catalog.Items
-	logs     *bytes.Buffer
+	h         http.Handler
+	site      *site
+	db        *db.DB
+	sessions  *auth.Sessions
+	tokens    *auth.Tokens
+	currency  *catalog.Currency
+	items     *catalog.Items
+	purchases *ledger.Purchases
+	logs      *bytes.Buffer
 }
 
 func newSite(t *testing.T) *testSite {
@@ -277,28 +280,31 @@ func siteOver(t *testing.T, d *db.DB) *testSite {
 	t.Helper()
 	var logs bytes.Buffer
 	sessions, tokens, cur, items := auth.NewSessions(d), auth.NewTokens(d), catalog.NewCurrency(d), catalog.NewItems(d)
+	purchases := ledger.NewPurchases(d)
 	st, err := buildSite(t.Context(), Options{
-		Check:    d.Check,
-		Users:    auth.NewUsers(d),
-		Sessions: sessions,
-		Tokens:   tokens,
-		Currency: cur,
-		Items:    items,
-		Audit:    audit.NewLog(d),
-		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
+		Check:     d.Check,
+		Users:     auth.NewUsers(d),
+		Sessions:  sessions,
+		Tokens:    tokens,
+		Currency:  cur,
+		Items:     items,
+		Purchases: purchases,
+		Audit:     audit.NewLog(d),
+		Logger:    slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	if err != nil {
 		t.Fatalf("buildSite: %v", err)
 	}
 	return &testSite{
-		h:        st.handler(),
-		site:     st,
-		db:       d,
-		sessions: sessions,
-		tokens:   tokens,
-		currency: cur,
-		items:    items,
-		logs:     &logs,
+		h:         st.handler(),
+		site:      st,
+		db:        d,
+		sessions:  sessions,
+		tokens:    tokens,
+		currency:  cur,
+		items:     items,
+		purchases: purchases,
+		logs:      &logs,
 	}
 }
 

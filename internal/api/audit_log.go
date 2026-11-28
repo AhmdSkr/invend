@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/AhmdSkr/invend/internal/audit"
+	"github.com/AhmdSkr/invend/internal/problem"
 )
 
 // auditActionBody is one recorded action as root's tokens see it. Text and
@@ -39,9 +40,9 @@ type subjectBody struct {
 	Note   string `json:"note"`
 }
 
-var errAuditFilter = &problem{
-	status: http.StatusBadRequest,
-	detail: "user and resource_id must be whole numbers from 1 and resource one the audit records, " +
+var errAuditFilter = &problem.Problem{
+	Status: http.StatusBadRequest,
+	Detail: "user and resource_id must be whole numbers from 1 and resource one the audit records, " +
 		"each given once; resource_id needs resource.",
 }
 

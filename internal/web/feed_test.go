@@ -122,6 +122,10 @@ func TestFeedSentencesPerViewer(t *testing.T) {
 			rows: func() []feedRow {
 				return auditRows([]audit.Entry{bySession(feedMona, "item.edit", "items", feedItem)}, feedLookups(true))
 			}},
+		{name: "a purchase is named by its number", want: "mona created purchase #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "purchase.create", "purchases", 7)}, feedLookups(true))
+			}},
 		{name: "the actor sees You on their account", want: "You edited item Claw hammer",
 			rows: func() []feedRow {
 				return accountRows([]audit.Entry{bySession(feedMona, "item.edit", "items", feedItem)}, feedMona,
@@ -244,6 +248,15 @@ func TestAuditLinksNamesTokensAndResources(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a purchase's line shows its padded number and links by its plain id", func(t *testing.T) {
+		row := onlyRow(t, auditRows([]audit.Entry{withVersion(bySession(feedMona, "purchase.create", "purchases", 51), 1)}, data))
+		if got, want := row.Ref.Text, "purchases #0051"; got != want {
+			t.Errorf("Ref.Text = %q, want %q", got, want)
+		}
+		if got, want := row.Ref.Href, "/audit?resource=purchases&resource_id=51"; got != want {
+			t.Errorf("Ref.Href = %q, want %q", got, want)
+		}
+	})
 	t.Run("a user named in the sentence links to their audit", func(t *testing.T) {
 		row := onlyRow(t, auditRows([]audit.Entry{bySession(feedRoot, "user.add", "users", feedSam)}, data))
 		want := sentencePart{Text: "sam", Href: "/audit?user=5", Truncate: true}
@@ -255,6 +268,13 @@ func TestAuditLinksNamesTokensAndResources(t *testing.T) {
 		row := onlyRow(t, auditRows([]audit.Entry{bySession(feedRoot, "currency.update", "currency", 1)}, data))
 		if got := row.Verb[len(row.Verb)-1].Href; got != "/currency" {
 			t.Errorf("currency href = %q, want /currency", got)
+		}
+	})
+	t.Run("a purchase links to its receipt", func(t *testing.T) {
+		row := onlyRow(t, auditRows([]audit.Entry{bySession(feedMona, "purchase.create", "purchases", 7)}, data))
+		want := sentencePart{Text: "#0007", Href: "/purchases/7", Mono: true}
+		if got := row.Verb[len(row.Verb)-1]; got != want {
+			t.Errorf("object = %+v, want %+v", got, want)
 		}
 	})
 	t.Run("the actor's own token links to their account", func(t *testing.T) {
@@ -270,6 +290,35 @@ func TestAuditLinksNamesTokensAndResources(t *testing.T) {
 			t.Errorf("Actor = %+v, want plain text", row.Actor)
 		}
 	})
+}
+
+// A purchase's row carries the purchases icon in its tile, not the setup one.
+func TestPurchaseRowTileHasThePurchasesIcon(t *testing.T) {
+	rows := auditRows([]audit.Entry{bySession(feedMona, "purchase.create", "purchases", 7)}, feedLookups(true))
+	if got := rows[0].Kind; got != "purchases" {
+		t.Fatalf("Kind = %q, want purchases", got)
+	}
+	body := renderPage(t, auditPage{viewer: viewer{Username: "root", IsRoot: true}, Feed: feedList{Rows: rows}}).Body.String()
+	var icon strings.Builder
+	if err := sitePages.pages["audit"].ExecuteTemplate(&icon, "icon", "purchases"); err != nil {
+		t.Fatal(err)
+	}
+	tile := `bg-success/10 text-success" aria-hidden="true"><span class="block size-5 [&_svg]:stroke-[1.5]">` + icon.String()
+	if !strings.Contains(body, tile) {
+		t.Errorf("the purchase row's tile is not the purchases icon in the success tint")
+	}
+}
+
+// The purchases icon is an inbox tray with an arrow down into it, not the
+// shopping bag that stands for sales.
+func TestPurchasesIconIsAnInboxArrow(t *testing.T) {
+	var icon strings.Builder
+	if err := sitePages.pages["audit"].ExecuteTemplate(&icon, "icon", "purchases"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(icon.String(), "M12 3v8.25m0 0-3-3m3 3 3-3") || strings.Contains(icon.String(), "M15.75 10.5V6") {
+		t.Errorf("the purchases icon is not the inbox arrow: %s", icon.String())
+	}
 }
 
 func TestFeedGroupsEffectsByKind(t *testing.T) {

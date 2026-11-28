@@ -203,12 +203,10 @@ func (s *Items) versionsOf(ctx context.Context, want string) (map[VersionRef]*It
 	defer rows.Close()
 	found := map[VersionRef]*Item{}
 	for rows.Next() {
-		var tags string
-		item, err := scanItem(extraScanner{row: rows, extra: []any{&tags}})
+		item, err := scanItemTags(rows)
 		if err != nil {
 			return nil, err
 		}
-		item.Tags = splitTags(tags)
 		found[VersionRef{ID: item.ID, Version: item.Version}] = &item
 	}
 	if err := rows.Err(); err != nil {

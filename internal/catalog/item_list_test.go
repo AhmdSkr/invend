@@ -334,3 +334,40 @@ func TestAllCategoriesIncludeArchivedItems(t *testing.T) {
 		t.Errorf("AllCategories = %q, want %q", got, want)
 	}
 }
+
+func TestAPageOfItemsAndTheirTagsIsOneStatement(t *testing.T) {
+	d := openDB(t)
+	s := NewItems(d)
+	mustCreate(t, s, NewItem{SKU: "A", Name: "A", Tags: []string{"red", "Blue", "apple"}})
+	mustCreate(t, s, NewItem{SKU: "B", Name: "B"})
+	mustCreate(t, s, NewItem{SKU: "C", Name: "C", Tags: []string{"x", "Y"}})
+	wantTags := [][]string{{"apple", "Blue", "red"}, {}, {"x", "Y"}}
+
+	for _, tt := range []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{"by name", listItemsSQL, []any{nil, nil, false, 10, 0}},
+		{"by ID", listItemsAfterSQL, []any{nil, nil, false, 0, 10}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			q := &countingQuerier{Querier: d}
+			items, err := listPage(t.Context(), q, tt.query, tt.args...)
+			if err != nil {
+				t.Fatalf("listPage: %v", err)
+			}
+			if len(items) != len(wantTags) {
+				t.Fatalf("got %d items, want %d", len(items), len(wantTags))
+			}
+			for i, item := range items {
+				if item.Tags == nil || !slices.Equal(item.Tags, wantTags[i]) {
+					t.Errorf("item %q Tags = %#v, want %#v", item.SKU, item.Tags, wantTags[i])
+				}
+			}
+			if q.statements != 1 {
+				t.Errorf("listPage sent %d statements, want 1", q.statements)
+			}
+		})
+	}
+}

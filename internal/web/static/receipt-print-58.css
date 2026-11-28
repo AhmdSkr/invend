@@ -1,0 +1,31 @@
+/* The receipt on a thermal printer's 58 mm paper: the 80 mm file's layout in
+   a narrower roll and a little smaller type. Linked after it, for printing
+   only, when the receipt's address says paper=58. */
+@page {
+  size: 58mm auto;
+  margin: 0;
+}
+
+.receipt {
+  width: 50mm;
+}
+
+.receipt {
+  font-size: 8.5pt;
+}
+
+.receipt .receipt-brand {
+  font-size: 14pt;
+}
+
+.receipt .receipt-number {
+  font-size: 10pt;
+}
+
+.receipt .line-sku {
+  font-size: 7pt;
+}
+
+.receipt .receipt-lines tfoot tr {
+  font-size: 9.5pt;
+}

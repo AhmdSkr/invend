@@ -615,7 +615,7 @@ func TestTokenRefsOmitPrunedTokens(t *testing.T) {
 	}
 
 	later := time.Now().Add(tokenRetention + day).UnixMilli()
-	if err := inTx(t.Context(), d, func(tx *sql.Tx) error { return pruneTokens(t.Context(), tx, later) }); err != nil {
+	if err := db.InTx(t.Context(), d, func(tx *sql.Tx) error { return pruneTokens(t.Context(), tx, later) }); err != nil {
 		t.Fatal(err)
 	}
 	refs, err = tokens.Refs(t.Context(), ids)

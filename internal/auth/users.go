@@ -102,7 +102,7 @@ func (u *Users) CreateRoot(ctx context.Context, name string) (User, string, erro
 	}
 	var user User
 	var key string
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		var err error
 		user, key, err = createRoot(ctx, tx, name)
 		return err
@@ -160,7 +160,7 @@ func (u *Users) RunSetup(ctx context.Context, in Setup) (SetupResult, error) {
 		return SetupResult{}, err
 	}
 	var res SetupResult
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		var err error
 		if res.User, res.Key, err = createRoot(ctx, tx, in.Name); err != nil {
 			return err
@@ -199,7 +199,7 @@ func (u *Users) Add(ctx context.Context, who audit.Actor, name string) (User, st
 	}
 	key, hash := newKey()
 	var user User
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		if err := checkNameFree(ctx, tx, name, 0); err != nil {
 			return err
 		}
@@ -391,7 +391,7 @@ func (u *Users) Rename(ctx context.Context, who audit.Actor, id int64, name stri
 	if err := CheckUsername(name); err != nil {
 		return err
 	}
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		user, err := getUser(ctx, tx, id)
 		if err != nil {
 			return err
@@ -436,7 +436,7 @@ func (u *Users) Rename(ctx context.Context, who audit.Actor, id int64, name stri
 // each session it ends and each token it revokes are recorded in the audit as
 // done by who, with the change, or none of it is kept.
 func (u *Users) Deactivate(ctx context.Context, who audit.Actor, id int64, version int64) error {
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		user, err := getUser(ctx, tx, id)
 		if err != nil {
 			return err
@@ -486,7 +486,7 @@ func (u *Users) Deactivate(ctx context.Context, who audit.Actor, id int64, versi
 // neither is kept.
 func (u *Users) Reactivate(ctx context.Context, who audit.Actor, id int64, version int64) (string, error) {
 	key, hash := newKey()
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		user, err := getUser(ctx, tx, id)
 		if err != nil {
 			return err
@@ -534,7 +534,7 @@ func (u *Users) Reactivate(ctx context.Context, who audit.Actor, id int64, versi
 // with the change, or none of it is kept.
 func (u *Users) IssueKey(ctx context.Context, who audit.Actor, id int64, version int64) (string, error) {
 	var key string
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		user, err := getUser(ctx, tx, id)
 		if err != nil {
 			return err
@@ -611,7 +611,7 @@ func (u *Users) ReplaceKey(
 	ctx context.Context, who audit.Actor, userID, keepSessionID, version int64,
 ) (string, error) {
 	var key string
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		user, err := getUser(ctx, tx, userID)
 		if err != nil {
 			return err
@@ -659,7 +659,7 @@ func (u *Users) ReplaceKey(
 // command line by root, with the change, or none of it is kept.
 func (u *Users) ResetRootKey(ctx context.Context) (string, error) {
 	key, hash := newKey()
-	err := inTx(ctx, u.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, u.db, func(tx *sql.Tx) error {
 		root, err := scanUser(tx.QueryRowContext(ctx, rootUserSQL))
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNoRoot
@@ -777,17 +777,4 @@ func wantOneRow(res sql.Result) error {
 		return ErrStale
 	}
 	return nil
-}
-
-// inTx runs f in a transaction and commits if f succeeds.
-func inTx(ctx context.Context, d *db.DB, f func(*sql.Tx) error) error {
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := f(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
 }

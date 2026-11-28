@@ -14,17 +14,20 @@ import (
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/ledger"
+	"github.com/AhmdSkr/invend/internal/problem"
 	"github.com/AhmdSkr/invend/internal/server"
 )
 
 // Options is what the API needs from the rest of the program.
 type Options struct {
-	Users    *auth.Users
-	Tokens   *auth.Tokens
-	Items    *catalog.Items
-	Currency *catalog.Currency
-	Audit    *audit.Log
-	Logger   *slog.Logger
+	Users     *auth.Users
+	Tokens    *auth.Tokens
+	Items     *catalog.Items
+	Currency  *catalog.Currency
+	Purchases *ledger.Purchases
+	Audit     *audit.Log
+	Logger    *slog.Logger
 	// TrustedProxies are the proxies whose X-Forwarded-For names the client
 	// when a refused token is logged.
 	TrustedProxies []netip.Prefix
@@ -49,7 +52,7 @@ type api struct {
 }
 
 // handlerFunc is a route's handler. An error it returns is answered for it:
-// a *problem as itself, anything else as a 500 whose cause is only logged.
+// a *problem.Problem as itself, anything else as a 500 whose cause is only logged.
 type handlerFunc func(w http.ResponseWriter, r *http.Request) error
 
 // Handler returns the API. Mount it at /api/: it answers every path under
@@ -73,6 +76,7 @@ func (o Options) validate() error {
 		{"Tokens", o.Tokens == nil},
 		{"Items", o.Items == nil},
 		{"Currency", o.Currency == nil},
+		{"Purchases", o.Purchases == nil},
 		{"Audit", o.Audit == nil},
 		{"Logger", o.Logger == nil},
 	} {
@@ -102,6 +106,11 @@ func newAPI(o Options) *api {
 	a.handle("PUT /api/v1/items/{id}/image", route{}, a.putItemImage)
 	a.handle("DELETE /api/v1/items/{id}/image", route{}, a.deleteItemImage)
 	a.handle("GET /api/v1/currency", route{}, a.getCurrency)
+	a.handle("POST /api/v1/purchases", route{}, a.createPurchase)
+	a.handle("GET /api/v1/purchases", route{}, a.listPurchases)
+	a.handle("GET /api/v1/purchases/{id}", route{}, a.getPurchase)
+	a.handle("GET /api/v1/items/{id}/stock", route{}, a.getItemStock)
+	a.handle("GET /api/v1/items/{id}/ledger", route{}, a.listItemLedger)
 	a.handle("GET /api/v1/audit", route{isRootOnly: true}, a.listAudit)
 	return a
 }
@@ -151,14 +160,14 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case pattern == "" && len(allowed) == 0, rt.isRootOnly && !c.user.IsRoot:
-		writeProblem(w, errNotFound)
+		problem.Write(w, errNotFound)
 	case pattern == "":
-		writeProblem(w, methodNotAllowed(w, r.Method, allowed))
+		problem.Write(w, methodNotAllowed(w, r.Method, allowed))
 	case writes(r.Method) && c.token.Scope != auth.ScopeReadWrite:
 		w.Header().Set("WWW-Authenticate", challengeInsufficientScope)
-		writeProblem(w, &problem{
-			status: http.StatusForbidden,
-			detail: "This request changes data, and the token may only read.",
+		problem.Write(w, &problem.Problem{
+			Status: http.StatusForbidden,
+			Detail: "This request changes data, and the token may only read.",
 		})
 	default:
 		a.mux.ServeHTTP(w, r)
@@ -246,7 +255,7 @@ func (a *api) recoverPanic(w *startWatcher, r *http.Request) {
 	if w.started {
 		panic(http.ErrAbortHandler)
 	}
-	writeProblem(w, errServer)
+	problem.Write(w, errServer)
 }
 
 // startWatcher notices when a response starts, which is when its status is no

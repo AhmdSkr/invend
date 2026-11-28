@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/currency"
+	"github.com/AhmdSkr/invend/internal/fieldcheck"
 )
 
 func TestTextFieldsAreCheckedAndTrimmed(t *testing.T) {
@@ -134,28 +135,16 @@ func TestPricesAreReadInTheStoredCurrency(t *testing.T) {
 	}
 }
 
-func TestValidationErrorNamesEachField(t *testing.T) {
-	var fe fieldErrors
-	fe.add(FieldSKU, errors.New("a SKU is required"))
-	fe.add(FieldName, nil)
-	fe.add(FieldTags, errors.New("a tag is 1 to 50 characters"))
-	err := error(fe.err())
+func TestValidationErrorNamesTheItem(t *testing.T) {
+	fe := fieldcheck.Collector{Subject: validationSubject}
+	fe.Add(FieldSKU, errors.New("a SKU is required"))
+	fe.Add(FieldTags, errors.New("a tag is 1 to 50 characters"))
+	err := fe.Err()
 
-	ve, ok := errors.AsType[*ValidationError](err)
-	if !ok {
+	if _, ok := errors.AsType[*ValidationError](err); !ok {
 		t.Fatalf("errors.AsType(%v) found no *ValidationError", err)
 	}
-	want := []FieldError{
-		{Field: FieldSKU, Reason: "a SKU is required"},
-		{Field: FieldTags, Reason: "a tag is 1 to 50 characters"},
-	}
-	if !slices.Equal(ve.Fields, want) {
-		t.Errorf("Fields = %+v, want %+v", ve.Fields, want)
-	}
-	if got := err.Error(); got != "invalid item: sku: a SKU is required; tags: a tag is 1 to 50 characters" {
-		t.Errorf("Error() = %q", got)
-	}
-	if err := (fieldErrors{}).err(); err != nil {
-		t.Errorf("no refusals gave %v, want nil", err)
+	if got, want := err.Error(), "invalid item: sku: a SKU is required; tags: a tag is 1 to 50 characters"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }

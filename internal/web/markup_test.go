@@ -95,6 +95,38 @@ func TestArchivedItemThumbnailFades(t *testing.T) {
 	}
 }
 
+// The items filter's category control wears a "Category" chip like its other
+// controls, on the plain select and on the combobox that replaces it, which
+// is then a labelled select with the select's own arrow. The item form's
+// comboboxes have no chip and keep the plain input with the drawn arrow.
+func TestTheCategoryFilterHasAChipAndTheItemFormsPickersDoNot(t *testing.T) {
+	const chip = `<label class="select select-sm w-full"><span class="label">Category</span>`
+	const nl = "\n          " // the template's line break and indent
+	items := sampleBody(t, "items")
+	if got := strings.Count(items, chip); got != 2 {
+		t.Errorf("the items bar has %d Category chips, want 2 (the select and the combobox)", got)
+	}
+	plain, box, _ := strings.Cut(items, "data-combobox hidden")
+	if !strings.Contains(plain, chip+nl+`<select id="items-category"`) {
+		t.Error("the plain category select is not inside the chip label")
+	}
+	if !strings.Contains(box, chip+nl+`<input type="text" role="combobox"`) || !strings.Contains(box, "</label>"+nl+`<ul id="items-category-options"`) {
+		t.Error("the category combobox is not inside the chip label")
+	}
+	if strings.Contains(box, `class="size-4" aria-hidden="true"><path d="m19.5 8.25`) {
+		t.Error("the chip combobox draws an arrow over the select's own")
+	}
+	for _, name := range []string{"new item", "edit item"} {
+		form := sampleBody(t, name)
+		if strings.Contains(form, `<span class="label">Category</span>`) || strings.Contains(form, `select-sm`) {
+			t.Errorf("%s: a picker has a chip", name)
+		}
+		if !strings.Contains(form, `class="input w-full pr-9 cursor-pointer placeholder:text-base-content`) || !strings.Contains(form, `class="size-4" aria-hidden="true"><path d="m19.5 8.25`) {
+			t.Errorf("%s: a picker lost its plain input or its drawn arrow", name)
+		}
+	}
+}
+
 // A page turn scrolls the table's container to the top of the window; its
 // scroll margin stops there below the sticky top bar instead of under it.
 func TestTablesScrollClearOfTheTopBar(t *testing.T) {

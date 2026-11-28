@@ -30,6 +30,7 @@ var staticTypes = map[string]struct {
 }{
 	".css": {"text/css; charset=utf-8", true},
 	".js":  {"text/javascript; charset=utf-8", true},
+	".txt": {"text/plain; charset=utf-8", true},
 	".png": {"image/png", false}, // already compressed
 }
 

@@ -830,6 +830,7 @@
               "enum": [
                 "currency",
                 "items",
+                "purchases",
                 "sessions",
                 "tokens",
                 "users"
@@ -854,6 +855,299 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditActionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchases": {
+      "get": {
+        "operationId": "listPurchases",
+        "summary": "Every purchase",
+        "description": "Purchases newest first, without their lines. Voided purchases are left out unless `voided=include`. A filter that can't be read gets 400; an unknown `item` or `made_by`, or `from` after `to`, finds nothing.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Searched for in the note, supplier and reference and in the SKU and name of the items on the lines, ignoring ASCII case; `%`, `_` and `\\` match themselves. At most 200 characters, or 400.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": false,
+            "description": "Only purchases with a line of this item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only purchases made on or after this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only purchases made on or before this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "made_by",
+            "in": "query",
+            "required": false,
+            "description": "Only purchases made by this user.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "voided",
+            "in": "query",
+            "required": false,
+            "description": "`include` lists voided purchases too. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of purchases.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchasePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPurchase",
+        "summary": "Make a purchase",
+        "description": "Needs a `read-write` token. Stores the purchase and brings each line's goods into stock in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 422 for values that can't be stored, an unknown item or no currency, then 409 for an archived item or a stock limit.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new purchase.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPurchase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The purchase, created, or, with `Idempotent-Replayed: true`, as it is now after the earlier create.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Purchase"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/PurchaseConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchases/{id}": {
+      "get": {
+        "operationId": "getPurchase",
+        "summary": "One purchase",
+        "description": "The purchase with the lines that are not removed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purchase.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Purchase"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/stock": {
+      "get": {
+        "operationId": "getItemStock",
+        "summary": "An item's stock",
+        "description": "Units on hand, their cost and the latest unit cost. An item never bought has 0, 0 and a null latest cost. An archived item is read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item's stock.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemStock"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/ledger": {
+      "get": {
+        "operationId": "listItemLedger",
+        "summary": "An item's ledger",
+        "description": "The item's stock rows, newest first. The `recorded` view has a row for each change of a line's quantity as it was written; `corrected` has a row for each line as it stands. An unknown item gets 404 and an archived one is read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "`recorded` (the default) or `corrected`. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recorded",
+                "corrected"
+              ],
+              "default": "recorded"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of ledger rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPage"
                 }
               }
             }
@@ -940,6 +1234,28 @@
         "schema": {
           "type": "integer",
           "minimum": 1
+        }
+      },
+      "purchaseID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The purchase's ID. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "idempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "1 to 64 visible ASCII characters, given once; anything else, an empty value included, gets 400. The same key with the same request answers as the first did, with `Idempotent-Replayed: true`, and records nothing. The same key with another request gets 422. A request that is refused keeps no key. Keys are kept for each user, for good.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[!-~]+$"
         }
       }
     },
@@ -1040,6 +1356,16 @@
       },
       "PreconditionFailed": {
         "description": "`If-Match` is not the item's current ETag.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "PurchaseConflict": {
+        "description": "An item on the purchase is archived, or the purchase would take an item's stock over its quantity or value limit. The detail names the item.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1715,6 +2041,341 @@
             "description": "The path and query of the next page. Absent on the last page."
           }
         }
+      },
+      "NewPurchase": {
+        "type": "object",
+        "description": "A purchase of 1 to 200 lines, each of a different item. The date is the server's. Text is trimmed, and text left empty is stored as absent. No cost can be sent before a currency is set.",
+        "required": [
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "supplier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewPurchaseLine"
+            }
+          }
+        }
+      },
+      "NewPurchaseLine": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "quantity",
+          "unit_cost"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "An item that exists and is not archived. An error on a line is pointed at as `/lines/0/item_id`."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "unit_cost": {
+            "type": "string",
+            "description": "The cost of one unit as a decimal string in the currency, as `12.50` in USD, read as a price is. It may be 0."
+          }
+        }
+      },
+      "PurchaseLine": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "item_id",
+          "quantity",
+          "unit_cost",
+          "line_cost"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unit_cost": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          },
+          "line_cost": {
+            "type": "string",
+            "description": "`quantity` times `unit_cost`, a decimal string worked out on reading."
+          }
+        }
+      },
+      "Purchase": {
+        "type": "object",
+        "required": [
+          "id",
+          "supplier",
+          "reference",
+          "note",
+          "lines",
+          "total",
+          "voided_at",
+          "made_by",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "supplier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines that are not removed, in line order.",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLine"
+            }
+          },
+          "total": {
+            "type": "string",
+            "description": "The sum of the line costs, a decimal string worked out on reading."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the purchase is live."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who made the purchase, or null where the audit has no record of it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version in the `ETag`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The purchase's date."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PurchaseRow": {
+        "type": "object",
+        "description": "A purchase as a list shows it, without its lines or note.",
+        "required": [
+          "id",
+          "supplier",
+          "reference",
+          "line_count",
+          "total",
+          "voided_at",
+          "made_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "supplier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_count": {
+            "type": "integer",
+            "description": "How many lines the purchase has that are not removed."
+          },
+          "total": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PurchasePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "ItemStock": {
+        "type": "object",
+        "required": [
+          "quantity",
+          "value",
+          "latest_cost"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "description": "Units on hand."
+          },
+          "value": {
+            "type": "string",
+            "description": "The cost of the units on hand, a decimal string in the stored currency."
+          },
+          "latest_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit cost of the item's last purchase line, a decimal string, or null for an item never bought."
+          }
+        }
+      },
+      "LedgerRow": {
+        "type": "object",
+        "required": [
+          "kind",
+          "document_id",
+          "line_no",
+          "version",
+          "at",
+          "quantity",
+          "balance"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "stocktake",
+              "sale",
+              "refund",
+              "return",
+              "waste"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "The ID of the document, a purchase's for kind `purchase`."
+          },
+          "line_no": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "The signed change in units."
+          },
+          "balance": {
+            "type": "integer",
+            "description": "The item's units on hand after this row, in ledger order."
+          }
+        }
+      },
+      "LedgerPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
       }
     },
     "headers": {
@@ -1728,6 +2389,15 @@
         "description": "The path of the new item.",
         "schema": {
           "type": "string"
+        }
+      },
+      "Idempotent-Replayed": {
+        "description": "`true` when the answer repeats an earlier create made with the same `Idempotency-Key`, which this request did not write again.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true"
+          ]
         }
       }
     }

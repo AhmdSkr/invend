@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
+
+	"github.com/AhmdSkr/invend/internal/problem"
 )
 
 func TestReadPage(t *testing.T) {
@@ -48,7 +51,7 @@ func TestReadPage(t *testing.T) {
 				if err == nil {
 					t.Fatalf("readPage = %+v, want a 400 problem", got)
 				}
-				if p, ok := errors.AsType[*problem](err); !ok || p.status != http.StatusBadRequest {
+				if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != http.StatusBadRequest {
 					t.Errorf("error = %v, want a 400 problem", err)
 				}
 				return
@@ -97,4 +100,52 @@ func TestNewPageLinksTheNextPageOnlyWhenThereIsOne(t *testing.T) {
 // encodeCursor never would.
 func encodeCursorText(text string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(text))
+}
+
+func TestReadLimitAndCursor(t *testing.T) {
+	tests := []struct {
+		name       string
+		query      string
+		wantLimit  int
+		wantCursor string
+		wantHas    bool
+		wantErr    bool
+	}{
+		{"defaults", "", 50, "", false, false},
+		{"a limit", "limit=7", 7, "", false, false},
+		{"a cursor is left as sent", "cursor=abc.def", 50, "abc.def", true, false},
+		{"an empty cursor is still a cursor", "cursor=", 50, "", true, false},
+		{"both", "limit=3&cursor=x", 3, "x", true, false},
+		{"a limit over 100", "limit=101", 0, "", false, true},
+		{"two limits", "limit=1&limit=2", 0, "", false, true},
+		{"two cursors", "cursor=a&cursor=a", 0, "", false, true},
+		{"a bad escape", "limit=5&q=%zz", 0, "", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/purchases?"+tt.query, nil)
+			limit, cursor, has, err := readLimitAndCursor(r)
+			if tt.wantErr {
+				if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != http.StatusBadRequest {
+					t.Errorf("error = %v, want a 400 problem", err)
+				}
+				return
+			}
+			if err != nil || limit != tt.wantLimit || cursor != tt.wantCursor || has != tt.wantHas {
+				t.Errorf("= %d, %q, %v, %v; want %d, %q, %v", limit, cursor, has, err, tt.wantLimit, tt.wantCursor, tt.wantHas)
+			}
+		})
+	}
+}
+
+func TestDecodePartsRefusesWhatEncodePartsWouldNotMake(t *testing.T) {
+	parts, ok := decodeParts(encodeParts("1", "kind", "3"), 3)
+	if !ok || !slices.Equal(parts, []string{"1", "kind", "3"}) {
+		t.Errorf("decode = %v, %v", parts, ok)
+	}
+	for _, bad := range []string{"", "!!!", encodeParts("1", "2"), encodeParts("1", "2", "3", "4"), encodeParts("1", "2", "3") + "="} {
+		if parts, ok := decodeParts(bad, 3); ok {
+			t.Errorf("decode(%q) = %v, want it refused", bad, parts)
+		}
+	}
 }

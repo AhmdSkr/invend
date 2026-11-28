@@ -308,6 +308,9 @@ func entryRef(c sentenceCtx) *feedRef {
 	id := strconv.FormatInt(e.ResourceID, 10)
 	if c.page == feedAuditPage {
 		ref.Text = e.Resource + " #" + id
+		if e.Resource == "purchases" {
+			ref.Text = e.Resource + " " + purchaseNumber(e.ResourceID)
+		}
 		ref.Href = "/audit?" + url.Values{"resource": {e.Resource}, "resource_id": {id}}.Encode()
 		return ref
 	}
@@ -590,6 +593,12 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 	"item.unarchive":    itemSentence("unarchived item "),
 	"item.set_image":    itemSentence("set the image of item "),
 	"item.remove_image": itemSentence("removed the image of item "),
+	"purchase.create": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " created purchase "},
+			{Text: purchaseNumber(c.entry.ResourceID), Href: purchasePath(c.entry.ResourceID), Mono: true},
+		}
+	},
 	"currency.update": func(sentenceCtx) []sentencePart {
 		return []sentencePart{{Text: " changed the "}, {Text: "currency", Href: "/currency"}}
 	},

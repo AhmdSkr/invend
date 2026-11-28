@@ -306,32 +306,92 @@ func TestTheRefilledCategoryChoicesKeepThePick(t *testing.T) {
 	}
 }
 
-// Clear follows a live search: the results htmx fetches put it in its
-// place out of band while the list is filtered, and empty it when not.
-func TestTheFragmentUpdatesClear(t *testing.T) {
+// The badges row follows a live search: the results htmx fetches put it in
+// its place out of band while the list is filtered, and empty it when not.
+func TestTheFragmentUpdatesTheItemsBadges(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Category: "Lamps"})
-	const filtered = `<span id="items-clear" hx-swap-oob="innerHTML"><a href="/items" class="btn btn-ghost btn-xs">Clear</a></span>`
-	const unfiltered = `<span id="items-clear" hx-swap-oob="innerHTML"></span>`
+	const open = `<div id="items-badges" hx-swap-oob="innerHTML">`
 
 	tests := []struct {
 		name   string
 		target string
 		want   string
 	}{
-		{"a category", "/items?category=Lamps", filtered},
-		{"a search", "/items?q=lamp", filtered},
-		{"archived included", "/items?archived=include", filtered},
-		{"no filter", "/items", unfiltered},
-		{"an empty filter", "/items?q=&category=", unfiltered},
+		{"a category", "/items?category=Lamps", open + "\n  <div class="},
+		{"a search", "/items?q=lamp", open + "\n  <div class="},
+		{"archived included", "/items?archived=include", open + "\n  <div class="},
+		{"no filter", "/items", open + `</div>`},
+		{"an empty filter", "/items?q=&category=", open + `</div>`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if body := s.getItemsHTMX(t, tt.target, root).Body.String(); !strings.Contains(body, tt.want) {
-				t.Errorf("the fragment does not carry %s", tt.want)
+			body := s.getItemsHTMX(t, tt.target, root).Body.String()
+			if !strings.Contains(body, tt.want) {
+				t.Errorf("the fragment does not carry %q: %s", tt.want, body)
+			}
+			if strings.HasSuffix(tt.want, "</div>") == strings.Contains(body, "Showing only") {
+				t.Errorf("the fragment's \"Showing only\" does not match the filter: %s", body)
 			}
 		})
+	}
+}
+
+// Each badge links to the list without its own filter, keeping the others.
+func TestTheItemsBadgesEachDropOnlyTheirFilter(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Category: "Lamps"})
+
+	body := s.do(t, http.MethodGet, "/items?q=lamp&category=Lamps&archived=include", nil, root).Body.String()
+	for _, want := range []string{
+		"Showing only",
+		`<a href="/items?archived=include&amp;category=Lamps" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Search lamp">`,
+		`<a href="/items?archived=include&amp;q=lamp" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Category Lamps">`,
+		`<a href="/items?category=Lamps&amp;q=lamp" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Archived Included">`,
+		`<a href="/items" class="btn btn-ghost btn-xs">Clear all</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page is missing %q", want)
+		}
+	}
+	if got := strings.Count(body, `aria-label="Remove filter:`); got != 3 {
+		t.Errorf("%d badges, want 3", got)
+	}
+	// Alone, a badge links to the plain list.
+	body = s.do(t, http.MethodGet, "/items?q=lamp", nil, root).Body.String()
+	if !strings.Contains(body, `<a href="/items" class="badge badge-soft`) || strings.Count(body, `aria-label="Remove filter:`) != 1 {
+		t.Errorf("a lone badge does not link to the plain list: %s", body)
+	}
+}
+
+// An unfiltered list shows no badges row, and the empty holder, which is
+// display: contents, leaves no gap or border.
+func TestAnUnfilteredItemsListHasNoBadgesRow(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
+	if !strings.Contains(body, `<div id="items-badges" class="contents"></div>`) || strings.Contains(body, "Showing only") {
+		t.Errorf("an unfiltered list has a badges row: %s", body)
+	}
+}
+
+// The filter bar is the audit's: the same bar, and a label chip on the search.
+func TestTheItemsFilterIsTheAuditsBar(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
+	for _, want := range []string{
+		`role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"`,
+		`<label class="input input-sm w-full sm:w-72"><span class="label">Search</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "items-clear") {
+		t.Error("the page still has the old Clear")
 	}
 }
 
@@ -489,5 +549,23 @@ func TestItemPageLinksItsHistory(t *testing.T) {
 		if !strings.Contains(body, link) || !strings.Contains(body, `data-tip="History" aria-label="History"`) {
 			t.Errorf("item %s's page has no History button", item.SKU)
 		}
+	}
+}
+
+// A name too long for its cell is cut short with an ellipsis, so the cell
+// carries the whole name as its title, escaped.
+func TestTheItemsListGivesALongNameItsFullTextAsATitle(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	name := `Unbroken <b>"long"</b> & ` + strings.Repeat("name", 40)
+	s.addItem(t, catalog.NewItem{SKU: "LN-12", Name: name})
+
+	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
+	escaped := `Unbroken &lt;b&gt;&#34;long&#34;&lt;/b&gt; &amp; ` + strings.Repeat("name", 40)
+	if !strings.Contains(body, `title="`+escaped+`">`+escaped+`</td>`) {
+		t.Error("the long name is not the title of its cell, escaped")
+	}
+	if strings.Contains(body, "<b>") {
+		t.Error("the name is not escaped")
 	}
 }

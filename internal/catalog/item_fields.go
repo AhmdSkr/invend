@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AhmdSkr/invend/internal/currency"
+	"github.com/AhmdSkr/invend/internal/fieldcheck"
 )
 
 // The field names a ValidationError reports, as the API spells them.
@@ -31,26 +32,15 @@ const (
 // errPriceNeedsCurrency refuses a price while no currency is set.
 var errPriceNeedsCurrency = errors.New("no price can be entered until root sets the currency")
 
-// FieldError is one refused field: its API name and why, in a sentence fit
-// to show the user.
-type FieldError struct {
-	Field  string
-	Reason string
-}
+// FieldError is one refused field: its API name and why.
+type FieldError = fieldcheck.FieldError
 
 // ValidationError lists every refused field of a create or a patch, in the
 // order the fields are declared on Item.
-type ValidationError struct {
-	Fields []FieldError
-}
+type ValidationError = fieldcheck.Error
 
-func (e *ValidationError) Error() string {
-	parts := make([]string, 0, len(e.Fields))
-	for _, f := range e.Fields {
-		parts = append(parts, f.Field+": "+f.Reason)
-	}
-	return "invalid item: " + strings.Join(parts, "; ")
-}
+// validationSubject names an item in a ValidationError's message.
+const validationSubject = "item"
 
 // NewItem is what creating an item takes. Text is checked and trimmed as
 // Create describes; optional text left empty is stored as absent.
@@ -100,58 +90,19 @@ type Patch struct {
 	SellingPrice Change[string]
 }
 
-// textRule is how one text field is checked.
-type textRule struct {
-	// label names the field at the start of a sentence.
-	label       string
-	maxLen      int
-	isRequired  bool
-	allowsLines bool
-}
-
 var (
-	skuRule         = textRule{label: "a SKU", maxLen: 64, isRequired: true}
-	nameRule        = textRule{label: "a name", maxLen: 200, isRequired: true}
-	descriptionRule = textRule{label: "a description", maxLen: 2000, allowsLines: true}
-	unitRule        = textRule{label: "a unit", maxLen: 50}
-	categoryRule    = textRule{label: "a category", maxLen: 100}
+	skuRule         = fieldcheck.Rule{Label: "a SKU", MaxLen: 64, Required: true}
+	nameRule        = fieldcheck.Rule{Label: "a name", MaxLen: 200, Required: true}
+	descriptionRule = fieldcheck.Rule{Label: "a description", MaxLen: 2000, AllowsLines: true}
+	unitRule        = fieldcheck.Rule{Label: "a unit", MaxLen: 50}
+	categoryRule    = fieldcheck.Rule{Label: "a category", MaxLen: 100}
 )
 
-func checkSKU(s string) (string, error)         { return checkText(s, skuRule) }
-func checkName(s string) (string, error)        { return checkText(s, nameRule) }
-func checkDescription(s string) (string, error) { return checkText(s, descriptionRule) }
-func checkUnit(s string) (string, error)        { return checkText(s, unitRule) }
-func checkCategory(s string) (string, error)    { return checkText(s, categoryRule) }
-
-// checkText returns s trimmed, or why r refuses it. Lengths count code
-// points. Where lines are allowed, a CRLF or lone CR becomes LF and a tab
-// is allowed too.
-func checkText(s string, r textRule) (string, error) {
-	if !utf8.ValidString(s) {
-		return "", errors.New(r.label + " must be valid UTF-8 text")
-	}
-	if r.allowsLines {
-		s = strings.ReplaceAll(s, "\r\n", "\n")
-		s = strings.ReplaceAll(s, "\r", "\n")
-	}
-	s = strings.TrimSpace(s)
-	if s == "" && r.isRequired {
-		return "", errors.New(r.label + " is required")
-	}
-	if utf8.RuneCountInString(s) > r.maxLen {
-		return "", errors.New(r.label + " is at most " + strconv.Itoa(r.maxLen) + " characters")
-	}
-	isRefused := func(c rune) bool {
-		return unicode.IsControl(c) && !(r.allowsLines && (c == '\n' || c == '\t'))
-	}
-	if strings.ContainsFunc(s, isRefused) {
-		if r.allowsLines {
-			return "", errors.New(r.label + " can't hold control characters other than line breaks and tabs")
-		}
-		return "", errors.New(r.label + " can't hold control characters")
-	}
-	return s, nil
-}
+func checkSKU(s string) (string, error)         { return fieldcheck.Text(s, skuRule) }
+func checkName(s string) (string, error)        { return fieldcheck.Text(s, nameRule) }
+func checkDescription(s string) (string, error) { return fieldcheck.Text(s, descriptionRule) }
+func checkUnit(s string) (string, error)        { return fieldcheck.Text(s, unitRule) }
+func checkCategory(s string) (string, error)    { return fieldcheck.Text(s, categoryRule) }
 
 // checkTags returns tags trimmed and sorted ignoring ASCII case, never nil,
 // or why they are refused. Tags that differ only in case are refused.
@@ -213,28 +164,4 @@ func lowerASCII(s string) string {
 		}
 		return c
 	}, s)
-}
-
-// fieldErrors collects refused fields.
-type fieldErrors []FieldError
-
-func (fe *fieldErrors) add(field string, err error) {
-	if err != nil {
-		*fe = append(*fe, FieldError{Field: field, Reason: err.Error()})
-	}
-}
-
-// check runs f on s and records its refusal under field.
-func (fe *fieldErrors) check(field, s string, f func(string) (string, error)) string {
-	v, err := f(s)
-	fe.add(field, err)
-	return v
-}
-
-// err returns a *ValidationError, or nil if nothing was refused.
-func (fe fieldErrors) err() error {
-	if len(fe) == 0 {
-		return nil
-	}
-	return &ValidationError{Fields: slices.Clone(fe)}
 }

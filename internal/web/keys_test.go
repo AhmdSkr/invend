@@ -181,6 +181,7 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 		"version": {strconv.FormatInt(item.Version+4, 10)}, "sku": {"LMP"}, "name": {"Desk lamp, brass"},
 	}, root, itemPath(item.ID))
 	post("create an item", "/items/new", url.Values{"sku": {"BLB"}, "name": {"Bulb"}}, root, itemPath(item.ID+1))
+	post("create a purchase", newPurchasePath, purchaseForm("c0ffeec0ffeec0ffeec0ffeec0ffeec0", at(item, "2", "1.50")), root, purchasePath(1))
 	post("sign out", "/sign-out", nil, root, "/sign-in")
 }
 

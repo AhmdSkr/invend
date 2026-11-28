@@ -17,20 +17,23 @@ import (
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/ledger"
+	"github.com/AhmdSkr/invend/internal/problem"
 )
 
 // fixture is an API on a fresh database, logging to a buffer.
 type fixture struct {
-	t        *testing.T
-	users    *auth.Users
-	tokens   *auth.Tokens
-	db       *db.DB
-	items    *catalog.Items
-	currency *catalog.Currency
-	audit    *audit.Log
-	log      *bytes.Buffer
-	api      *api
-	rootUser auth.User
+	t         *testing.T
+	users     *auth.Users
+	tokens    *auth.Tokens
+	db        *db.DB
+	items     *catalog.Items
+	currency  *catalog.Currency
+	purchases *ledger.Purchases
+	audit     *audit.Log
+	log       *bytes.Buffer
+	api       *api
+	rootUser  auth.User
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -41,22 +44,24 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { d.Close() })
 	f := &fixture{
-		t:        t,
-		db:       d,
-		users:    auth.NewUsers(d),
-		tokens:   auth.NewTokens(d),
-		items:    catalog.NewItems(d),
-		currency: catalog.NewCurrency(d),
-		audit:    audit.NewLog(d),
-		log:      &bytes.Buffer{},
+		t:         t,
+		db:        d,
+		users:     auth.NewUsers(d),
+		tokens:    auth.NewTokens(d),
+		items:     catalog.NewItems(d),
+		currency:  catalog.NewCurrency(d),
+		purchases: ledger.NewPurchases(d),
+		audit:     audit.NewLog(d),
+		log:       &bytes.Buffer{},
 	}
 	f.api = newAPI(Options{
-		Users:    f.users,
-		Tokens:   f.tokens,
-		Items:    f.items,
-		Currency: f.currency,
-		Audit:    f.audit,
-		Logger:   slog.New(slog.NewJSONHandler(f.log, nil)),
+		Users:     f.users,
+		Tokens:    f.tokens,
+		Items:     f.items,
+		Currency:  f.currency,
+		Purchases: f.purchases,
+		Audit:     f.audit,
+		Logger:    slog.New(slog.NewJSONHandler(f.log, nil)),
 	})
 	return f
 }
@@ -121,7 +126,7 @@ func (f *fixture) serve(r *http.Request) *httptest.ResponseRecorder {
 }
 
 // readProblem checks rec is a problem with status and returns it.
-func readProblem(t *testing.T, rec *httptest.ResponseRecorder, status int) problemBody {
+func readProblem(t *testing.T, rec *httptest.ResponseRecorder, status int) problem.Body {
 	t.Helper()
 	if rec.Code != status {
 		t.Fatalf("status = %d, want %d (body %q)", rec.Code, status, rec.Body.String())
@@ -129,7 +134,7 @@ func readProblem(t *testing.T, rec *httptest.ResponseRecorder, status int) probl
 	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
 		t.Errorf("Content-Type = %q, want application/problem+json", ct)
 	}
-	var p problemBody
+	var p problem.Body
 	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
@@ -469,6 +474,7 @@ func TestHandlerRefusesOptionsMissingAStore(t *testing.T) {
 		{"tokens", func(o *Options) { o.Tokens = nil }},
 		{"items", func(o *Options) { o.Items = nil }},
 		{"currency", func(o *Options) { o.Currency = nil }},
+		{"purchases", func(o *Options) { o.Purchases = nil }},
 		{"audit", func(o *Options) { o.Audit = nil }},
 		{"logger", func(o *Options) { o.Logger = nil }},
 	}

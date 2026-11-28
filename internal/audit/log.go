@@ -30,15 +30,9 @@ var (
 	actionSubjectsSQL string
 )
 
-// querier is what Log reads through.
-type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 // Log reads the recorded actions. It returns every column, the address,
 // session and token included; what a viewer may see is the caller's choice.
-type Log struct{ db querier }
+type Log struct{ db db.Querier }
 
 // NewLog returns a Log that reads d.
 func NewLog(d *db.DB) *Log { return &Log{db: d} }

@@ -61,7 +61,7 @@ func (s *site) newItemForm(w http.ResponseWriter, r *http.Request) {
 // stored.
 func (s *site) createItem(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(multipartMemory); err != nil && !errors.Is(err, http.ErrNotMultipart) {
-		s.refuseUnreadForm(w, r, err, newItemPath)
+		s.refuseUnreadForm(w, r, err, newItemPath, itemFormTooLarge)
 		return
 	}
 	if r.MultipartForm != nil {
@@ -159,7 +159,7 @@ func (s *site) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		s.refuseUnreadForm(w, r, err, itemEditPath(id))
+		s.refuseUnreadForm(w, r, err, itemEditPath(id), itemFormTooLarge)
 		return
 	}
 	version, ok := s.formVersion(w, r)
@@ -217,11 +217,11 @@ func (s *site) refuseItemForm(w http.ResponseWriter, r *http.Request, p itemForm
 }
 
 // refuseUnreadForm answers a form body that could not be read. One over the
-// size limit goes back to the form at path, which says so; the rest of it
+// size limit goes back to the form at path, which says tooLarge; the rest of it
 // was never read, so nothing sent can be kept.
-func (s *site) refuseUnreadForm(w http.ResponseWriter, r *http.Request, err error, path string) {
+func (s *site) refuseUnreadForm(w http.ResponseWriter, r *http.Request, err error, path, tooLarge string) {
 	if _, isTooLarge := errors.AsType[*http.MaxBytesError](err); isTooLarge {
-		s.refuse(w, r, &url.URL{Path: path}, itemFormTooLarge, "", nil)
+		s.refuse(w, r, &url.URL{Path: path}, tooLarge, "", nil)
 		return
 	}
 	s.renderError(w, r, http.StatusBadRequest, "The request could not be read.")

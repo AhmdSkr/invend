@@ -3,11 +3,12 @@ package catalog
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/AhmdSkr/invend/internal/db"
 )
 
 var (
@@ -17,8 +18,6 @@ var (
 	listItemsSQL string
 	//go:embed queries/list_items_after.sql
 	listItemsAfterSQL string
-	//go:embed queries/page_item_tags.sql
-	pageItemTagsSQL string
 	//go:embed queries/categories_in_use.sql
 	categoriesInUseSQL string
 	//go:embed queries/all_categories.sql
@@ -66,9 +65,9 @@ func (f Filter) args() ([]any, error) {
 // then ID, and how many it picks in all. A search over 200 characters is
 // refused with ErrSearchTooLong.
 //
-// The count, the page and its tags are separate reads, not one
-// transaction, because transactions here take the write lock at BEGIN. A
-// change between them can make them disagree; the next read shows it.
+// The count and the page are separate reads, not one transaction, because
+// transactions here take the write lock at BEGIN. A change between them can
+// make them disagree; the next read shows it.
 func (s *Items) List(ctx context.Context, f Filter, offset, limit int) ([]Item, int, error) {
 	if offset < 0 || limit < 1 {
 		return nil, 0, fmt.Errorf("list items: offset %d and limit %d are out of range", offset, limit)
@@ -81,7 +80,7 @@ func (s *Items) List(ctx context.Context, f Filter, offset, limit int) ([]Item, 
 	if err := s.db.QueryRowContext(ctx, countItemsSQL, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count items: %w", err)
 	}
-	items, err := s.listPage(ctx, listItemsSQL, append(args, limit, offset)...)
+	items, err := listPage(ctx, s.db, listItemsSQL, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list items: %w", err)
 	}
@@ -99,7 +98,7 @@ func (s *Items) ListAfter(ctx context.Context, f Filter, afterID int64, limit in
 	if err != nil {
 		return nil, fmt.Errorf("list items: %w", err)
 	}
-	items, err := s.listPage(ctx, listItemsAfterSQL, append(args, afterID, limit)...)
+	items, err := listPage(ctx, s.db, listItemsAfterSQL, append(args, afterID, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("list items: %w", err)
 	}
@@ -146,17 +145,17 @@ func (s *Items) Tags(ctx context.Context) ([]string, error) {
 	return values, nil
 }
 
-// listPage runs query, whose columns are item.sql's, and adds each item's
-// tags with one more query.
-func (s *Items) listPage(ctx context.Context, query string, args ...any) ([]Item, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+// listPage runs query, whose columns are item.sql's, with args: one
+// statement for the page and its tags.
+func listPage(ctx context.Context, q db.Querier, query string, args ...any) ([]Item, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []Item{}
 	for rows.Next() {
-		item, err := scanItem(rows)
+		item, err := scanItemTags(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -165,43 +164,7 @@ func (s *Items) listPage(ctx context.Context, query string, args ...any) ([]Item
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := addTags(ctx, s.db, items); err != nil {
-		return nil, err
-	}
 	return items, nil
-}
-
-// addTags fills in the tags of items in one query.
-func addTags(ctx context.Context, q querier, items []Item) error {
-	if len(items) == 0 {
-		return nil
-	}
-	ids := make([]int64, 0, len(items))
-	byID := make(map[int64]*Item, len(items))
-	for i := range items {
-		ids = append(ids, items[i].ID)
-		byID[items[i].ID] = &items[i]
-	}
-	idsJSON, err := json.Marshal(ids)
-	if err != nil {
-		return err
-	}
-	rows, err := q.QueryContext(ctx, pageItemTagsSQL, string(idsJSON))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var tag string
-		if err := rows.Scan(&id, &tag); err != nil {
-			return err
-		}
-		if item, ok := byID[id]; ok {
-			item.Tags = append(item.Tags, tag)
-		}
-	}
-	return rows.Err()
 }
 
 // inUse returns the one text column query selects, never nil.

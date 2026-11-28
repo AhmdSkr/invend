@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/AhmdSkr/invend/internal/problem"
 )
 
 func TestDecodeJSON(t *testing.T) {
@@ -66,12 +68,12 @@ func TestDecodeJSON(t *testing.T) {
 				}
 				return
 			}
-			p, ok := errors.AsType[*problem](err)
+			p, ok := errors.AsType[*problem.Problem](err)
 			if !ok {
 				t.Fatalf("decodeJSON error = %v, want a problem", err)
 			}
-			if p.status != tt.want {
-				t.Errorf("status = %d, want %d (%s)", p.status, tt.want, p.detail)
+			if p.Status != tt.want {
+				t.Errorf("status = %d, want %d (%s)", p.Status, tt.want, p.Detail)
 			}
 		})
 	}

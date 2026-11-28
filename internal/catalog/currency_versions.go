@@ -13,8 +13,8 @@ var currencyVersionPairsSQL string
 // VersionPairs returns, for each version, the currency as the version before
 // it held it and as that version held it, in that order. A side that is not
 // recorded is nil, and a version neither side of which is recorded is absent.
-// HasPrices is not kept per version and is false. It reads every version in
-// one query.
+// InUse is not kept per version and is false. It reads every version in one
+// query.
 func (c *Currency) VersionPairs(ctx context.Context, versions []int64) (map[int64][2]*CurrencySetting, error) {
 	pairs := map[int64][2]*CurrencySetting{}
 	if len(versions) == 0 {

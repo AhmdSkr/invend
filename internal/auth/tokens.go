@@ -192,7 +192,7 @@ func (t *Tokens) Create(
 		tok.ExpiresAt = time.UnixMilli(expires.Int64)
 	}
 
-	err := inTx(ctx, t.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, t.db, func(tx *sql.Tx) error {
 		if err := pruneTokens(ctx, tx, ms); err != nil {
 			return err
 		}
@@ -314,7 +314,7 @@ func (t *Tokens) List(ctx context.Context, userID int64, offset, limit int) ([]T
 // nothing. When userID is not the actor, the action also names userID as its
 // subject.
 func (t *Tokens) Revoke(ctx context.Context, who audit.Actor, userID, tokenID int64) error {
-	err := inTx(ctx, t.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, t.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, revokeTokenSQL, time.Now().UnixMilli(), tokenID, userID)
 		if err != nil {
 			return err

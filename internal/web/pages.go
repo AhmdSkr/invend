@@ -1,15 +1,20 @@
 package web
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/costing"
 	"github.com/AhmdSkr/invend/internal/currency"
+	"github.com/AhmdSkr/invend/internal/ledger"
 )
 
 // viewer is who a page inside the layout is shown to. Every layout page
@@ -404,9 +409,43 @@ func (itemsPage) templateName() string { return "items" }
 func (itemsPage) Title() string        { return "Items" }
 func (itemsPage) Section() string      { return "items" }
 
-// IsFiltered says the list is narrowed, so Clear has something to clear.
-func (p itemsPage) IsFiltered() bool {
-	return p.Filter.Q != "" || p.Filter.Category != "" || p.Filter.IncludeArchived
+// query is the filter as the page's address carries it.
+func (p itemsPage) query() url.Values {
+	q := url.Values{}
+	if p.Filter.Q != "" {
+		q.Set("q", p.Filter.Q)
+	}
+	if p.Filter.Category != "" {
+		q.Set("category", p.Filter.Category)
+	}
+	if p.Filter.IncludeArchived {
+		q.Set("archived", "include")
+	}
+	return q
+}
+
+// Badges are the filters in use, each with the link that drops it.
+func (p itemsPage) Badges() []filterBadge {
+	out := []filterBadge{}
+	q := p.query()
+	add := func(key, label, value string) {
+		out = append(out, filterBadge{Label: label, Value: value, Href: hrefWithout(itemsPath, q, key)})
+	}
+	if p.Filter.Q != "" {
+		add("q", "Search", p.Filter.Q)
+	}
+	if p.Filter.Category != "" {
+		add("category", "Category", p.Filter.Category)
+	}
+	if p.Filter.IncludeArchived {
+		add("archived", "Archived", "Included")
+	}
+	return out
+}
+
+// BadgeRow is the filters in use, as the shared badges row shows them.
+func (p itemsPage) BadgeRow() filterBadges {
+	return filterBadges{Badges: p.Badges(), ClearHref: itemsPath}
 }
 
 // CategoryChoices are the categories the filter offers, with the one asked
@@ -418,7 +457,7 @@ func (p itemsPage) CategoryChoices() []string {
 
 // CategoryCombobox is the search box over the category filter.
 func (itemsPage) CategoryCombobox() combobox {
-	return combobox{ID: "items-category", Label: "Category", Placeholder: "All categories", IsSmall: true}
+	return combobox{ID: "items-category", Label: "Category", Chip: "Category", Placeholder: "All categories", IsSmall: true}
 }
 
 // withChoice is choices with current added when it is not among them, so a
@@ -430,19 +469,74 @@ func withChoice(choices []string, current string) []string {
 	return append(slices.Clone(choices), current)
 }
 
-// itemPage shows one item and the changes that can be made to it.
-// NeedsCurrency and Toasts are as on itemsPage.
+// itemPage shows one item and the changes that can be made to it, with what
+// it has on hand and a page of its stock movements. NeedsCurrency and Toasts
+// are as on itemsPage. IsFragment says htmx asked for the movements alone.
 type itemPage struct {
 	viewer
 	prices
 	Item          catalog.Item
+	Stock         ledger.ItemStockInfo
+	Movements     []movementRow
+	Pager         pager
 	NeedsCurrency bool
 	Toasts        []toast
+	IsFragment    bool
 }
 
 func (itemPage) templateName() string { return "item" }
 func (p itemPage) Title() string      { return p.Item.Name }
 func (itemPage) Section() string      { return "items" }
+
+// Average is the cost of one unit on hand as shown, nil when there is no
+// stock or no currency.
+func (p itemPage) Average() *shownPrice {
+	minor, ok := costing.Average(costing.Stock{Quantity: p.Stock.Quantity, Value: p.Stock.Value})
+	if !ok {
+		return nil
+	}
+	return p.Money(minor)
+}
+
+// HasNoStock says there is no stock to average and a currency to show it in,
+// so the average reads "No stock" rather than a dash.
+func (p itemPage) HasNoStock() bool { return p.setting != nil && p.Stock.Quantity <= 0 }
+
+// movementRow is one row of an item's stock movements as the table draws it.
+// Path is empty for a kind that has no page of its own.
+type movementRow struct {
+	Label    string
+	Path     string
+	At       time.Time
+	Quantity string
+	Balance  int64
+	UnitCost *int64
+}
+
+// movementRows turns ledger rows into table rows. Only purchases exist so
+// far; any other kind is named plainly, with no link.
+func movementRows(rows []ledger.LedgerRow) []movementRow {
+	out := make([]movementRow, len(rows))
+	for i, r := range rows {
+		name, path, number := r.Kind, "", strconv.FormatInt(r.DocumentID, 10)
+		if r.Kind == "purchase" {
+			path = purchasePath(r.DocumentID)
+			number = purchaseNumber(r.DocumentID)
+		}
+		if name != "" {
+			name = strings.ToUpper(name[:1]) + name[1:]
+		}
+		out[i] = movementRow{
+			Label:    name + " " + number,
+			Path:     path,
+			At:       r.At,
+			Quantity: fmt.Sprintf("%+d", r.Quantity),
+			Balance:  r.Balance,
+			UnitCost: r.UnitCost,
+		}
+	}
+	return out
+}
 
 // itemHistoryPage lists one item's versions, newest first, a page at a
 // time. Name and SKU are the item's current ones. Latest is the item's
@@ -607,10 +701,12 @@ func (p picker) Combobox() combobox {
 // combobox is the search box combobox.js shows in place of a select. ID
 // names its list of options, and Label names the list. Placeholder shows
 // while nothing is picked; MaxLength, when not 0, caps what can be typed.
-// IsInvalid marks it refused, and IsSmall draws it small.
+// IsInvalid marks it refused, and IsSmall draws it small. Chip, when set, is
+// the name drawn in front of the box, as a filter bar's other controls have.
 type combobox struct {
 	ID          string
 	Label       string
+	Chip        string
 	Placeholder string
 	MaxLength   int
 	IsInvalid   bool
@@ -650,6 +746,28 @@ type filterBadge struct {
 	Mono  bool
 }
 
+// hrefWithout is path with the query q less the one key, so a badge's link
+// drops its filter and keeps the others.
+func hrefWithout(path string, q url.Values, key string) string {
+	rest := url.Values{}
+	for k, v := range q {
+		if k != key {
+			rest[k] = v
+		}
+	}
+	if len(rest) == 0 {
+		return path
+	}
+	return path + "?" + rest.Encode()
+}
+
+// filterBadges is the row under a filter bar: the filters in use and the link
+// that drops them all. It shows nothing while Badges is empty.
+type filterBadges struct {
+	Badges    []filterBadge
+	ClearHref string
+}
+
 // auditPage is root's audit: every recorded action, newest first, a page at
 // a time, narrowed by Filter. Latest says how long ago the newest action the
 // filter picks was taken, empty when there is none. Users and Resources are
@@ -665,6 +783,11 @@ type auditPage struct {
 	Resources []choice
 	Badges    []filterBadge
 	Toasts    []toast
+}
+
+// BadgeRow is the filters in use, as the shared badges row shows them.
+func (p auditPage) BadgeRow() filterBadges {
+	return filterBadges{Badges: p.Badges, ClearHref: auditPath}
 }
 
 func (auditPage) templateName() string { return "audit" }
@@ -709,5 +832,5 @@ func (p currencyPage) Version() int64 {
 	return p.Setting.Version
 }
 
-// IsLocked says the code can no longer change, as a price is stored.
-func (p currencyPage) IsLocked() bool { return p.Setting != nil && p.Setting.HasPrices }
+// IsLocked says the code can no longer change, as a price or a cost is stored.
+func (p currencyPage) IsLocked() bool { return p.Setting != nil && p.Setting.InUse }

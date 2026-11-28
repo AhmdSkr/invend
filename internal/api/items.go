@@ -14,6 +14,8 @@ import (
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/currency"
+	"github.com/AhmdSkr/invend/internal/fieldcheck"
+	"github.com/AhmdSkr/invend/internal/problem"
 )
 
 // itemBody is an item as the API shows it. Optional text that is absent is
@@ -86,40 +88,34 @@ type currencyBody struct {
 	Version  int64  `json:"version"`
 }
 
-// fieldProblem is one refused field of a 422 problem.
-type fieldProblem struct {
-	Pointer string `json:"pointer"`
-	Detail  string `json:"detail"`
-}
-
 var (
-	errPreconditionRequired = &problem{
-		status: http.StatusPreconditionRequired,
-		detail: "This request needs If-Match holding the one ETag the item was read with.",
+	errPreconditionRequired = &problem.Problem{
+		Status: http.StatusPreconditionRequired,
+		Detail: "This request needs If-Match holding the one ETag the item was read with.",
 	}
-	errStale = &problem{
-		status: http.StatusPreconditionFailed,
-		detail: "The item changed since that ETag was read; read it again for its current ETag.",
+	errStale = &problem.Problem{
+		Status: http.StatusPreconditionFailed,
+		Detail: "The item changed since that ETag was read; read it again for its current ETag.",
 	}
-	errArchived = &problem{
-		status: http.StatusConflict,
-		detail: "The item is archived; unarchive it to change it.",
+	errArchived = &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "The item is archived; unarchive it to change it.",
 	}
-	errWrongState = &problem{
-		status: http.StatusConflict,
-		detail: "The item is already in that state.",
+	errWrongState = &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "The item is already in that state.",
 	}
-	errSKUTaken = &problem{status: http.StatusConflict, detail: "That SKU is taken."}
-	errSearch   = &problem{
-		status: http.StatusBadRequest,
-		detail: "q is at most 200 characters, given once.",
+	errSKUTaken = &problem.Problem{Status: http.StatusConflict, Detail: "That SKU is taken."}
+	errSearch   = &problem.Problem{
+		Status: http.StatusBadRequest,
+		Detail: "q is at most 200 characters, given once.",
 	}
-	errCategory       = &problem{status: http.StatusBadRequest, detail: "category must be given once."}
-	errArchivedFilter = &problem{
-		status: http.StatusBadRequest,
-		detail: "archived takes only the value include, given once.",
+	errCategory       = &problem.Problem{Status: http.StatusBadRequest, Detail: "category must be given once."}
+	errArchivedFilter = &problem.Problem{
+		Status: http.StatusBadRequest,
+		Detail: "archived takes only the value include, given once.",
 	}
-	errNoCurrency = &problem{status: http.StatusNotFound, detail: "No currency is set yet."}
+	errNoCurrency = &problem.Problem{Status: http.StatusNotFound, Detail: "No currency is set yet."}
 )
 
 // listItems pages through the items by ID, filtered by q, category and
@@ -466,15 +462,21 @@ func itemProblem(err error) error {
 		return errImageTooLarge
 	}
 	if ve, ok := errors.AsType[*catalog.ValidationError](err); ok {
-		fields := make([]fieldProblem, 0, len(ve.Fields))
-		for _, f := range ve.Fields {
-			fields = append(fields, fieldProblem{Pointer: "/" + f.Field, Detail: f.Reason})
-		}
-		return &problem{
-			status: http.StatusUnprocessableEntity,
-			detail: "Some fields hold values that can't be stored; errors says which and why.",
-			fields: fields,
-		}
+		return validationProblem(ve)
 	}
 	return err
+}
+
+// validationProblem answers a store's refused fields as a 422, each named by
+// a pointer made of "/" and the field's name.
+func validationProblem(ve *fieldcheck.Error) *problem.Problem {
+	fields := make([]problem.Field, 0, len(ve.Fields))
+	for _, f := range ve.Fields {
+		fields = append(fields, problem.Field{Pointer: "/" + f.Field, Detail: f.Reason})
+	}
+	return &problem.Problem{
+		Status: http.StatusUnprocessableEntity,
+		Detail: "Some fields hold values that can't be stored; errors says which and why.",
+		Fields: fields,
+	}
 }

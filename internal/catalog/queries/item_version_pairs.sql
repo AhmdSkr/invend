@@ -1,6 +1,6 @@
 -- ?1 is a JSON array of [item ID, version] pairs. For each pair, that version
 -- of the item and the one before it, wherever each is kept, in the columns of
--- item.sql and then the tags joined by commas.
+-- item.sql.
 WITH want (id, version) AS (
 	SELECT value ->> 0, value ->> 1 FROM json_each(?1)
 ),

@@ -11,13 +11,12 @@ import (
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/fieldcheck"
 )
 
 var (
 	//go:embed queries/item.sql
 	itemSQL string
-	//go:embed queries/item_tags.sql
-	itemTagsSQL string
 	//go:embed queries/insert_item.sql
 	insertItemSQL string
 	//go:embed queries/insert_item_tag.sql
@@ -97,15 +96,15 @@ func (s *Items) Create(ctx context.Context, who audit.Actor, in NewItem) (Item, 
 		}
 	}
 	var item Item
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var fe fieldErrors
-		sku := fe.check(FieldSKU, in.SKU, checkSKU)
-		name := fe.check(FieldName, in.Name, checkName)
-		description := fe.check(FieldDescription, in.Description, checkDescription)
-		unit := fe.check(FieldUnit, in.Unit, checkUnit)
-		category := fe.check(FieldCategory, in.Category, checkCategory)
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		fe := fieldcheck.Collector{Subject: validationSubject}
+		sku := fe.Check(FieldSKU, in.SKU, checkSKU)
+		name := fe.Check(FieldName, in.Name, checkName)
+		description := fe.Check(FieldDescription, in.Description, checkDescription)
+		unit := fe.Check(FieldUnit, in.Unit, checkUnit)
+		category := fe.Check(FieldCategory, in.Category, checkCategory)
 		tags, err := checkTags(in.Tags)
-		fe.add(FieldTags, err)
+		fe.Add(FieldTags, err)
 		var price *int64
 		if in.SellingPrice != nil {
 			p, err := readPrice(ctx, tx, *in.SellingPrice, &fe)
@@ -114,7 +113,7 @@ func (s *Items) Create(ctx context.Context, who audit.Actor, in NewItem) (Item, 
 			}
 			price = p
 		}
-		if err := fe.err(); err != nil {
+		if err := fe.Err(); err != nil {
 			return err
 		}
 		if err := checkSKUFree(ctx, tx, sku, 0); err != nil {
@@ -176,7 +175,7 @@ func (s *Items) Get(ctx context.Context, id int64) (Item, error) {
 // nothing.
 func (s *Items) Patch(ctx context.Context, who audit.Actor, id int64, p Patch, version int64) (Item, error) {
 	var item Item
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		cur, err := getItem(ctx, tx, id)
 		switch {
 		case err != nil:
@@ -256,7 +255,7 @@ func (s *Items) Unarchive(ctx context.Context, who audit.Actor, id int64) (Item,
 
 func (s *Items) setArchived(ctx context.Context, who audit.Actor, id int64, isArchived bool) (Item, error) {
 	var item Item
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		cur, err := getItem(ctx, tx, id)
 		if err != nil {
 			return err
@@ -325,7 +324,7 @@ func sameTags(a, b []string) bool {
 // applyPatch returns cur with p applied and checked. Bad fields come back
 // together as a *ValidationError.
 func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, error) {
-	var fe fieldErrors
+	fe := fieldcheck.Collector{Subject: validationSubject}
 	next := cur
 	next.SKU = patchText(&fe, FieldSKU, cur.SKU, p.SKU, checkSKU)
 	next.Name = patchText(&fe, FieldName, cur.Name, p.Name, checkName)
@@ -338,7 +337,7 @@ func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, error
 			tags = p.Tags.Value
 		}
 		checked, err := checkTags(tags)
-		fe.add(FieldTags, err)
+		fe.Add(FieldTags, err)
 		next.Tags = checked
 	}
 	if p.SellingPrice.IsPresent {
@@ -351,7 +350,7 @@ func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, error
 			next.SellingPrice = price
 		}
 	}
-	if err := fe.err(); err != nil {
+	if err := fe.Err(); err != nil {
 		return Item{}, err
 	}
 	return next, nil
@@ -359,19 +358,19 @@ func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, error
 
 // patchText returns the stored value c keeps, or the one it sets, checked
 // by f. Clearing runs f on the empty string, so a required field refuses it.
-func patchText(fe *fieldErrors, field, stored string, c Change[string], f func(string) (string, error)) string {
+func patchText(fe *fieldcheck.Collector, field, stored string, c Change[string], f func(string) (string, error)) string {
 	if !c.IsPresent {
 		return stored
 	}
 	if c.IsNull {
-		return fe.check(field, "", f)
+		return fe.Check(field, "", f)
 	}
-	return fe.check(field, c.Value, f)
+	return fe.Check(field, c.Value, f)
 }
 
 // readPrice reads s in the stored currency. A refused price is recorded in
 // fe and comes back nil with a nil error; the error is for a failed read.
-func readPrice(ctx context.Context, tx *sql.Tx, s string, fe *fieldErrors) (*int64, error) {
+func readPrice(ctx context.Context, tx *sql.Tx, s string, fe *fieldcheck.Collector) (*int64, error) {
 	setting, err := scanSetting(tx.QueryRowContext(ctx, currencySQL))
 	hasCurrency := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -379,7 +378,7 @@ func readPrice(ctx context.Context, tx *sql.Tx, s string, fe *fieldErrors) (*int
 	}
 	price, err := checkPrice(s, setting.Currency, hasCurrency)
 	if err != nil {
-		fe.add(FieldSellingPrice, err)
+		fe.Add(FieldSellingPrice, err)
 		return nil, nil
 	}
 	return &price, nil
@@ -411,9 +410,9 @@ func insertTags(ctx context.Context, tx *sql.Tx, id int64, tags []string) error 
 // before it should already have caught; the schema is the backstop.
 func writeRefusal(err error) error {
 	switch {
-	case isTriggerRefusal(err):
-		return &ValidationError{Fields: []FieldError{{Field: FieldSellingPrice, Reason: errPriceNeedsCurrency.Error()}}}
-	case isUniqueViolation(err):
+	case db.IsTriggerRefusal(err):
+		return &ValidationError{Subject: validationSubject, Fields: []FieldError{{Field: FieldSellingPrice, Reason: errPriceNeedsCurrency.Error()}}}
+	case db.IsUniqueViolation(err):
 		// The only unique column of items besides its ID is the SKU.
 		return ErrSKUTaken
 	}
@@ -432,40 +431,29 @@ func wantOneRow(res sql.Result) error {
 	return nil
 }
 
-// querier is the pool or a transaction.
-type querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
 // getItem returns the item with id and its tags, or ErrNoItem.
-func getItem(ctx context.Context, q querier, id int64) (Item, error) {
-	item, err := scanItem(q.QueryRowContext(ctx, itemSQL, id))
+func getItem(ctx context.Context, q db.Querier, id int64) (Item, error) {
+	item, err := scanItemTags(q.QueryRowContext(ctx, itemSQL, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, ErrNoItem
 	}
+	return item, err
+}
+
+// scanItemTags reads the columns of item.sql, in order: scanItem's, then the
+// tags joined by commas.
+func scanItemTags(row rowScanner) (Item, error) {
+	var tags string
+	item, err := scanItem(extraScanner{row: row, extra: []any{&tags}})
 	if err != nil {
 		return Item{}, err
 	}
-	rows, err := q.QueryContext(ctx, itemTagsSQL, id)
-	if err != nil {
-		return Item{}, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var tag string
-		if err := rows.Scan(&tag); err != nil {
-			return Item{}, err
-		}
-		item.Tags = append(item.Tags, tag)
-	}
-	if err := rows.Err(); err != nil {
-		return Item{}, err
-	}
+	item.Tags = splitTags(tags)
 	return item, nil
 }
 
-// scanItem reads the columns of item.sql, in order. Tags are left empty.
+// scanItem reads the columns of item.sql before its tags, in order. Tags are
+// left empty.
 func scanItem(row rowScanner) (Item, error) {
 	item := Item{Tags: []string{}}
 	var description, unit, category sql.NullString

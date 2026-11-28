@@ -119,6 +119,32 @@
       </div>
     </div>
 
+    {{/* What is on hand now, from one read of the item's stock. Money shows
+         a dash while no currency is set, and the average one while there is
+         no stock to divide. */}}
+    <div class="stats stats-vertical sm:stats-horizontal border border-base-300 bg-base-100 shadow-sm w-full" aria-label="Stock">
+      <div class="stat">
+        <div class="stat-title">On hand</div>
+        <div class="stat-value text-2xl tabular-nums" id="stock-quantity">{{$.Stock.Quantity}}</div>
+        <div class="stat-desc">{{with .Unit}}<bdi dir="auto">{{.}}</bdi>{{else}}Units in stock{{end}}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-title">Stock value{{with $.CurrencyCode}} ({{.}}){{end}}</div>
+        <div class="stat-value text-2xl tabular-nums" id="stock-value">{{template "price" ($.Money $.Stock.Value)}}</div>
+        <div class="stat-desc">Cost of what is on hand</div>
+      </div>
+      <div class="stat">
+        <div class="stat-title">Average cost</div>
+        <div class="stat-value text-2xl tabular-nums" id="stock-average">{{if $.HasNoStock}}No stock{{else}}{{template "price" $.Average}}{{end}}</div>
+        <div class="stat-desc">Per unit on hand</div>
+      </div>
+      <div class="stat">
+        <div class="stat-title">Latest cost</div>
+        <div class="stat-value text-2xl tabular-nums" id="stock-latest">{{template "price" ($.Price $.Stock.LatestCost)}}</div>
+        <div class="stat-desc">Last purchase</div>
+      </div>
+    </div>
+
     <section class="card bg-base-100 border border-base-300 shadow-sm">
       <div class="card-body gap-5">
         {{with .Description}}<p class="opacity-80 break-words whitespace-pre-line">{{.}}</p>{{end}}
@@ -148,7 +174,49 @@
     </section>
   </div>
 </div>
+
+{{/* Every stock movement of the item as recorded, newest first. */}}
+<section class="card bg-base-100 border border-base-300 shadow-sm" aria-label="Stock movements">
+  <div class="p-4 border-b border-base-300">
+    <h3 class="text-lg font-semibold">Stock movements</h3>
+    <p class="text-sm opacity-60">As recorded, newest first. Times show in your own time zone.</p>
+  </div>
+  <div id="table-ledger" class="scroll-mt-20">{{template "table-ledger" $}}</div>
+</section>
 {{end}}
+{{end}}
+
+{{/* The movements and their pager, also answered alone to htmx turning
+     pages. A purchase's number links to it; a kind with no page is named
+     only. A unit cost is the cost the purchase had at that row. */}}
+{{define "table-ledger"}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="whitespace-nowrap">Document</th>
+        <th class="whitespace-nowrap">Date</th>
+        <th class="text-right">Quantity</th>
+        <th class="text-right">Balance</th>
+        <th class="text-right">Unit cost{{with .CurrencyCode}} ({{.}}){{end}}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Movements}}
+      <tr class="row-hover">
+        <td class="whitespace-nowrap">{{if .Path}}<a href="{{.Path}}" class="link link-primary font-semibold">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>
+        <td class="whitespace-nowrap"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
+        <td class="text-right tabular-nums">{{.Quantity}}</td>
+        <td class="text-right tabular-nums">{{.Balance}}</td>
+        <td class="max-w-36 truncate text-right tabular-nums">{{template "price" ($.Price .UnitCost)}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5" class="text-center text-base-content/60 py-12">No stock movements yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+{{template "pager" .Pager}}
 {{end}}
 
 {{/* item-badge shows a category or a tag, wrapping when long. */}}

@@ -3,16 +3,21 @@ package web
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/ledger"
 )
 
 // itemsTable is the name of the paged items table.
 const itemsTable = "items"
+
+// ledgerTable is the name of the paged table of an item's stock movements.
+const ledgerTable = "ledger"
 
 // itemsPath is the items list.
 const itemsPath = "/items"
@@ -80,14 +85,17 @@ func (s *site) listItems(w http.ResponseWriter, r *http.Request) {
 	s.showTables(w, r, http.StatusOK, p, itemsTable)
 }
 
-// showItem shows one item, with why a change to it was refused in a toast
-// when one waits to be shown.
+// showItem shows one item, with its stock and a page of its stock movements,
+// and why a change to it was refused in a toast when one waits to be shown.
+// htmx turning the movements' pages gets the movements alone, which reads
+// neither the stock nor the waiting toast.
 func (s *site) showItem(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	id, ok := s.itemID(w, r)
 	if !ok {
 		return
 	}
-	item, err := s.items.Get(r.Context(), id)
+	item, err := s.items.Get(ctx, id)
 	if errors.Is(err, catalog.ErrNoItem) {
 		s.renderError(w, r, http.StatusNotFound, noSuchPage)
 		return
@@ -96,16 +104,38 @@ func (s *site) showItem(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	p := itemPage{viewer: viewerOf(r.Context()), Item: item}
-	if p.prices, p.NeedsCurrency, err = s.readPrices(r.Context()); err != nil {
+	p := itemPage{viewer: viewerOf(ctx), Item: item, IsFragment: wantsTable(r, ledgerTable)}
+	if p.prices, p.NeedsCurrency, err = s.readPrices(ctx); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	who, _ := userFrom(r.Context())
-	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(itemPath(id))); ok {
-		p.Toasts = []toast{{Text: re.message, IsError: true}}
+	if !p.IsFragment {
+		if p.Stock, err = s.purchases.ItemStock(ctx, id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		who, _ := userFrom(ctx)
+		if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(itemPath(id))); ok {
+			p.Toasts = []toast{{Text: re.message, IsError: true}}
+		}
 	}
-	s.show(w, r, http.StatusOK, p)
+	// The page asked for is read at once; only one past the end is read
+	// again, once the total has placed the last.
+	offset := (min(requestedPage(r, ledgerTable), math.MaxInt32) - 1) * tablePageSize
+	rows, total, err := s.purchases.LedgerRows(ctx, id, ledger.Recorded, offset, tablePageSize)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p.Pager = newPager(r, ledgerTable, total)
+	if total > 0 && p.Pager.Offset() != offset {
+		if rows, _, err = s.purchases.LedgerRows(ctx, id, ledger.Recorded, p.Pager.Offset(), p.Pager.Limit()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	p.Movements = movementRows(rows)
+	s.showTables(w, r, http.StatusOK, p, ledgerTable)
 }
 
 func (s *site) archiveItem(w http.ResponseWriter, r *http.Request) {

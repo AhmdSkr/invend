@@ -33,6 +33,8 @@ func newRenderer(fsys fs.FS, static *staticFiles) (*renderer, error) {
 		// The whole date and time, for a title over a shorter time.
 		"fullWhen": func(t time.Time) string { return t.UTC().Format("Monday 2 January 2006, 15:04") + " UTC" },
 		"year":     func() int { return time.Now().Year() },
+		// A purchase's number, as people see it.
+		"purchaseNumber": purchaseNumber,
 	}
 	shells, err := template.New("").Funcs(funcs).ParseFS(fsys, "templates/shell/*.html")
 	if err != nil {

@@ -46,7 +46,8 @@ func TestLoadStatic(t *testing.T) {
 	}{
 		{name: "known types load", fsys: fstest.MapFS{"a.css": {Data: []byte("a{}")}, "b.png": {Data: []byte("png")}}},
 		{name: "scripts load", fsys: fstest.MapFS{"a.js": {Data: []byte("x")}}},
-		{name: "an unknown type is refused", fsys: fstest.MapFS{"a.txt": {Data: []byte("x")}}, wantErr: true},
+		{name: "text files load", fsys: fstest.MapFS{"a.txt": {Data: []byte("x")}}},
+		{name: "an unknown type is refused", fsys: fstest.MapFS{"a.md": {Data: []byte("x")}}, wantErr: true},
 		{name: "a directory is refused", fsys: fstest.MapFS{"sub/a.css": {Data: []byte("a{}")}}, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -237,7 +238,7 @@ func TestScriptsAreServedHashedAsJavaScript(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "feed.js"} {
+	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "feed.js", "receipt-print.js", "cart.js", "zxing.min.js"} {
 		if _, ok := siteStatic.urls[name]; !ok {
 			t.Errorf("%s is not served", name)
 		}
@@ -266,6 +267,74 @@ func TestHTMXIsServedHashed(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `version:"2.0.4"`) {
 		t.Error("served htmx is not version 2.0.4")
+	}
+}
+
+// The ZXing barcode reader is @zxing/library 0.21.3's umd/index.min.js as
+// published on npm, unchanged, and its licence file is the LICENSE of that
+// package (Apache 2.0, with the jai-imageio notice), unchanged. A changed or
+// corrupted copy fails here rather than in a browser.
+const (
+	zxingSHA256        = "d7cc8f69dd70bdcf3ac00c9ae572bf2acb9f4132ba379c72df842e4db918652d"
+	zxingLicenseSHA256 = "849b3ff4527ff587eecc78736b5685bbba7a44b071f3b944da914e832292f6c0"
+)
+
+func TestZXingAndItsLicenceAreServedUnchanged(t *testing.T) {
+	tests := []struct {
+		name        string
+		file        string
+		pattern     string
+		contentType string
+		sum         string
+	}{
+		{name: "the reader", file: "zxing.min.js", pattern: `^/static/zxing\.min\.[0-9a-f]{12}\.js$`, contentType: "text/javascript; charset=utf-8", sum: zxingSHA256},
+		{name: "its licence", file: "zxing-license.txt", pattern: `^/static/zxing-license\.[0-9a-f]{12}\.txt$`, contentType: "text/plain; charset=utf-8", sum: zxingLicenseSHA256},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			url, err := siteStatic.url(tt.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !regexp.MustCompile(tt.pattern).MatchString(url) {
+				t.Errorf("url = %q, want it to match %s", url, tt.pattern)
+			}
+			rec := serveStatic(t, url, "")
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			sum := sha256.Sum256(rec.Body.Bytes())
+			if got := hex.EncodeToString(sum[:]); got != tt.sum {
+				t.Errorf("served %s has SHA-256 %s, want %s", tt.file, got, tt.sum)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tt.contentType {
+				t.Errorf("Content-Type = %q, want %q", got, tt.contentType)
+			}
+		})
+	}
+}
+
+func TestTextFilesAreCompressed(t *testing.T) {
+	url, err := siteStatic.url("zxing-license.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := serveStatic(t, url, "gzip")
+
+	if rec.Header().Get("Content-Encoding") != "gzip" || rec.Header().Get("Vary") != "Accept-Encoding" {
+		t.Errorf("Content-Encoding = %q, Vary = %q, want gzip and Accept-Encoding", rec.Header().Get("Content-Encoding"), rec.Header().Get("Vary"))
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	got, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !bytes.Equal(got, embeddedFile(t, "zxing-license.txt")) {
+		t.Error("decoded licence differs from the embedded file")
 	}
 }
 

@@ -43,7 +43,7 @@
       </div>
       {{if .Setting}}<p class="text-xs text-base-content/60">A new code resets the symbol to that code's own.</p>{{end}}
       {{if .IsLocked}}
-      <p class="flex items-center gap-1.5 text-xs text-base-content/70"><span class="size-3.5 shrink-0">{{template "icon" "lock"}}</span>The code is locked because prices are stored in it. The symbol can still change.</p>
+      <p class="flex items-center gap-1.5 text-xs text-base-content/70"><span class="size-3.5 shrink-0">{{template "icon" "lock"}}</span>The code is locked because prices or costs are stored in it. The symbol can still change.</p>
       {{else if not .Setting}}
       <p class="flex items-center gap-1.5 text-xs text-base-content/70"><span class="size-3.5 shrink-0">{{template "icon" "alert"}}</span>No price can be entered until the currency is set.</p>
       {{end}}

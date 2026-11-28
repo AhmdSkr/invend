@@ -10,6 +10,7 @@ import (
 
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/clientip"
+	"github.com/AhmdSkr/invend/internal/problem"
 	"github.com/AhmdSkr/invend/internal/server"
 )
 
@@ -57,9 +58,9 @@ func (a *api) authenticate(w http.ResponseWriter, r *http.Request) (caller, bool
 	values := r.Header.Values("Authorization")
 	if len(values) == 0 {
 		w.Header().Set("WWW-Authenticate", challenge)
-		writeProblem(w, &problem{
-			status: http.StatusUnauthorized,
-			detail: "This request needs an API token, sent as Authorization: Bearer <token>.",
+		problem.Write(w, &problem.Problem{
+			Status: http.StatusUnauthorized,
+			Detail: "This request needs an API token, sent as Authorization: Bearer <token>.",
 		})
 		return caller{}, false
 	}
@@ -113,7 +114,7 @@ func (a *api) refuse(w http.ResponseWriter, r *http.Request, sent string) {
 		"token_prefix", auth.TokenPrefix(sent),
 	)
 	w.Header().Set("WWW-Authenticate", challengeInvalidToken)
-	writeProblem(w, &problem{status: http.StatusUnauthorized, detail: "The API token was not accepted."})
+	problem.Write(w, &problem.Problem{Status: http.StatusUnauthorized, Detail: "The API token was not accepted."})
 }
 
 // tokenInQuery reports whether rawQuery seems to carry a token: a parameter

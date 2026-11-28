@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"reflect"
 	"slices"
@@ -412,5 +414,51 @@ func TestSchemaRefusalsMapToTheirErrors(t *testing.T) {
 	_, err = d.ExecContext(t.Context(), "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('kit-1', 'Kit', 0, 0)")
 	if got := writeRefusal(err); !errors.Is(got, ErrSKUTaken) {
 		t.Errorf("a taken sku maps to %v, want ErrSKUTaken", got)
+	}
+}
+
+// countingQuerier counts the statements sent through it.
+type countingQuerier struct {
+	db.Querier
+	statements int
+}
+
+func (c *countingQuerier) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	c.statements++
+	return c.Querier.QueryContext(ctx, query, args...)
+}
+
+func (c *countingQuerier) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	c.statements++
+	return c.Querier.QueryRowContext(ctx, query, args...)
+}
+
+func TestGetReadsTheItemAndItsTagsInOneStatement(t *testing.T) {
+	d := openDB(t)
+	s := NewItems(d)
+	tagged := mustCreate(t, s, NewItem{SKU: "A", Name: "A", Tags: []string{"red", "Blue", "apple", "Cherry"}})
+	plain := mustCreate(t, s, NewItem{SKU: "B", Name: "B"})
+
+	for _, tt := range []struct {
+		name string
+		id   int64
+		tags []string
+	}{
+		{"tags in order ignoring case", tagged.ID, []string{"apple", "Blue", "Cherry", "red"}},
+		{"no tags", plain.ID, []string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			q := &countingQuerier{Querier: d}
+			item, err := getItem(t.Context(), q, tt.id)
+			if err != nil {
+				t.Fatalf("getItem: %v", err)
+			}
+			if item.Tags == nil || !slices.Equal(item.Tags, tt.tags) {
+				t.Errorf("Tags = %#v, want %#v", item.Tags, tt.tags)
+			}
+			if q.statements != 1 {
+				t.Errorf("getItem sent %d statements, want 1", q.statements)
+			}
+		})
 	}
 }

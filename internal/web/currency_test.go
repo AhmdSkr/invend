@@ -257,7 +257,7 @@ func TestTheCurrencyCodeIsLockedOnceAPriceIsStored(t *testing.T) {
 	s.storePrice(t)
 
 	body := s.do(t, http.MethodGet, "/currency", nil, root).Body.String()
-	if !strings.Contains(body, "The code is locked because prices are stored in it.") || !strings.Contains(body, lockedCodeForm) {
+	if !strings.Contains(body, "The code is locked because prices or costs are stored in it.") || !strings.Contains(body, lockedCodeForm) {
 		t.Error("the page does not show the code locked and its form disabled")
 	}
 	if n := strings.Count(body, " disabled>"); n != 1 {

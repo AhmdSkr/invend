@@ -7,6 +7,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+
+	"github.com/AhmdSkr/invend/internal/problem"
 )
 
 // decodeJSON reads r's body into dst, strictly: it must be sent as
@@ -17,9 +19,9 @@ import (
 func decodeJSON(r *http.Request, dst any) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		return &problem{
-			status: http.StatusUnsupportedMediaType,
-			detail: "The body must be JSON, sent as Content-Type: application/json.",
+		return &problem.Problem{
+			Status: http.StatusUnsupportedMediaType,
+			Detail: "The body must be JSON, sent as Content-Type: application/json.",
 		}
 	}
 
@@ -37,10 +39,10 @@ func decodeJSON(r *http.Request, dst any) error {
 		if tooLarge(err) {
 			return bodyProblem(err)
 		}
-		return &problem{status: http.StatusBadRequest, detail: "The body must hold exactly one JSON value."}
+		return &problem.Problem{Status: http.StatusBadRequest, Detail: "The body must hold exactly one JSON value."}
 	}
 	if raw[0] != '{' {
-		return &problem{status: http.StatusBadRequest, detail: "The body must be a JSON object."}
+		return &problem.Problem{Status: http.StatusBadRequest, Detail: "The body must be a JSON object."}
 	}
 	strict := json.NewDecoder(bytes.NewReader(raw))
 	strict.DisallowUnknownFields()
@@ -52,17 +54,17 @@ func decodeJSON(r *http.Request, dst any) error {
 
 // bodyProblem says what was wrong with a body the decoder refused, without
 // echoing the decoder's own words.
-func bodyProblem(err error) *problem {
+func bodyProblem(err error) *problem.Problem {
 	var syntax *json.SyntaxError
 	switch {
 	case tooLarge(err):
-		return &problem{status: http.StatusRequestEntityTooLarge, detail: "The body is larger than 1 MB."}
+		return &problem.Problem{Status: http.StatusRequestEntityTooLarge, Detail: "The body is larger than 1 MB."}
 	case errors.Is(err, io.EOF):
-		return &problem{status: http.StatusBadRequest, detail: "The body is empty."}
+		return &problem.Problem{Status: http.StatusBadRequest, Detail: "The body is empty."}
 	case errors.As(err, &syntax), errors.Is(err, io.ErrUnexpectedEOF):
-		return &problem{status: http.StatusBadRequest, detail: "The body is not valid JSON."}
+		return &problem.Problem{Status: http.StatusBadRequest, Detail: "The body is not valid JSON."}
 	}
-	return &problem{status: http.StatusBadRequest, detail: "The body does not match what this request takes."}
+	return &problem.Problem{Status: http.StatusBadRequest, Detail: "The body does not match what this request takes."}
 }
 
 func tooLarge(err error) bool {

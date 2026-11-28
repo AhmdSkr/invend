@@ -9,17 +9,18 @@ import (
 	"strings"
 
 	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/problem"
 )
 
 var (
-	errNoImage   = &problem{status: http.StatusNotFound, detail: "The item has no image."}
-	errImageType = &problem{
-		status: http.StatusUnsupportedMediaType,
-		detail: "An image must be a PNG, JPEG or WebP file, as read from its content.",
+	errNoImage   = &problem.Problem{Status: http.StatusNotFound, Detail: "The item has no image."}
+	errImageType = &problem.Problem{
+		Status: http.StatusUnsupportedMediaType,
+		Detail: "An image must be a PNG, JPEG or WebP file, as read from its content.",
 	}
-	errImageTooLarge = &problem{
-		status: http.StatusRequestEntityTooLarge,
-		detail: "An image is at most 512,000 bytes.",
+	errImageTooLarge = &problem.Problem{
+		Status: http.StatusRequestEntityTooLarge,
+		Detail: "An image is at most 512,000 bytes.",
 	}
 )
 
