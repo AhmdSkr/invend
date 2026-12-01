@@ -28,22 +28,23 @@ const maxSearchLen = 200
 // ErrSearchTooLong refuses a search over 200 characters.
 var ErrSearchTooLong = errors.New("a search is at most 200 characters")
 
-// Filter picks the purchases a list shows. Its zero value is every purchase
-// that is not voided.
+// Filter picks the purchases or sales a list shows. Its zero value is every
+// one that is not voided.
 type Filter struct {
-	// Q is searched for in the note, supplier and reference and in the SKU
-	// and name of the items on the live lines, ignoring ASCII case, after
-	// trimming; % _ and \ match themselves. Empty is no search.
+	// Q is searched for in the note, the supplier or client, and the
+	// reference, and in the SKU and name of the items on the live lines,
+	// ignoring ASCII case, after trimming; % _ and \ match themselves. Empty
+	// is no search.
 	Q string
-	// ItemID keeps the purchases with a live line of this item; 0 is any.
+	// ItemID keeps those with a live line of this item; 0 is any.
 	ItemID int64
-	// From and To keep the purchases made from the UTC calendar day of From
-	// to that of To, both days included. A zero time is no bound.
+	// From and To keep those made from the UTC calendar day of From to that
+	// of To, both days included. A zero time is no bound.
 	From, To time.Time
-	// MadeBy keeps the purchases whose first action was this user's; 0 is
-	// any. A purchase with no first action in the audit is never kept.
+	// MadeBy keeps those whose first action was this user's; 0 is any. One
+	// with no first action in the audit is never kept.
 	MadeBy int64
-	// IncludeVoided lists voided purchases too.
+	// IncludeVoided lists voided ones too.
 	IncludeVoided bool
 }
 

@@ -4,6 +4,11 @@
      without a price shows a dash. */}}
 {{define "price"}}{{with .}}<bdi>{{.Symbol}}</bdi>&nbsp;{{.Amount}}{{else}}—{{end}}{{end}}
 
+{{/* unit draws an item's unit beside the quantity before it: a no-break
+     space, then the unit in the muted style, in <bdi> so a right-to-left
+     unit can't reorder the digits. An item without a unit shows nothing. */}}
+{{define "unit"}}{{with .}}&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">{{.}}</bdi></span>{{end}}{{end}}
+
 {{/* currency-banner leads root to the currency page while none is set, on
      an items page whose .NeedsCurrency says so; no one else sees it. */}}
 {{define "currency-banner"}}{{if .NeedsCurrency}}

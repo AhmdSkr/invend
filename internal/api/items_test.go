@@ -30,9 +30,13 @@ func (f *fixture) sendJSON(method, target, secret, body, ifMatch string) *httpte
 	return f.serve(r)
 }
 
-// item stores an item through the store.
+// item stores an item through the store, with the unit pcs when it names
+// none.
 func (f *fixture) item(in catalog.NewItem) catalog.Item {
 	f.t.Helper()
+	if in.Unit == "" {
+		in.Unit = "pcs"
+	}
 	it, err := f.items.Create(f.t.Context(), f.actor(), in)
 	if err != nil {
 		f.t.Fatalf("create item: %v", err)
@@ -81,10 +85,11 @@ func TestGetItemShowsEveryField(t *testing.T) {
 	if got := rec.Header().Get("ETag"); got != `"1"` {
 		t.Errorf("ETag = %q, want %q", got, `"1"`)
 	}
-	if body["id"] != float64(it.ID) || body["sku"] != "A-1" || body["name"] != "Apple" || body["has_image"] != false {
+	if body["id"] != float64(it.ID) || body["sku"] != "A-1" || body["name"] != "Apple" || body["unit"] != "pcs" ||
+		body["has_image"] != false {
 		t.Errorf("item = %v", body)
 	}
-	for _, field := range []string{"description", "unit", "category", "selling_price", "currency", "archived_at"} {
+	for _, field := range []string{"description", "category", "selling_price", "currency", "archived_at"} {
 		if body[field] != nil {
 			t.Errorf("%s = %v, want null", field, body[field])
 		}
@@ -113,11 +118,11 @@ func TestCreateItemAnswers201WithTheItem(t *testing.T) {
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
 
 	got := readFieldErrors(t, f.sendJSON(http.MethodPost, "/api/v1/items", secret, `{"description":"x"}`, ""))
-	if _, ok := got["/sku"]; !ok || len(got) != 2 || got["/name"] == "" {
-		t.Errorf("errors = %v, want /sku and /name", got)
+	if _, ok := got["/sku"]; !ok || len(got) != 3 || got["/name"] == "" || got["/unit"] == "" {
+		t.Errorf("errors = %v, want /sku, /name and /unit", got)
 	}
 	got = readFieldErrors(t, f.sendJSON(http.MethodPost, "/api/v1/items", secret,
-		`{"sku":"A-1","name":"Apple","selling_price":"1"}`, ""))
+		`{"sku":"A-1","name":"Apple","unit":"pcs","selling_price":"1"}`, ""))
 	if len(got) != 1 || got["/selling_price"] == "" {
 		t.Errorf("a price before a currency: errors = %v, want /selling_price", got)
 	}
@@ -145,9 +150,36 @@ func TestCreateItemAnswers201WithTheItem(t *testing.T) {
 		t.Errorf("item = %v", body)
 	}
 
-	rec = f.sendJSON(http.MethodPost, "/api/v1/items", secret, `{"sku":"a-1","name":"Other"}`, "")
+	rec = f.sendJSON(http.MethodPost, "/api/v1/items", secret, `{"sku":"a-1","name":"Other","unit":"pcs"}`, "")
 	readProblem(t, rec, http.StatusConflict)
 	readProblem(t, f.sendJSON(http.MethodPost, "/api/v1/items", secret, `{"sku":5,"name":"x"}`, ""), http.StatusBadRequest)
+}
+
+func TestCreateItemRefusesABadUnit(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
+
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"no unit", `{"sku":"A-1","name":"Apple"}`},
+		{"a null unit", `{"sku":"A-1","name":"Apple","unit":null}`},
+		{"an empty unit", `{"sku":"A-1","name":"Apple","unit":""}`},
+		{"a blank unit", `{"sku":"A-1","name":"Apple","unit":"  "}`},
+		{"a unit of 51", `{"sku":"A-1","name":"Apple","unit":"` + strings.Repeat("a", 51) + `"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := readFieldErrors(t, f.sendJSON(http.MethodPost, "/api/v1/items", secret, tt.body, ""))
+			if len(got) != 1 || got["/unit"] == "" {
+				t.Errorf("errors = %v, want one on /unit", got)
+			}
+		})
+	}
+	if items, err := f.items.ListAfter(t.Context(), catalog.Filter{}, 0, 10); err != nil || len(items) != 0 {
+		t.Errorf("items = %d, %v; want none stored", len(items), err)
+	}
 }
 
 func TestItemWritesNeedAReadWriteToken(t *testing.T) {
@@ -229,6 +261,14 @@ func TestPatchItemRefusesBadBodies(t *testing.T) {
 	got := readFieldErrors(t, f.sendJSON(http.MethodPatch, itemPath(it.ID), secret, `{"sku":null}`, `"1"`))
 	if len(got) != 1 || got["/sku"] == "" {
 		t.Errorf("errors = %v, want one on /sku", got)
+	}
+	for _, body := range []string{`{"unit":null}`, `{"unit":""}`, `{"unit":"  "}`} {
+		t.Run(body, func(t *testing.T) {
+			got := readFieldErrors(t, f.sendJSON(http.MethodPatch, itemPath(it.ID), secret, body, `"1"`))
+			if len(got) != 1 || got["/unit"] == "" {
+				t.Errorf("errors = %v, want one on /unit", got)
+			}
+		})
 	}
 	for _, body := range []string{`{"id":2}`, `{"has_image":true}`, `{"sku":5}`, `{"tags":"a"}`, `{"name":"x"`} {
 		t.Run(body, func(t *testing.T) {

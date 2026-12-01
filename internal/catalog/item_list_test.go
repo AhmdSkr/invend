@@ -275,7 +275,7 @@ func TestValuesInUseOnActiveItems(t *testing.T) {
 	s := NewItems(openDB(t))
 	mustCreate(t, s, NewItem{SKU: "A", Name: "A", Category: "tools", Unit: "Box", Tags: []string{"red", "Big"}})
 	mustCreate(t, s, NewItem{SKU: "B", Name: "B", Category: "Parts", Unit: "box", Tags: []string{"red"}})
-	mustCreate(t, s, NewItem{SKU: "C", Name: "C", Category: "tools"})
+	mustCreate(t, s, NewItem{SKU: "C", Name: "C", Category: "tools", Unit: "box"})
 	old := mustCreate(t, s, NewItem{SKU: "D", Name: "D", Category: "Old", Unit: "crate", Tags: []string{"gone"}})
 	mustArchive(t, s, old.ID)
 

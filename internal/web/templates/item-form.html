@@ -155,7 +155,7 @@
         <label for="{{.Field}}" class="fieldset-legend">{{.Label}}</label>
         <div class="flex flex-col gap-2" data-picker-plain>
           <select id="{{.Field}}" name="{{.Field}}"{{if .Autofocus}} autofocus{{end}} class="select w-full{{if .Reason}} select-error{{end}}"{{if .Reason}} aria-invalid="true" aria-describedby="{{.Field}}-error"{{end}}>
-            <option value="">{{.None}}</option>
+            {{with .None}}<option value="">{{.}}</option>{{end}}
             {{range .Choices}}<option value="{{.}}"{{if eq . $.Value}} selected{{end}}>{{.}}</option>
             {{end}}
           </select>

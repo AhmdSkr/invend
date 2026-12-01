@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -166,5 +167,113 @@ func TestMigrateSnapshotsOnlyWhenTheDatabaseAlreadyHadMigrations(t *testing.T) {
 	openT(t, path, migrations(map[string]string{"0001_a.sql": createT, "0002_b.sql": insertB})).Close()
 	if got := snapshots(t, path); len(got) != 1 {
 		t.Errorf("snapshots %v after a start with nothing to apply, want still one", got)
+	}
+}
+
+const (
+	createParentAndChild = `CREATE TABLE parent (id INTEGER PRIMARY KEY);
+		CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parent (id) ON DELETE RESTRICT);
+		INSERT INTO parent VALUES (1), (2);
+		INSERT INTO child VALUES (1, 1), (2, 2);`
+	// rebuildParent is SQLite's way to change a table: dropping parent would
+	// fail with foreign keys on, as child refers to it.
+	rebuildParent = `CREATE TABLE parent_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT 'none');
+		INSERT INTO parent_new (id) SELECT id FROM parent;
+		DROP TABLE parent;
+		ALTER TABLE parent_new RENAME TO parent;`
+)
+
+func TestMigrateRefusesABrokenForeignKeyAndCommitsNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "invend.db")
+	fsys := migrations(map[string]string{
+		"0001_a.sql": createParentAndChild,
+		"0002_b.sql": "CREATE TABLE half (x); INSERT INTO child VALUES (3, 9);",
+	})
+
+	_, err := open(t.Context(), path, fsys)
+	if err == nil {
+		t.Fatal("opened, want an error naming the migration and the broken row")
+	}
+	for _, want := range []string{"0002_b.sql", "child row 3", "parent"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+
+	delete(fsys, "0002_b.sql")
+	db := openT(t, path, fsys)
+	var half, children int
+	if err := db.QueryRowContext(t.Context(),
+		"SELECT (SELECT count(*) FROM sqlite_schema WHERE name = 'half'), (SELECT count(*) FROM child)").Scan(&half, &children); err != nil {
+		t.Fatal(err)
+	}
+	if half != 0 || children != 2 {
+		t.Errorf("half tables %d and %d children, want none and 2: the failed migration was kept", half, children)
+	}
+	applied, err := appliedMigrations(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(applied)); !slices.Equal(got, []string{"0001_a.sql"}) {
+		t.Errorf("recorded %v, want only 0001_a.sql", got)
+	}
+}
+
+func TestMigrateRebuildsATableOthersReferAndKeepsTheirRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "invend.db")
+	db := openT(t, path, migrations(map[string]string{
+		"0001_a.sql": createParentAndChild,
+		"0002_b.sql": rebuildParent,
+	}))
+
+	rows, err := db.QueryContext(t.Context(),
+		"SELECT c.id || ':' || p.name FROM child AS c JOIN parent AS p ON p.id = c.parent_id ORDER BY c.id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var row string
+		if err := rows.Scan(&row); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"1:none", "2:none"}; !slices.Equal(got, want) {
+		t.Errorf("children %v, want %v", got, want)
+	}
+	if _, err := db.ExecContext(t.Context(), "INSERT INTO child VALUES (3, 9)"); err == nil {
+		t.Error("a child of a missing parent was stored: the rebuilt table holds no reference")
+	}
+}
+
+func TestMigrateLeavesForeignKeysOnInEveryPooledConnection(t *testing.T) {
+	db := openT(t, filepath.Join(t.TempDir(), "invend.db"), migrations(map[string]string{
+		"0001_a.sql": createParentAndChild,
+		"0002_b.sql": rebuildParent,
+	}))
+
+	// Holding every connection at once reaches the one the migrations used.
+	var conns []*sql.Conn
+	for range maxConns {
+		c, err := db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		conns = append(conns, c)
+	}
+	for i, c := range conns {
+		var on int
+		if err := c.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&on); err != nil {
+			t.Fatal(err)
+		}
+		if on != 1 {
+			t.Errorf("connection %d: foreign_keys = %d, want 1", i, on)
+		}
 	}
 }

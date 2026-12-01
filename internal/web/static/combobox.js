@@ -11,35 +11,66 @@
 // its change, such as an htmx trigger, still hears it; its options may be
 // replaced, and the box follows without a change being sent.
 //
+// A text picker, [data-picker=text], is one text input that keeps its own
+// name and value: what is typed is what is sent. Its suggestions are the
+// options of the datalist beside it, which the script removes (along with
+// the input's list attribute) so the browser's own popup does not show next
+// to the app's. Typing filters them, a pick is written into the input and
+// announced as an input event, as a datalist pick is, and any other text is
+// left as typed. Enter picks only a suggestion moved to with the arrow keys,
+// so it otherwise submits the form as in a plain input.
+//
 // Options are cloned from the picker's <template data-option>; the script
 // only sets attributes on them, so every class they use is in the template.
 (function () {
   "use strict";
 
   function enhance(root) {
+    var isText = root.getAttribute("data-picker") === "text";
     var isFilter = root.getAttribute("data-picker") === "filter";
     var plain = root.querySelector("[data-picker-plain]");
-    var box = root.querySelector("[data-combobox]");
+    var box = isText ? root : root.querySelector("[data-combobox]");
     var select = plain && plain.querySelector("select");
     var fresh = plain && plain.querySelector("input[name^=new_]");
+    var suggestions = isText ? root.querySelector("datalist") : null;
     var optionTemplate = root.querySelector("template[data-option]");
     var noMatchTemplate = root.querySelector("template[data-no-match]");
-    if (!select || (!fresh && !isFilter) || !box || !optionTemplate || !noMatchTemplate) return;
+    if (isText && !suggestions) return;
+    if (!isText && (!select || (!fresh && !isFilter))) return;
+    if (!box || !optionTemplate || !noMatchTemplate) return;
     if (isFilter) fresh = null;
-    var input = box.querySelector("input[role=combobox]");
+    var input = isText ? box.querySelector("input[name]") : box.querySelector("input[role=combobox]");
     var list = box.querySelector("[role=listbox]");
     if (!input || !list) return;
 
-    // The label and any refusal now belong to the visible box.
-    if (select.id && !isFilter) {
-      input.id = select.id;
-      select.removeAttribute("id");
+    // What the list offers in a text picker: the datalist's values.
+    var choices = [];
+    if (isText) {
+      // The input is the field itself, so it keeps what the page gave it
+      // and only takes on the combobox's roles. The native popup is dropped.
+      Array.prototype.forEach.call(suggestions.options, function (o) {
+        if (o.value) choices.push({ value: o.value, text: o.value });
+      });
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-expanded", "false");
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-controls", list.id);
+      input.removeAttribute("list");
+      suggestions.remove();
+      var arrow = box.querySelector("[data-combobox-arrow]");
+      if (arrow) arrow.hidden = false;
+    } else {
+      // The label and any refusal now belong to the visible box.
+      if (select.id && !isFilter) {
+        input.id = select.id;
+        select.removeAttribute("id");
+      }
+      ["aria-label", "aria-invalid", "aria-describedby"].forEach(function (name) {
+        if (select.hasAttribute(name)) input.setAttribute(name, select.getAttribute(name));
+      });
+      plain.hidden = true;
+      box.hidden = false;
     }
-    ["aria-label", "aria-invalid", "aria-describedby"].forEach(function (name) {
-      if (select.hasAttribute(name)) input.setAttribute(name, select.getAttribute(name));
-    });
-    plain.hidden = true;
-    box.hidden = false;
 
     var shown = [];
     var active = -1;
@@ -48,9 +79,17 @@
     // could send a change, and so a search, nobody asked for, as when the
     // pointer leaves the box for the "Include archived" toggle.
     var isTyped = false;
+    // Whether the arrow keys moved to the suggestion highlighted, which is
+    // what lets Enter pick it in a text picker.
+    var isNavigated = false;
+    // Whether a pick is being announced, which the box must not take for
+    // typing.
+    var isPicking = false;
 
-    // The value the form sends: the new box when filled, else the select.
+    // The value the form sends: the input's own in a text picker, else the
+    // new box when filled, else the select.
     function current() {
+      if (isText) return input.value;
       return (fresh && fresh.value.trim()) || select.value;
     }
 
@@ -58,16 +97,22 @@
       var q = query.trim().toLowerCase();
       var isExact = false;
       shown = [];
-      Array.prototype.forEach.call(select.options, function (o) {
-        var text = o.text.toLowerCase();
-        if (o.value === "") {
-          if (!q) shown.push({ value: "", text: o.text, isNone: true });
-          return;
-        }
-        if (q && text.indexOf(q) === -1) return;
-        if (text === q) isExact = true;
-        shown.push({ value: o.value, text: o.text });
-      });
+      if (isText) {
+        shown = choices.filter(function (o) {
+          return !q || o.text.toLowerCase().indexOf(q) !== -1;
+        });
+      } else {
+        Array.prototype.forEach.call(select.options, function (o) {
+          var text = o.text.toLowerCase();
+          if (o.value === "") {
+            if (!q) shown.push({ value: "", text: o.text, isNone: true });
+            return;
+          }
+          if (q && text.indexOf(q) === -1) return;
+          if (text === q) isExact = true;
+          shown.push({ value: o.value, text: o.text });
+        });
+      }
       if (fresh && q && !isExact) shown.push({ value: query.trim(), text: "+ Add “" + query.trim() + "” as new", isNew: true });
 
       list.textContent = "";
@@ -91,7 +136,9 @@
         li.addEventListener("mousemove", function () { setActive(i, false); });
         list.appendChild(li);
       });
-      setActive(q ? 0 : picked, true);
+      // A text picker highlights only what is already its value, so typed
+      // text is never replaced by a suggestion unasked.
+      setActive(isText ? picked : (q ? 0 : picked), true);
     }
 
     function setActive(i, scroll) {
@@ -111,6 +158,7 @@
     function open(query) {
       list.hidden = false;
       input.setAttribute("aria-expanded", "true");
+      isNavigated = false;
       render(query);
     }
 
@@ -119,12 +167,20 @@
       list.hidden = true;
       input.setAttribute("aria-expanded", "false");
       input.removeAttribute("aria-activedescendant");
-      input.value = current();
+      if (!isText) input.value = current();
     }
 
     // A value in use is picked in the select; anything else goes in the new
     // box, which wins. Nothing at all clears both.
     function pick(o) {
+      if (isText) {
+        input.value = o.value;
+        close();
+        isPicking = true;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        isPicking = false;
+        return;
+      }
       var before = select.value;
       if (o.isNew) {
         select.value = "";
@@ -142,7 +198,7 @@
     // ignoring case, is picked; an empty box is none. Any other text is new
     // on the item form, and a filter goes back to what it had.
     function commitTyped() {
-      if (!isTyped) return;
+      if (isText || !isTyped) return;
       var text = input.value.trim();
       if (text === current()) return;
       if (!text) return pick({ value: "" });
@@ -154,9 +210,9 @@
       else if (fresh) pick({ value: text, isNew: true });
     }
 
-    input.value = current();
+    if (!isText) input.value = current();
     input.addEventListener("focus", function () {
-      input.select();
+      if (!isText) input.select();
       open("");
     });
     input.addEventListener("click", function () {
@@ -167,6 +223,7 @@
       close();
     });
     input.addEventListener("input", function () {
+      if (isPicking) return;
       isTyped = true;
       open(input.value);
     });
@@ -176,8 +233,12 @@
         if (!isOpen()) open("");
         if (!shown.length) return;
         var step = e.key === "ArrowDown" ? 1 : -1;
-        setActive((active + step + shown.length) % shown.length, true);
+        var next = active < 0 ? (step > 0 ? 0 : shown.length - 1) : (active + step + shown.length) % shown.length;
+        setActive(next, true);
+        isNavigated = true;
       } else if (e.key === "Enter" && isOpen() && !(e.ctrlKey || e.metaKey)) {
+        // In a text picker Enter submits, unless a suggestion was moved to.
+        if (isText && !(isNavigated && shown[active])) return close();
         e.preventDefault(); // Enter picks; it never submits from here
         if (shown[active]) pick(shown[active]);
         else commitTyped();
@@ -191,7 +252,7 @@
     // select, which can leave another option picked than the one marked
     // selected. The marked one is picked again and the box shows it. No
     // change is sent: nothing was chosen, and a change would search again.
-    new MutationObserver(function () {
+    if (!isText) new MutationObserver(function () {
       var marked = null;
       Array.prototype.forEach.call(select.options, function (o) {
         if (o.defaultSelected) marked = o;
@@ -203,7 +264,7 @@
 
     // A submit that doesn't leave the box, such as Ctrl+Enter, still sends
     // what was typed: the form reads its fields after this runs.
-    if (select.form) select.form.addEventListener("submit", commitTyped);
+    if (!isText && select.form) select.form.addEventListener("submit", commitTyped);
   }
 
   function enhanceAll() {

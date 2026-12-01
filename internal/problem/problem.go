@@ -14,7 +14,8 @@ import (
 type Problem struct {
 	Status int
 	Detail string
-	// Fields names each refused field of a 422.
+	// Fields names each refused field or line of a refused request, such as a 422
+	// or a 409.
 	Fields []Field
 }
 
@@ -22,7 +23,8 @@ func (p *Problem) Error() string {
 	return fmt.Sprintf("%d: %s", p.Status, p.Detail)
 }
 
-// Field is one refused field of a 422 problem.
+// Field is one refused field or line of a refused request, such as a 422 or a
+// 409.
 type Field struct {
 	Pointer string `json:"pointer"`
 	Detail  string `json:"detail"`
@@ -35,7 +37,8 @@ type Body struct {
 	Title  string `json:"title"`
 	Status int    `json:"status"`
 	Detail string `json:"detail"`
-	// Errors lists the refused fields of a 422, and is absent otherwise.
+	// Errors lists the refused fields or lines of a refused request, such as a
+	// 422 or a 409, and is absent otherwise.
 	Errors []Field `json:"errors,omitempty"`
 }
 

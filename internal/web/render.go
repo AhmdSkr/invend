@@ -35,6 +35,8 @@ func newRenderer(fsys fs.FS, static *staticFiles) (*renderer, error) {
 		"year":     func() int { return time.Now().Year() },
 		// A purchase's number, as people see it.
 		"purchaseNumber": purchaseNumber,
+		// A sale's number, as people see it.
+		"saleNumber": saleNumber,
 	}
 	shells, err := template.New("").Funcs(funcs).ParseFS(fsys, "templates/shell/*.html")
 	if err != nil {

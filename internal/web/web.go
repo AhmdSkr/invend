@@ -51,6 +51,7 @@ type Options struct {
 	Currency  *catalog.Currency
 	Items     *catalog.Items
 	Purchases *ledger.Purchases
+	Sales     *ledger.Sales
 	Audit     *audit.Log
 	// TrustedProxies are the peers whose X-Forwarded-For names the client.
 	TrustedProxies []netip.Prefix
@@ -65,6 +66,7 @@ type site struct {
 	currency  *catalog.Currency
 	items     *catalog.Items
 	purchases *ledger.Purchases
+	sales     *ledger.Sales
 	audit     *audit.Log
 	limiter   *throttle.Limiter
 	trusted   []netip.Prefix
@@ -101,6 +103,7 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 		currency:  o.Currency,
 		items:     o.Items,
 		purchases: o.Purchases,
+		sales:     o.Sales,
 		audit:     o.Audit,
 		limiter:   throttle.New(o.Logger),
 		trusted:   o.TrustedProxies,
@@ -160,6 +163,11 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m.Handle("POST /purchases/new", s.requireSession(s.createPurchase))
 	m.Handle("GET /purchases/new/lookup", s.requireSession(s.lookupCartItems))
 	m.Handle("GET /purchases/{id}", s.requireSession(s.showPurchase))
+	m.Handle("GET /sales", s.requireSession(s.listSales))
+	m.Handle("GET /sales/new", s.requireSession(s.newSaleForm))
+	m.Handle("POST /sales/new", s.requireSession(s.createSale))
+	m.Handle("GET /sales/new/lookup", s.requireSession(s.lookupCartItems))
+	m.Handle("GET /sales/{id}", s.requireSession(s.showSale))
 	m.Handle("GET /currency", s.requireRoot(s.currencyPage))
 	m.Handle("POST /currency/code", s.requireRoot(s.setCurrencyCode))
 	m.Handle("POST /currency/symbol", s.requireRoot(s.setCurrencySymbol))

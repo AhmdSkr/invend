@@ -147,3 +147,37 @@ func TestTablesScrollClearOfTheTopBar(t *testing.T) {
 		}
 	}
 }
+
+// A text combobox is the field itself: one input that keeps its name, value
+// and attributes, with the earlier values as datalist options for the
+// script to draw as the app's list. It has no select, no new-value box and
+// no create row, and without script the datalist is the plain input's
+// suggestions.
+func TestTheTextComboboxKeepsTheFieldAndItsSuggestions(t *testing.T) {
+	var b strings.Builder
+	err := sitePages.pages["items"].ExecuteTemplate(&b, "combobox-text", map[string]any{
+		"ID": "supplier", "Name": "supplier", "Value": `Acme "Ltd"`, "Label": "Suppliers", "Placeholder": "Who it was bought from",
+		"MaxLength": 200, "Choices": []string{"Acme Ltd", "Bolt & Co"}, "IsInvalid": true, "DescribedBy": "supplier-error",
+		"IsRequired": true, "IsDisabled": false, "Autofocus": true,
+	})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	got := b.String()
+	for _, want := range []string{
+		`data-picker="text"`, `<input type="text" id="supplier" name="supplier" value="Acme &#34;Ltd&#34;" maxlength="200" list="supplier-suggestions"`,
+		` autofocus required autocomplete="off"`, `placeholder="Who it was bought from"`, `class="input w-full pr-9 input-error" aria-invalid="true" aria-describedby="supplier-error"`,
+		`<datalist id="supplier-suggestions"><option value="Acme Ltd"></option><option value="Bolt &amp; Co"></option></datalist>`,
+		`<ul id="supplier-options" role="listbox" aria-label="Suppliers" hidden`, `data-combobox-arrow hidden`,
+		`<template data-option>`, `<template data-no-match>`, "No matches",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the text combobox is missing %s", want)
+		}
+	}
+	for _, banned := range []string{"<select", "new_supplier", "data-create", "data-picker-plain", "disabled"} {
+		if strings.Contains(got, banned) {
+			t.Errorf("the text combobox has %s", banned)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/db"
@@ -13,9 +14,13 @@ import (
 
 func ptr[T any](v T) *T { return &v }
 
-// mustCreate creates in and returns the stored item.
+// mustCreate creates in, with the unit pcs when it names none, and returns
+// the stored item.
 func mustCreate(t *testing.T, s *Items, in NewItem) Item {
 	t.Helper()
+	if in.Unit == "" {
+		in.Unit = "pcs"
+	}
 	item, err := s.Create(t.Context(), actor, in)
 	if err != nil {
 		t.Fatalf("Create(%+v): %v", in, err)
@@ -66,10 +71,10 @@ func countItems(t *testing.T, d *db.DB) int {
 func TestCreateAndGetRoundTrip(t *testing.T) {
 	d := openDB(t)
 	s := NewItems(d)
-	item := mustCreate(t, s, NewItem{SKU: " kit-1 ", Name: " Kit ", Description: "  ", Tags: []string{"red", "Blue", " apple"}})
+	item := mustCreate(t, s, NewItem{SKU: " kit-1 ", Name: " Kit ", Description: "  ", Unit: " box ", Tags: []string{"red", "Blue", " apple"}})
 
 	want := Item{
-		ID: item.ID, SKU: "kit-1", Name: "Kit", Tags: []string{"apple", "Blue", "red"},
+		ID: item.ID, SKU: "kit-1", Name: "Kit", Unit: "box", Tags: []string{"apple", "Blue", "red"},
 		Version: 1, CreatedAt: item.CreatedAt, UpdatedAt: item.CreatedAt,
 	}
 	if !reflect.DeepEqual(item, want) {
@@ -87,8 +92,8 @@ func TestCreateAndGetRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nulls != 4 {
-		t.Errorf("%d of the optional columns are NULL, want 4", nulls)
+	if nulls != 3 {
+		t.Errorf("%d of the columns are NULL, want 3: every optional one and not the unit", nulls)
 	}
 }
 
@@ -109,6 +114,27 @@ func TestCreateReportsEveryBadField(t *testing.T) {
 	wantFields(t, err, FieldSKU, FieldName, FieldDescription, FieldUnit, FieldCategory, FieldTags, FieldSellingPrice)
 	if n := countItems(t, d); n != 0 {
 		t.Errorf("%d items stored after a refusal, want 0", n)
+	}
+}
+
+func TestCreateRefusesABadUnit(t *testing.T) {
+	tests := []struct {
+		name string
+		unit string
+	}{
+		{"no unit", ""},
+		{"a blank unit", "  "},
+		{"a unit of 51", strings.Repeat("a", 51)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := openDB(t)
+			_, err := NewItems(d).Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", Unit: tt.unit})
+			wantFields(t, err, FieldUnit)
+			if n := countItems(t, d); n != 0 {
+				t.Errorf("%d items stored after a refusal, want 0", n)
+			}
+		})
 	}
 }
 
@@ -135,13 +161,13 @@ func TestCreateWithAPrice(t *testing.T) {
 		})
 	}
 
-	_, err := s.Create(t.Context(), actor, NewItem{SKU: "KIT-z", Name: "Kit", SellingPrice: ptr("1.234")})
+	_, err := s.Create(t.Context(), actor, NewItem{SKU: "KIT-z", Name: "Kit", Unit: "pcs", SellingPrice: ptr("1.234")})
 	wantFields(t, err, FieldSellingPrice)
 }
 
 func TestCreateWithAPriceBeforeTheCurrencyIsSet(t *testing.T) {
 	d := openDB(t)
-	_, err := NewItems(d).Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", SellingPrice: ptr("12")})
+	_, err := NewItems(d).Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", Unit: "pcs", SellingPrice: ptr("12")})
 	wantFields(t, err, FieldSellingPrice)
 	if n := countItems(t, d); n != 0 {
 		t.Errorf("%d items stored after a refusal, want 0", n)
@@ -152,7 +178,7 @@ func TestCreateRefusesASKUTakenIgnoringCase(t *testing.T) {
 	d := openDB(t)
 	s := NewItems(d)
 	mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "kit-1", Name: "Other", Tags: []string{"x"}}); !errors.Is(err, ErrSKUTaken) {
+	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "kit-1", Name: "Other", Unit: "pcs", Tags: []string{"x"}}); !errors.Is(err, ErrSKUTaken) {
 		t.Errorf("Create = %v, want ErrSKUTaken", err)
 	}
 	if n := countItems(t, d); n != 1 {
@@ -178,14 +204,14 @@ func TestPatchKeepsClearsAndSets(t *testing.T) {
 	got, err := s.Patch(t.Context(), actor, item.ID, Patch{
 		Name:        Set(" New kit "),
 		Description: Clear[string](),
-		Unit:        Set(" "),
+		Unit:        Set(" crate "),
 		Category:    Set("parts"),
 	}, item.Version)
 	if err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
 	want := item
-	want.Name, want.Description, want.Unit, want.Category = "New kit", "", "", "parts"
+	want.Name, want.Description, want.Unit, want.Category = "New kit", "", "crate", "parts"
 	want.Version, want.UpdatedAt = item.Version+1, got.UpdatedAt
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Patch = %+v, want %+v", got, want)
@@ -201,8 +227,8 @@ func TestPatchKeepsClearsAndSets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nulls != 2 {
-		t.Errorf("%d of the cleared columns are NULL, want 2", nulls)
+	if nulls != 1 {
+		t.Errorf("%d of description and unit are NULL, want only the cleared description", nulls)
 	}
 }
 
@@ -222,9 +248,30 @@ func TestPatchWithNothingChangesNothing(t *testing.T) {
 func TestPatchRefusesClearingARequiredField(t *testing.T) {
 	s := NewItems(openDB(t))
 	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	_, err := s.Patch(t.Context(), actor, item.ID, Patch{SKU: Clear[string](), Name: Set("  "), Unit: Set("box")}, item.Version)
-	wantFields(t, err, FieldSKU, FieldName)
+	_, err := s.Patch(t.Context(), actor, item.ID, Patch{SKU: Clear[string](), Name: Set("  "), Unit: Clear[string](), Category: Set("box")}, item.Version)
+	wantFields(t, err, FieldSKU, FieldName, FieldUnit)
 	wantItem(t, s, item)
+}
+
+func TestPatchRefusesABadUnit(t *testing.T) {
+	s := NewItems(openDB(t))
+	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit", Unit: "box"})
+
+	tests := []struct {
+		name string
+		unit Change[string]
+	}{
+		{"cleared", Clear[string]()},
+		{"blank", Set("  ")},
+		{"of 51", Set(strings.Repeat("a", 51))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := s.Patch(t.Context(), actor, item.ID, Patch{Unit: tt.unit}, item.Version)
+			wantFields(t, err, FieldUnit)
+			wantItem(t, s, item)
+		})
+	}
 }
 
 func TestPatchReplacesTags(t *testing.T) {

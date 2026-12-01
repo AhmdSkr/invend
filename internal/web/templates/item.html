@@ -198,7 +198,7 @@
         <th class="whitespace-nowrap">Date</th>
         <th class="text-right">Quantity</th>
         <th class="text-right">Balance</th>
-        <th class="text-right">Unit cost{{with .CurrencyCode}} ({{.}}){{end}}</th>
+        <th class="text-right">Per unit{{with .CurrencyCode}} ({{.}}){{end}}</th>
       </tr>
     </thead>
     <tbody>
@@ -206,9 +206,9 @@
       <tr class="row-hover">
         <td class="whitespace-nowrap">{{if .Path}}<a href="{{.Path}}" class="link link-primary font-semibold">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>
         <td class="whitespace-nowrap"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
-        <td class="text-right tabular-nums">{{.Quantity}}</td>
-        <td class="text-right tabular-nums">{{.Balance}}</td>
-        <td class="max-w-36 truncate text-right tabular-nums">{{template "price" ($.Price .UnitCost)}}</td>
+        <td class="text-right tabular-nums">{{if eq .Tone "in"}}<span class="font-medium text-info">{{.Quantity}}</span>{{else if eq .Tone "out"}}<span class="font-medium text-success">{{.Quantity}}</span>{{else}}{{.Quantity}}{{end}}{{template "unit" $.Item.Unit}}</td>
+        <td class="text-right tabular-nums">{{.Balance}}{{template "unit" $.Item.Unit}}</td>
+        <td class="max-w-36 truncate text-right tabular-nums">{{template "price" ($.Price .PerUnit)}}</td>
       </tr>
       {{else}}
       <tr><td colspan="5" class="text-center text-base-content/60 py-12">No stock movements yet.</td></tr>

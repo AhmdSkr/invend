@@ -55,7 +55,7 @@
           <tr role="row">
             <td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemSKU}}</bdi></td>
             <td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemName}}</bdi></td>
-            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Quantity}}{{with .ItemUnit}}&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">{{.}}</bdi></span>{{end}}</td>
+            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Quantity}}{{template "unit" .ItemUnit}}</td>
             <td role="cell" class="line-unit text-right tabular-nums">{{template "price" ($.Money .UnitCost)}}</td>
             <td role="cell" class="line-cost text-right tabular-nums">{{template "price" ($.LineCost .)}}</td>
           </tr>

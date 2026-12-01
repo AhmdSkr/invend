@@ -165,11 +165,11 @@ func (a *api) listPurchases(w http.ResponseWriter, r *http.Request) error {
 	var after ledger.Cursor
 	if hasCursor {
 		var ok bool
-		if after, ok = decodePurchaseCursor(cursor); !ok {
+		if after, ok = decodeDocumentCursor(cursor); !ok {
 			return errBadCursor
 		}
 	}
-	f, err := readPurchaseFilter(r)
+	f, err := readDocumentFilter(r)
 	if err != nil {
 		return err
 	}
@@ -218,9 +218,10 @@ func idempotencyKey(r *http.Request) (string, error) {
 	return values[0], nil
 }
 
-// readPurchaseFilter reads q, item, from, to, made_by and voided from r's
-// query, each at most once. A value that can't be read is a 400 problem.
-func readPurchaseFilter(r *http.Request) (ledger.Filter, error) {
+// readDocumentFilter reads a list of purchases' or sales' q, item, from, to,
+// made_by and voided from r's query, each at most once. A value that can't be
+// read is a 400 problem.
+func readDocumentFilter(r *http.Request) (ledger.Filter, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return ledger.Filter{}, errBadQuery
@@ -296,9 +297,9 @@ func purchaseCursor(row ledger.PurchaseRow) string {
 	return encodeParts(strconv.FormatInt(row.CreatedAt.UnixMilli(), 10), strconv.FormatInt(row.ID, 10))
 }
 
-// decodePurchaseCursor returns the position in cursor, and false for
-// anything purchaseCursor would not have made.
-func decodePurchaseCursor(cursor string) (ledger.Cursor, bool) {
+// decodeDocumentCursor returns the position in cursor, and false for
+// anything purchaseCursor or saleCursor would not have made.
+func decodeDocumentCursor(cursor string) (ledger.Cursor, bool) {
 	parts, ok := decodeParts(cursor, 2)
 	if !ok {
 		return ledger.Cursor{}, false
@@ -380,17 +381,8 @@ func purchaseProblem(err error) error {
 	if ve, ok := errors.AsType[*ledger.ValidationError](err); ok {
 		return validationProblem(ve)
 	}
-	if ae, ok := errors.AsType[*ledger.ArchivedError](err); ok {
-		return &problem.Problem{
-			Status: http.StatusConflict,
-			Detail: fmt.Sprintf("Item %d (%s) is archived; unarchive it before buying it.", ae.ItemID, ae.SKU),
-		}
-	}
-	if le, ok := errors.AsType[*ledger.LimitError](err); ok {
-		return &problem.Problem{
-			Status: http.StatusConflict,
-			Detail: fmt.Sprintf("Item %d (%s) would go over its stock %s limit.", le.ItemID, le.SKU, le.Limit),
-		}
+	if refusals := ledger.LineErrors(err); len(refusals) > 0 {
+		return lineProblem("Some lines can't be bought; errors says which and why.", refusals)
 	}
 	switch {
 	case errors.Is(err, ledger.ErrNoPurchase), errors.Is(err, ledger.ErrNoItem):
@@ -409,4 +401,36 @@ func purchaseProblem(err error) error {
 		return &problem.Problem{Status: http.StatusConflict, Detail: "An item's stock would go over its limit."}
 	}
 	return err
+}
+
+// lineProblem answers a purchase or a sale refused line by line as a 409
+// with detail, and in errors one entry for each reason, in line order: an
+// archived item at the line's item_id, a stock limit or a lack of stock at
+// its quantity.
+func lineProblem(detail string, refusals []ledger.LineError) *problem.Problem {
+	return &problem.Problem{Status: http.StatusConflict, Detail: detail, Fields: lineFields(refusals)}
+}
+
+// lineFields names each refused line of refusals and says why.
+func lineFields(refusals []ledger.LineError) []problem.Field {
+	fields := make([]problem.Field, 0, len(refusals))
+	for _, refusal := range refusals {
+		var field, reason string
+		switch e := refusal.(type) {
+		case *ledger.ArchivedError:
+			field = "item_id"
+			reason = fmt.Sprintf("Item %d (%s) is archived; unarchive it first.", e.ItemID, e.SKU)
+		case *ledger.LimitError:
+			field = "quantity"
+			reason = fmt.Sprintf("Item %d (%s) would go over its stock %s limit.", e.ItemID, e.SKU, e.Limit)
+		case *ledger.StockError:
+			field = "quantity"
+			reason = fmt.Sprintf("Only %d %s in stock", e.OnHand, e.Unit)
+		}
+		fields = append(fields, problem.Field{
+			Pointer: "/lines/" + strconv.Itoa(refusal.LineIndex()) + "/" + field,
+			Detail:  reason,
+		})
+	}
+	return fields
 }

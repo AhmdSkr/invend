@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -265,6 +266,55 @@ func TestCreateRefusesAnArchivedItemForTheWholePurchase(t *testing.T) {
 				t.Errorf("writes = %+v, want %+v: nothing", got, before)
 			}
 		})
+	}
+}
+
+// refusals lists the lines a joined refusal names, in the order it names
+// them: the reason, the line and the item's SKU.
+func refusals(err error) []string {
+	switch e := err.(type) {
+	case *ArchivedError:
+		return []string{"archived " + strconv.Itoa(e.Line) + " " + e.SKU}
+	case *LimitError:
+		return []string{e.Limit + " " + strconv.Itoa(e.Line) + " " + e.SKU}
+	case interface{ Unwrap() []error }:
+		var out []string
+		for _, inner := range e.Unwrap() {
+			out = append(out, refusals(inner)...)
+		}
+		return out
+	case interface{ Unwrap() error }:
+		return refusals(e.Unwrap())
+	}
+	return nil
+}
+
+func TestCreateChecksThePurchaseWholeBeforeRefusingIt(t *testing.T) {
+	d, s := openShop(t)
+	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id IN (1, 3)")
+	exec(t, d, "INSERT INTO item_stock (item_id, quantity, value) VALUES (2, ?, 0)", costing.MaxQuantity-1)
+	before := writes(t, d)
+
+	_, _, err := s.Create(t.Context(), actor, "k", NewPurchase{Lines: []NewLine{buy(1, 1, "1"), buy(2, 2, "0"), buy(3, 1, "1")}})
+	want := []string{"archived 0 A", "quantity 1 B", "archived 2 C"}
+	if got := refusals(err); !slices.Equal(got, want) {
+		t.Errorf("refusals = %v, want %v", got, want)
+	}
+	if !errors.Is(err, ErrArchived) || !errors.Is(err, ErrStockLimit) {
+		t.Errorf("error = %v, want it to match ErrArchived and ErrStockLimit", err)
+	}
+	if got := writes(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: nothing", got, before)
+	}
+}
+
+func TestCreateRefusesALineForBothAnArchivedItemAndALimit(t *testing.T) {
+	d, s := openShop(t)
+	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id = 2")
+	exec(t, d, "INSERT INTO item_stock (item_id, quantity, value) VALUES (2, ?, 0)", costing.MaxQuantity)
+	_, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(2, 1, "0")}})
+	if got, want := refusals(err), []string{"archived 0 B", "quantity 0 B"}; !slices.Equal(got, want) {
+		t.Errorf("refusals = %v, want %v", got, want)
 	}
 }
 

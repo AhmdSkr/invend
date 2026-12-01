@@ -73,7 +73,7 @@ var itemWrites = []struct {
 		action: "item.create",
 		start:  func(t *testing.T, s *Items) Item { return Item{} },
 		do: func(t *testing.T, s *Items, it Item) (Item, error) {
-			return s.Create(t.Context(), actor, NewItem{SKU: "NEW-1", Name: "New", Image: pngBytes})
+			return s.Create(t.Context(), actor, NewItem{SKU: "NEW-1", Name: "New", Unit: "pcs", Image: pngBytes})
 		},
 	},
 	{
@@ -81,7 +81,7 @@ var itemWrites = []struct {
 		action: "item.create",
 		start:  func(t *testing.T, s *Items) Item { return Item{} },
 		do: func(t *testing.T, s *Items, it Item) (Item, error) {
-			return s.Create(t.Context(), actor, NewItem{SKU: "NEW-2", Name: "New", Tags: []string{"red", "blue"}})
+			return s.Create(t.Context(), actor, NewItem{SKU: "NEW-2", Name: "New", Unit: "pcs", Tags: []string{"red", "blue"}})
 		},
 	},
 	{
@@ -180,7 +180,7 @@ func TestItemWritesRecordOneAction(t *testing.T) {
 func TestACreateWithAnImageRecordsOnlyTheCreate(t *testing.T) {
 	d := openDB(t)
 	s := NewItems(d)
-	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", Image: pngBytes}); err != nil {
+	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", Unit: "pcs", Image: pngBytes}); err != nil {
 		t.Fatal(err)
 	}
 	if rows := auditRows(t, d); len(rows) != 1 || rows[0].action != "item.create" {
@@ -191,7 +191,7 @@ func TestACreateWithAnImageRecordsOnlyTheCreate(t *testing.T) {
 func TestItemWritesRecordTheTokenAndItsLabel(t *testing.T) {
 	d := openDB(t)
 	who := audit.Actor{UserID: 1, Via: audit.ViaToken, TokenID: ptr(int64(7)), TokenLabel: "backup"}
-	if _, err := NewItems(d).Create(t.Context(), who, NewItem{SKU: "KIT-1", Name: "Kit"}); err != nil {
+	if _, err := NewItems(d).Create(t.Context(), who, NewItem{SKU: "KIT-1", Name: "Kit", Unit: "pcs"}); err != nil {
 		t.Fatal(err)
 	}
 	expected := auditRow{
@@ -238,7 +238,7 @@ func TestItemWritesThatChangeNothingOrAreRefusedRecordNothing(t *testing.T) {
 			return err
 		}, &ValidationError{}},
 		{"a taken SKU", func(t *testing.T, s *Items, it Item) error {
-			_, err := s.Create(t.Context(), actor, NewItem{SKU: it.SKU, Name: "Other"})
+			_, err := s.Create(t.Context(), actor, NewItem{SKU: it.SKU, Name: "Other", Unit: "pcs"})
 			return err
 		}, ErrSKUTaken},
 		{"an image of the wrong type", func(t *testing.T, s *Items, it Item) error {

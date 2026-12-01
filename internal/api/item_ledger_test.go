@@ -113,6 +113,32 @@ func TestListItemLedgerShowsEachRowWithItsBalance(t *testing.T) {
 	}
 }
 
+func TestListItemLedgerShowsASaleWithItsPriceAndNoCost(t *testing.T) {
+	s := newShop(t)
+	bought := s.buy(s.a, 5, "10.00")
+	sold := s.sell(s.a, 2, "15.00")
+
+	want := []string{
+		"sale " + itoa(sold.ID) + " 1 -2 3",
+		"purchase " + itoa(bought.ID) + " 1 5 5",
+	}
+	if rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger"); !slices.Equal(rows, want) {
+		t.Errorf("rows = %v, want %v", rows, want)
+	}
+	row := readJSON(t, s.get(itemPath(s.a.ID)+"/ledger?limit=1", s.secret))["items"].([]any)[0].(map[string]any)
+	if row["unit_price"] != "15.00" {
+		t.Errorf("unit_price = %v, want 15.00", row["unit_price"])
+	}
+	for key := range row {
+		if strings.Contains(key, "cost") {
+			t.Errorf("the sale row shows %s = %v, want no cost", key, row[key])
+		}
+	}
+	if len(row) != 8 {
+		t.Errorf("row = %v, want the eight fields", row)
+	}
+}
+
 func TestListItemLedgerPagesThroughEveryRow(t *testing.T) {
 	s := newShop(t)
 	var want []string

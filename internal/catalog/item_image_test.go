@@ -333,7 +333,7 @@ func TestCreateLeavesNothingWhenTheImageCannotBeStored(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", Image: pngBytes}); err == nil {
+	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "KIT-1", Name: "Kit", Unit: "pcs", Image: pngBytes}); err == nil {
 		t.Fatal("Create succeeded, want the image's failure")
 	}
 	if _, err := s.Get(t.Context(), 1); !errors.Is(err, ErrNoItem) {
@@ -348,7 +348,7 @@ func TestCreateWithATakenSKULeavesNoImage(t *testing.T) {
 	d := openDB(t)
 	s := NewItems(d)
 	mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit"})
-	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "kit-1", Name: "Kit", Image: pngBytes}); !errors.Is(err, ErrSKUTaken) {
+	if _, err := s.Create(t.Context(), actor, NewItem{SKU: "kit-1", Name: "Kit", Unit: "pcs", Image: pngBytes}); !errors.Is(err, ErrSKUTaken) {
 		t.Errorf("Create = %v, want ErrSKUTaken", err)
 	}
 	if n := countImages(t, d); n != 0 {

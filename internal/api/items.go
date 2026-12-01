@@ -25,7 +25,7 @@ type itemBody struct {
 	SKU          string   `json:"sku"`
 	Name         string   `json:"name"`
 	Description  *string  `json:"description"`
-	Unit         *string  `json:"unit"`
+	Unit         string   `json:"unit"`
 	Category     *string  `json:"category"`
 	Tags         []string `json:"tags"`
 	SellingPrice *string  `json:"selling_price"`
@@ -37,8 +37,8 @@ type itemBody struct {
 	UpdatedAt    string   `json:"updated_at"`
 }
 
-// newItemRequest is the body that creates an item. A missing sku or name
-// reaches the store as "", which it refuses as required.
+// newItemRequest is the body that creates an item. A missing sku, name or
+// unit reaches the store as "", which it refuses as required.
 type newItemRequest struct {
 	SKU          string   `json:"sku"`
 	Name         string   `json:"name"`
@@ -305,7 +305,7 @@ func newItemBody(item catalog.Item, cur *currency.Currency) (itemBody, error) {
 		SKU:         item.SKU,
 		Name:        item.Name,
 		Description: optionalText(item.Description),
-		Unit:        optionalText(item.Unit),
+		Unit:        item.Unit,
 		Category:    optionalText(item.Category),
 		Tags:        item.Tags,
 		HasImage:    item.HasImage,

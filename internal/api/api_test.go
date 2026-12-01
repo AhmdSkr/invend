@@ -30,6 +30,7 @@ type fixture struct {
 	items     *catalog.Items
 	currency  *catalog.Currency
 	purchases *ledger.Purchases
+	sales     *ledger.Sales
 	audit     *audit.Log
 	log       *bytes.Buffer
 	api       *api
@@ -51,6 +52,7 @@ func newFixture(t *testing.T) *fixture {
 		items:     catalog.NewItems(d),
 		currency:  catalog.NewCurrency(d),
 		purchases: ledger.NewPurchases(d),
+		sales:     ledger.NewSales(d),
 		audit:     audit.NewLog(d),
 		log:       &bytes.Buffer{},
 	}
@@ -60,6 +62,7 @@ func newFixture(t *testing.T) *fixture {
 		Items:     f.items,
 		Currency:  f.currency,
 		Purchases: f.purchases,
+		Sales:     f.sales,
 		Audit:     f.audit,
 		Logger:    slog.New(slog.NewJSONHandler(f.log, nil)),
 	})
@@ -475,6 +478,7 @@ func TestHandlerRefusesOptionsMissingAStore(t *testing.T) {
 		{"items", func(o *Options) { o.Items = nil }},
 		{"currency", func(o *Options) { o.Currency = nil }},
 		{"purchases", func(o *Options) { o.Purchases = nil }},
+		{"sales", func(o *Options) { o.Sales = nil }},
 		{"audit", func(o *Options) { o.Audit = nil }},
 		{"logger", func(o *Options) { o.Logger = nil }},
 	}

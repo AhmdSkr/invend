@@ -106,13 +106,16 @@ func TestTheNewPurchaseFormRenders(t *testing.T) {
 	for _, want := range []string{
 		"New purchase · Invend", "menu-active", `action="/purchases/new"`, `data-purchase-form`, `data-lookup-url="/purchases/new/lookup"`,
 		`data-currency-code="USD"`, `data-currency-symbol="$"`, `data-currency-exponent="2"`,
-		`<datalist id="supplier-suggestions"><option value="Acme"></option><option value="Bolt &amp; Co"></option></datalist>`,
+		`data-picker="text"`, `<datalist id="supplier-suggestions"><option value="Acme"></option><option value="Bolt &amp; Co"></option></datalist>`,
 		`name="reference"`, `name="note"`, `<tbody id="cart-lines" role="rowgroup"`, `<template id="cart-line-template">`, `<dialog id="scan-dialog"`,
 		`id="cart-search"`, `id="cart-scan" hidden`, `id="cart-total"`, `This page needs script`, `data-submit>Save purchase`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the form is missing %q", want)
 		}
+	}
+	if !strings.Contains(body, `<span id="cart-count" class="text-xs text-base-content/60">0 lines</span>`) {
+		t.Error("the total row does not count the lines")
 	}
 	if got := strings.Count(body, "data-cart-line"); got != 1 {
 		t.Errorf("the form has %d rows, want only the template's: the server clones none", got)
@@ -544,7 +547,7 @@ func TestARefusedPurchaseComesBackWithWhatWasSent(t *testing.T) {
 
 	t.Run("the rows show the stock now", func(t *testing.T) {
 		body := s.do(t, http.MethodPost, newPurchasePath, purchaseForm(sentKey, at(lamp, "0", "1.00")), root).Body.String()
-		for _, want := range []string{`data-sku="LMP"`, `data-stock-quantity="4"`, `data-stock-value="800"`, `<bdi dir="auto">Desk lamp</bdi>`, `per <bdi dir="auto">box</bdi>`} {
+		for _, want := range []string{`data-sku="LMP"`, `data-stock-quantity="4"`, `data-stock-value="800"`, `<bdi dir="auto">Desk lamp</bdi>`, `per <bdi dir="auto">box</bdi>`, `class="text-xs text-base-content/60">1 line</span>`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the row is missing %q", want)
 			}
@@ -700,8 +703,18 @@ func TestTheCartLookupSearches(t *testing.T) {
 		if len(got) != 1 || got[0] != want {
 			t.Errorf("found %+v, want %+v", got, want)
 		}
-		if bulb := itemsFound(t, s.lookup(t, "q=blb", root)); bulb[0].Unit != "" || bulb[0].Quantity != 0 || bulb[0].Value != 0 {
-			t.Errorf("an item never bought is %+v, want no unit and no stock", bulb[0])
+		if bulb := itemsFound(t, s.lookup(t, "q=blb", root)); bulb[0].Unit != "pcs" || bulb[0].Quantity != 0 || bulb[0].Value != 0 {
+			t.Errorf("an item never bought is %+v, want its unit and no stock", bulb[0])
+		}
+	})
+	t.Run("each item has its listed price, or null", func(t *testing.T) {
+		priced := s.addItem(t, catalog.NewItem{SKU: "PRC", Name: "Priced", SellingPrice: new("12.50")})
+		got := itemsFound(t, s.lookup(t, "q=priced", root))
+		if len(got) != 1 || got[0].ID != priced.ID || got[0].Price == nil || *got[0].Price != 1250 {
+			t.Errorf("found %+v, want the price 1250", got)
+		}
+		if body := s.lookup(t, "q=blb", root).Body.String(); !strings.Contains(body, `"price":null`) {
+			t.Errorf("an item without a price is answered %s, want a null price", body)
 		}
 	})
 	t.Run("the SKU names one item, ignoring case", func(t *testing.T) {
@@ -798,6 +811,39 @@ func lineReasons(body string) []string {
 	return reasons[:len(reasons)-1]
 }
 
+// The supplier field is the themed text combobox: it keeps what was typed after
+// a refusal and is marked with the reason that says why.
+func TestPurchaseFormUsesTheTextCombobox(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	t.Run("the form", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, newPurchasePath, nil, root).Body.String()
+		for _, want := range []string{`data-picker="text"`, `<ul id="supplier-options" role="listbox" aria-label="Suppliers"`, `<input type="text" id="supplier" name="supplier" value=""`, `placeholder="Who it was bought from"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the form is missing %q", want)
+			}
+		}
+		if strings.Contains(body, "aria-describedby=\"supplier-error\"") || strings.Contains(body, "input-error") {
+			t.Error("a form nothing refused marks the supplier")
+		}
+	})
+	t.Run("a refused form", func(t *testing.T) {
+		form := purchaseForm("k", at(lamp, "1", "1.00"))
+		form.Set("supplier", strings.Repeat("x", 201))
+		rec := s.do(t, http.MethodPost, newPurchasePath, form, root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("got %d, want 422", rec.Code)
+		}
+		for _, want := range []string{`data-picker="text"`, `name="supplier" value="` + strings.Repeat("x", 201) + `"`, `class="input w-full pr-9 input-error" aria-invalid="true" aria-describedby="supplier-error"`, `<p id="supplier-error"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the form is missing %q", want)
+			}
+		}
+	})
+}
+
 func TestARefusedPurchaseMarksEveryRefusedLine(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
@@ -868,4 +914,60 @@ func TestARefusedPurchaseMarksEveryRefusedLine(t *testing.T) {
 			t.Errorf("got %d with %d purchases, want a redirect and 1", rec.Code, s.purchaseCount(t))
 		}
 	})
+}
+
+func TestARefusedPurchaseMarksEveryArchivedAndOverLimitLine(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp"})
+	older := s.addItem(t, catalog.NewItem{SKU: "OLR", Name: "Older lamp"})
+	heavy := s.addItem(t, catalog.NewItem{SKU: "HVY", Name: "Heavy"})
+	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(heavy, costing.MaxQuantity, "0")}})
+	for _, archived := range []catalog.Item{old, older} {
+		if _, err := s.items.Archive(t.Context(), s.actor(t), archived.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := []sentLine{at(old, "1", "1.00"), at(heavy, "1", "1.00"), at(older, "1", "1.00")}
+
+	rec := s.do(t, http.MethodPost, newPurchasePath, purchaseForm("feedfeedfeedfeedfeedfeedfeedfeed", lines...), root)
+	body := rec.Body.String()
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("got %d, want 409: %s", rec.Code, body)
+	}
+	want := []string{purchaseLineArchived, template.HTMLEscapeString(purchaseLineOverLimit), purchaseLineArchived}
+	got := lineReasons(body)
+	if len(got) != len(want) {
+		t.Fatalf("%d rows, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d says %q, want %q", i+1, got[i], want[i])
+		}
+	}
+	if errorToasts(body) != 1 || !inErrorToast(body, purchaseRefused) {
+		t.Errorf("want one toast saying %q", purchaseRefused)
+	}
+}
+
+func TestTheCartRowShowsTheItemsUnitBesideItsQuantity(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
+
+	body := s.do(t, http.MethodPost, newPurchasePath, purchaseForm("feedfeedfeedfeedfeedfeedfeedfeed", at(lamp, "0", "1.00")), root).Body.String()
+	rows := strings.Split(body, "data-cart-line")
+	if len(rows) != 3 {
+		t.Fatalf("%d rows, want the sent one and the template's", len(rows)-1)
+	}
+	want := `aria-label="Quantity" class="input input-sm w-20 text-right tabular-nums max-sm:w-full input-error"><span data-line-unit class="max-w-40 shrink-0">&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></span>`
+	if !strings.Contains(rows[1], want) {
+		t.Errorf("the row does not show the unit beside its quantity: %s", rows[1])
+	}
+	if strings.Contains(rows[1], `data-line-unit class="min-w-0"`) {
+		t.Error("the unit can still shrink to a letter per line")
+	}
+	if !strings.Contains(rows[2], `<span data-line-unit class="max-w-40 shrink-0"></span>`) {
+		t.Error("the template's row shows a unit before an item is in it")
+	}
 }

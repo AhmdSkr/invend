@@ -314,11 +314,29 @@ func TestCreatePurchaseBeforeACurrencyIsSetIsRefusedOnTheFirstCost(t *testing.T)
 	}
 }
 
+// readLineErrors checks rec is a 409 with detail naming refused lines and
+// returns its errors as "pointer: detail", in order.
+func readLineErrors(t *testing.T, rec *httptest.ResponseRecorder, detail string) []string {
+	t.Helper()
+	p := readProblem(t, rec, http.StatusConflict)
+	if p.Detail != detail {
+		t.Errorf("detail = %q, want %q", p.Detail, detail)
+	}
+	got := []string{}
+	for _, e := range p.Errors {
+		got = append(got, e.Pointer+": "+e.Detail)
+	}
+	return got
+}
+
 func TestCreatePurchaseRefusesAnArchivedItemAndAStockLimit(t *testing.T) {
 	s := newShop(t)
 	archived := s.item(catalog.NewItem{SKU: "Z-9", Name: "Old"})
-	if _, err := s.items.Archive(t.Context(), s.actor(), archived.ID); err != nil {
-		t.Fatal(err)
+	old := s.item(catalog.NewItem{SKU: "Y-8", Name: "Older"})
+	for _, it := range []catalog.Item{archived, old} {
+		if _, err := s.items.Archive(t.Context(), s.actor(), it.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.buy(s.b, 1_000_000_000, "0")
 	full := s.item(catalog.NewItem{SKU: "C-3", Name: "Cherry"})
@@ -326,6 +344,9 @@ func TestCreatePurchaseRefusesAnArchivedItemAndAStockLimit(t *testing.T) {
 		"INSERT INTO item_stock (item_id, quantity, value) VALUES (?, 1, 9007199254740991)", full.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	archivedReason := func(it catalog.Item) string {
+		return fmt.Sprintf("Item %d (%s) is archived; unarchive it first.", it.ID, it.SKU)
 	}
 
 	tests := []struct {
@@ -336,22 +357,39 @@ func TestCreatePurchaseRefusesAnArchivedItemAndAStockLimit(t *testing.T) {
 		{
 			"an archived item",
 			fmt.Sprintf(`{"lines":[{"item_id":%d,"quantity":1,"unit_cost":"1"},{"item_id":%d,"quantity":1,"unit_cost":"1"}]}`, s.a.ID, archived.ID),
-			[]string{"Z-9", itoa(archived.ID), "archived"},
+			[]string{"/lines/1/item_id: " + archivedReason(archived)},
 		},
-		{"the quantity limit", oneLine(s.b, 1, "0"), []string{"B-2", itoa(s.b.ID), "quantity"}},
-		{"the value limit", oneLine(full, 1, "0.01"), []string{"C-3", itoa(full.ID), "value"}},
+		{
+			"the quantity limit",
+			oneLine(s.b, 1, "0"),
+			[]string{fmt.Sprintf("/lines/0/quantity: Item %d (B-2) would go over its stock quantity limit.", s.b.ID)},
+		},
+		{
+			"the value limit",
+			oneLine(full, 1, "0.01"),
+			[]string{fmt.Sprintf("/lines/0/quantity: Item %d (C-3) would go over its stock value limit.", full.ID)},
+		},
+		{
+			"two archived items and a limit",
+			fmt.Sprintf(`{"lines":[{"item_id":%d,"quantity":1,"unit_cost":"1"},{"item_id":%d,"quantity":1,"unit_cost":"0"},`+
+				`{"item_id":%d,"quantity":1,"unit_cost":"1"},{"item_id":%d,"quantity":1,"unit_cost":"1"}]}`,
+				archived.ID, s.b.ID, s.a.ID, old.ID),
+			[]string{
+				"/lines/0/item_id: " + archivedReason(archived),
+				fmt.Sprintf("/lines/1/quantity: Item %d (B-2) would go over its stock quantity limit.", s.b.ID),
+				"/lines/3/item_id: " + archivedReason(old),
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := readProblem(t, s.post(s.secret, tt.body, ""), http.StatusConflict)
-			for _, word := range tt.want {
-				if !strings.Contains(p.Detail, word) {
-					t.Errorf("detail = %q, want it to name %q", p.Detail, word)
-				}
+			got := readLineErrors(t, s.post(s.secret, tt.body, ""), "Some lines can't be bought; errors says which and why.")
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("errors = %q, want %q", got, tt.want)
 			}
 		})
 	}
-	// The purchase with the archived item took nothing into stock.
+	// The purchases with an archived item took nothing into stock.
 	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 0.0 {
 		t.Errorf("stock = %v, want none", stock)
 	}
@@ -640,14 +678,14 @@ func TestListPurchasesWithNoneIsAnEmptyList(t *testing.T) {
 
 func TestPurchaseCursor(t *testing.T) {
 	row := ledger.PurchaseRow{ID: 17, CreatedAt: time.UnixMilli(1_700_000_123_456)}
-	got, ok := decodePurchaseCursor(purchaseCursor(row))
+	got, ok := decodeDocumentCursor(purchaseCursor(row))
 	if !ok || got.ID != 17 || got.CreatedAt.UnixMilli() != 1_700_000_123_456 {
 		t.Errorf("decode = %+v, %v; want the row's position", got, ok)
 	}
 	for _, bad := range []string{"", "!!!", encodeCursor(5), encodeParts("1", "0"), encodeParts("0", "1"),
 		encodeParts("1", "2", "3"), encodeParts("1", "-2"), encodeParts("x", "2"), encodeParts("1125899906842625", "2"),
 		purchaseCursor(row) + "="} {
-		if got, ok := decodePurchaseCursor(bad); ok {
+		if got, ok := decodeDocumentCursor(bad); ok {
 			t.Errorf("decode(%q) = %+v, want it refused", bad, got)
 		}
 	}

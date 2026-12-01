@@ -1,6 +1,6 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "dialog-commands.js"}}" defer></script><script src="{{asset "cart.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "dialog-commands.js"}}" defer></script><script src="{{asset "combobox.js"}}" defer></script><script src="{{asset "cart.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* The new purchase form: the cart on the left, and on the right the
      details (supplier, reference and note) with Save and Cancel under them;
@@ -84,7 +84,7 @@
           </tbody>
           <tfoot role="rowgroup" class="max-sm:block">
             <tr role="row" class="font-semibold max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:border-t max-sm:border-base-300 max-sm:px-4 max-sm:py-3">
-              <td role="cell" colspan="3" class="text-right max-sm:p-0 max-sm:text-left">Total</td>
+              <td role="cell" colspan="3" class="text-right max-sm:p-0 max-sm:text-left">Total <span id="cart-count" class="text-xs text-base-content/60">{{if eq (len .Lines) 1}}1 line{{else}}{{len .Lines}} lines{{end}}</span></td>
               <td role="cell" id="cart-total" class="text-right tabular-nums max-sm:p-0"></td>
               <td role="cell" class="max-sm:hidden"></td>
             </tr>
@@ -100,9 +100,7 @@
           <h2 id="purchase-details-title" class="card-title text-base">Details</h2>
           <fieldset class="fieldset">
             <label for="supplier" class="fieldset-legend">Supplier</label>
-            <input type="text" id="supplier" name="supplier" value="{{.Fields.Supplier}}" maxlength="200" list="supplier-suggestions"{{if .Autofocus "supplier"}} autofocus{{end}}{{if not .HasCurrency}} disabled{{end}} autocomplete="off" placeholder="Who it was bought from"
-                   class="input w-full{{if .Reason "supplier"}} input-error{{end}}"{{if .Reason "supplier"}} aria-invalid="true" aria-describedby="supplier-error"{{end}}>
-            <datalist id="supplier-suggestions">{{range .Suppliers}}<option value="{{.}}"></option>{{end}}</datalist>
+            {{template "combobox-text" .SupplierCombobox}}
             {{with .Reason "supplier"}}<p id="supplier-error" class="text-xs text-error">{{.}}</p>{{end}}
           </fieldset>
           <fieldset class="fieldset">
@@ -174,7 +172,7 @@
     <p data-line-average data-label="Average cost" class="text-xs text-base-content/60 tabular-nums empty:hidden before:mr-1 before:content-['Avg'] max-sm:before:content-[attr(data-label)]"></p>
     {{with .Reason}}<p class="text-xs text-error" data-line-reason>{{.}}</p>{{end}}
   </td>
-  <td role="cell" data-label="Quantity" class="text-right max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]"><input type="text" name="line_quantity[]" value="{{.Quantity}}" inputmode="numeric" autocomplete="off" aria-label="Quantity" class="input input-sm w-20 text-right tabular-nums max-sm:w-full{{if .Reason}} input-error{{end}}"></td>
+  <td role="cell" data-label="Quantity" class="text-right max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]"><div class="flex items-center justify-end"><input type="text" name="line_quantity[]" value="{{.Quantity}}" inputmode="numeric" autocomplete="off" aria-label="Quantity" class="input input-sm w-20 text-right tabular-nums max-sm:w-full{{if .Reason}} input-error{{end}}"><span data-line-unit class="max-w-40 shrink-0">{{template "unit" .Unit}}</span></div></td>
   <td role="cell" data-label="Unit cost" class="text-right max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]"><input type="text" name="line_cost[]" value="{{.Cost}}" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Unit cost" class="input input-sm w-28 text-right font-mono tabular-nums max-sm:w-full{{if .Reason}} input-error{{end}}"></td>
   <td role="cell" data-label="Cost" class="text-right tabular-nums max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:text-sm max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]" data-line-cost></td>
   <td role="cell" class="text-right max-sm:absolute max-sm:right-4 max-sm:top-2.5 max-sm:border-b-0 max-sm:p-0"><button type="button" data-remove-line class="btn btn-ghost btn-xs btn-square" aria-label="Remove line" title="Remove line"><span class="size-4">{{template "icon" "remove"}}</span></button></td>

@@ -178,9 +178,9 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 	}
 	post("remove an image", itemPath(item.ID)+"/image/remove", url.Values{"version": {strconv.FormatInt(item.Version+3, 10)}}, root, itemPath(item.ID))
 	post("edit an item", itemPath(item.ID)+"/edit", url.Values{
-		"version": {strconv.FormatInt(item.Version+4, 10)}, "sku": {"LMP"}, "name": {"Desk lamp, brass"},
+		"version": {strconv.FormatInt(item.Version+4, 10)}, "sku": {"LMP"}, "name": {"Desk lamp, brass"}, "unit": {"pcs"},
 	}, root, itemPath(item.ID))
-	post("create an item", "/items/new", url.Values{"sku": {"BLB"}, "name": {"Bulb"}}, root, itemPath(item.ID+1))
+	post("create an item", "/items/new", url.Values{"sku": {"BLB"}, "name": {"Bulb"}, "unit": {"pcs"}}, root, itemPath(item.ID+1))
 	post("create a purchase", newPurchasePath, purchaseForm("c0ffeec0ffeec0ffeec0ffeec0ffeec0", at(item, "2", "1.50")), root, purchasePath(1))
 	post("sign out", "/sign-out", nil, root, "/sign-in")
 }

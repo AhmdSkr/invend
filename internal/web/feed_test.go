@@ -126,6 +126,10 @@ func TestFeedSentencesPerViewer(t *testing.T) {
 			rows: func() []feedRow {
 				return auditRows([]audit.Entry{bySession(feedMona, "purchase.create", "purchases", 7)}, feedLookups(true))
 			}},
+		{name: "a sale is named by its number", want: "mona created sale #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "sale.create", "sales", 7)}, feedLookups(true))
+			}},
 		{name: "the actor sees You on their account", want: "You edited item Claw hammer",
 			rows: func() []feedRow {
 				return accountRows([]audit.Entry{bySession(feedMona, "item.edit", "items", feedItem)}, feedMona,
@@ -257,6 +261,15 @@ func TestAuditLinksNamesTokensAndResources(t *testing.T) {
 			t.Errorf("Ref.Href = %q, want %q", got, want)
 		}
 	})
+	t.Run("a sale's line shows its padded number and links by its plain id", func(t *testing.T) {
+		row := onlyRow(t, auditRows([]audit.Entry{withVersion(bySession(feedMona, "sale.create", "sales", 51), 1)}, data))
+		if got, want := row.Ref.Text, "sales #0051"; got != want {
+			t.Errorf("Ref.Text = %q, want %q", got, want)
+		}
+		if got, want := row.Ref.Href, "/audit?resource=sales&resource_id=51"; got != want {
+			t.Errorf("Ref.Href = %q, want %q", got, want)
+		}
+	})
 	t.Run("a user named in the sentence links to their audit", func(t *testing.T) {
 		row := onlyRow(t, auditRows([]audit.Entry{bySession(feedRoot, "user.add", "users", feedSam)}, data))
 		want := sentencePart{Text: "sam", Href: "/audit?user=5", Truncate: true}
@@ -273,6 +286,13 @@ func TestAuditLinksNamesTokensAndResources(t *testing.T) {
 	t.Run("a purchase links to its receipt", func(t *testing.T) {
 		row := onlyRow(t, auditRows([]audit.Entry{bySession(feedMona, "purchase.create", "purchases", 7)}, data))
 		want := sentencePart{Text: "#0007", Href: "/purchases/7", Mono: true}
+		if got := row.Verb[len(row.Verb)-1]; got != want {
+			t.Errorf("object = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("a sale links to its receipt", func(t *testing.T) {
+		row := onlyRow(t, auditRows([]audit.Entry{bySession(feedMona, "sale.create", "sales", 7)}, data))
+		want := sentencePart{Text: "#0007", Href: "/sales/7", Mono: true}
 		if got := row.Verb[len(row.Verb)-1]; got != want {
 			t.Errorf("object = %+v, want %+v", got, want)
 		}

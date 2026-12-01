@@ -19,6 +19,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/costing"
 	"github.com/AhmdSkr/invend/internal/currency"
+	"github.com/AhmdSkr/invend/internal/fieldcheck"
 )
 
 // The cart's figures are worked out in the browser by cart.js, by the rules
@@ -81,6 +82,48 @@ type reading struct {
 	Minor  string `json:"minor"`
 	Value  string `json:"value"`
 	Reason string `json:"reason"`
+}
+
+// cartFailure is a rule a check of the cart says is broken.
+type cartFailure struct {
+	Rule    string   `json:"rule"`
+	Field   string   `json:"field"`
+	Marks   []string `json:"marks"`
+	Reason  string   `json:"reason"`
+	IsStock bool     `json:"isStock"`
+}
+
+// typedLine is a line as the page reads it from its row, with plenty of stock
+// for a sale and none for a purchase, and its stock rules put aside.
+func typedLine(quantity, money string, exponent int, code string, isQuantityTouched, isMoneyTouched bool) map[string]any {
+	return map[string]any{
+		"quantity": quantity, "money": money, "stockQuantity": big(costing.MaxQuantity), "stockValue": big(0), "unit": "",
+		"exponent": exponent, "code": code, "isQuantityTouched": isQuantityTouched, "isMoneyTouched": isMoneyTouched,
+	}
+}
+
+// failuresOf reads the answer of a check of one line or field.
+func failuresOf(t *testing.T, raw json.RawMessage) []cartFailure {
+	t.Helper()
+	var got []cartFailure
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// reasonOfField is the reason of the first broken rule whose name starts with
+// one of prefixes, or "".
+func reasonOfField(t *testing.T, raw json.RawMessage, prefixes ...string) string {
+	t.Helper()
+	for _, f := range failuresOf(t, raw) {
+		for _, p := range prefixes {
+			if strings.HasPrefix(f.Rule, p) {
+				return f.Reason
+			}
+		}
+	}
+	return ""
 }
 
 func TestCartReadsACostAsTheServerDoes(t *testing.T) {
@@ -196,16 +239,13 @@ func TestCartExplainsABlankFieldOnlyOnceTouched(t *testing.T) {
 					for _, qt := range []bool{false, true} {
 						for _, ct := range []bool{false, true} {
 							tries = append(tries, try{q, cost, qt, ct})
-							jobs = append(jobs, cartJob{"fieldReasons", []any{q, cost, c.Exponent, c.Code, qt, ct}})
+							jobs = append(jobs, cartJob{"checkLine", []any{"purchase", typedLine(q, cost, c.Exponent, c.Code, qt, ct)}})
 						}
 					}
 				}
 			}
 			for i, raw := range runCart(t, jobs) {
-				var got said
-				if err := json.Unmarshal(raw, &got); err != nil {
-					t.Fatal(err)
-				}
+				got := said{Quantity: reasonOfField(t, raw, "quantity-"), Cost: reasonOfField(t, raw, "money-", "unit-limit", "price-min")}
 				tr := tries[i]
 				var want said
 				switch n, err := strconv.ParseInt(strings.TrimSpace(tr.quantity), 10, 64); {
@@ -230,7 +270,7 @@ func TestCartExplainsABlankFieldOnlyOnceTouched(t *testing.T) {
 					want.Cost = sentence("a unit cost is at most " + c.Format(costing.MaxUnitCost))
 				}
 				if got != want {
-					t.Errorf("fieldReasons(%+v) = %+v, want %+v", tr, got, want)
+					t.Errorf("checkLine(purchase, %+v) = %+v, want %+v", tr, got, want)
 				}
 			}
 		})
@@ -431,6 +471,370 @@ func TestCartWorksOutALineAsTheCostingRulesDo(t *testing.T) {
 	}
 }
 
+func TestCartReadsAPriceAsTheServerDoes(t *testing.T) {
+	texts := []string{
+		"", "0", "00", "0.0", "0.00", "0.000", "0.001", "0.01", "1", "12.50", "12.505", "1.2.3", " 1", "-1", "1e3", "007.50",
+		"1000000000000", "1000000000000.00", "1000000000000.01", "1000000000000.001", "1000000000000000", "1000000000000001",
+		"99999999999999999999",
+	}
+	for _, c := range []currency.Currency{{Code: "JPY", Exponent: 0}, {Code: "USD", Exponent: 2}, {Code: "KWD", Exponent: 3}} {
+		t.Run(c.Code, func(t *testing.T) {
+			jobs := make([]cartJob, len(texts))
+			for i, text := range texts {
+				jobs[i] = cartJob{"parsePrice", []any{text, c.Exponent, c.Code}}
+			}
+			for i, raw := range runCart(t, jobs) {
+				var got reading
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatal(err)
+				}
+				want := reading{State: "ok"}
+				minor, err := c.Parse(texts[i])
+				switch {
+				case texts[i] == "":
+					want = reading{State: "blank"}
+				case err != nil:
+					want = reading{State: "invalid", Reason: sentence(err.Error())}
+				case minor < 1:
+					want = reading{State: "invalid", Reason: sentence("a unit price is at least " + c.Format(1))}
+				case minor > costing.MaxUnitCost:
+					want = reading{State: "invalid", Reason: sentence("a unit price is at most " + c.Format(costing.MaxUnitCost))}
+				default:
+					want.Minor = strconv.FormatInt(minor, 10)
+				}
+				if got != want {
+					t.Errorf("parsePrice(%q, %s) = %+v, want %+v", texts[i], c.Code, got, want)
+				}
+			}
+		})
+	}
+}
+
+// cartSaleLine is what cart.js says of a sale line.
+type cartSaleLine struct {
+	Amount      *string `json:"amount"`
+	LineReason  string  `json:"lineReason"`
+	StockReason string  `json:"stockReason"`
+}
+
+func TestCartWorksOutASaleLineAsTheServerDoes(t *testing.T) {
+	type saleCase struct {
+		name     string
+		quantity string
+		price    string
+		stock    int64
+		unit     string
+		exponent int
+		amount   string // minor units, or "" when there is none
+		line     string // the line total refusal, or ""
+		inStock  string // the stock flag, or ""
+	}
+	usd := currency.Currency{Code: "USD", Exponent: 2}
+	jpy := currency.Currency{Code: "JPY", Exponent: 0}
+	line := func(c currency.Currency) string {
+		return sentence("a line totals at most " + c.Format(costing.MaxLineValue))
+	}
+	cases := []saleCase{
+		{name: "an ordinary line", quantity: "2", price: "1.25", stock: 5, unit: "pcs", exponent: 2, amount: "250"},
+		{name: "the smallest price", quantity: "1", price: "0.01", stock: 1, unit: "pcs", exponent: 2, amount: "1"},
+		{name: "a price of nothing", quantity: "1", price: "0", stock: 1, unit: "pcs", exponent: 2},
+		{name: "a price of nothing with decimals", quantity: "1", price: "0.00", stock: 1, unit: "pcs", exponent: 2},
+		{name: "the quantity exactly at stock", quantity: "5", price: "2", stock: 5, unit: "pcs", exponent: 0, amount: "10"},
+		{name: "one over stock", quantity: "6", price: "2", stock: 5, unit: "pcs", exponent: 0, amount: "12", inStock: "Only 5 pcs in stock."},
+		{name: "one over stock of none", quantity: "1", price: "2", stock: 0, unit: "kg", exponent: 0, amount: "2", inStock: "Only 0 kg in stock."},
+		{name: "over stock with no unit", quantity: "3", price: "2", stock: 2, unit: "", exponent: 0, amount: "6", inStock: "Only 2 in stock."},
+		{name: "over stock with a bad price", quantity: "3", price: "x", stock: 2, unit: "pcs", exponent: 2, inStock: "Only 2 pcs in stock."},
+		{name: "a bad quantity is no stock flag", quantity: "0", price: "1", stock: 0, unit: "pcs", exponent: 2},
+		{name: "the unit price at its limit", quantity: "1", price: "1000000000000", stock: 1, unit: "pcs", exponent: 0, amount: "1000000000000"},
+		{name: "the unit price over its limit", quantity: "1", price: "1000000000001", stock: 1, unit: "pcs", exponent: 0},
+		{name: "the line at its limit", quantity: "1000000", price: "1000000", stock: 1000000, unit: "pcs", exponent: 0, amount: "1000000000000"},
+		{name: "the line over its limit", quantity: "1000001", price: "1000000", stock: 1000001, unit: "pcs", exponent: 0, line: line(jpy)},
+		{name: "the line over its limit in dollars", quantity: "1000000000", price: "1000.01", stock: 1000000000, unit: "pcs", exponent: 2, line: line(usd)},
+		{name: "a blank price", quantity: "1", price: "", stock: 1, unit: "pcs", exponent: 2},
+	}
+	jobs := make([]cartJob, len(cases))
+	for i, c := range cases {
+		code := "USD"
+		if c.exponent == 0 {
+			code = "JPY"
+		}
+		jobs[i] = cartJob{"saleFigures", []any{c.quantity, c.price, big(c.stock), c.unit, c.exponent, code}}
+	}
+	for i, raw := range runCart(t, jobs) {
+		c := cases[i]
+		t.Run(c.name, func(t *testing.T) {
+			var got cartSaleLine
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			amount := ""
+			if got.Amount != nil {
+				amount = *got.Amount
+			}
+			if amount != c.amount || got.LineReason != c.line || got.StockReason != c.inStock {
+				t.Errorf("saleFigures(%+v) = %s, want amount %q, line refusal %q, stock flag %q", c, raw, c.amount, c.line, c.inStock)
+			}
+		})
+	}
+}
+
+func TestCartExplainsABlankPriceOnlyOnceTouched(t *testing.T) {
+	type said struct {
+		Quantity string `json:"quantity"`
+		Price    string `json:"price"`
+	}
+	quantities := []string{"", "1", "x", "1000000001"}
+	prices := []string{"", "x", "0", "0.00", "1.005", "12.50", "1000000000001"}
+	for _, c := range []currency.Currency{{Code: "JPY", Exponent: 0}, {Code: "USD", Exponent: 2}} {
+		t.Run(c.Code, func(t *testing.T) {
+			type try struct {
+				quantity, price                   string
+				isQuantityTouched, isPriceTouched bool
+			}
+			var tries []try
+			var jobs []cartJob
+			for _, q := range quantities {
+				for _, p := range prices {
+					for _, qt := range []bool{false, true} {
+						for _, pt := range []bool{false, true} {
+							tries = append(tries, try{q, p, qt, pt})
+							jobs = append(jobs, cartJob{"checkLine", []any{"sale", typedLine(q, p, c.Exponent, c.Code, qt, pt)}})
+						}
+					}
+				}
+			}
+			for i, raw := range runCart(t, jobs) {
+				got := said{Quantity: reasonOfField(t, raw, "quantity-"), Price: reasonOfField(t, raw, "money-", "unit-limit", "price-min")}
+				tr := tries[i]
+				var want said
+				switch n, err := strconv.ParseInt(strings.TrimSpace(tr.quantity), 10, 64); {
+				case strings.TrimSpace(tr.quantity) == "":
+					if tr.isQuantityTouched {
+						want.Quantity = purchaseQuantityUnread
+					}
+				case err != nil:
+					want.Quantity = purchaseQuantityUnread
+				case n < 1 || n > costing.MaxQuantity:
+					want.Quantity = sentence("a quantity is 1 to " + strconv.FormatInt(costing.MaxQuantity, 10))
+				}
+				minor, err := c.Parse(tr.price)
+				switch {
+				case tr.price == "":
+					if tr.isPriceTouched {
+						want.Price = sentence(err.Error())
+					}
+				case err != nil:
+					want.Price = sentence(err.Error())
+				case minor < 1:
+					want.Price = sentence("a unit price is at least " + c.Format(1))
+				case minor > costing.MaxUnitCost:
+					want.Price = sentence("a unit price is at most " + c.Format(costing.MaxUnitCost))
+				}
+				if got != want {
+					t.Errorf("checkLine(sale, %+v) = %+v, want %+v", tr, got, want)
+				}
+			}
+		})
+	}
+}
+
+// cartVerdict is what cart.js says of a whole form.
+type cartVerdict struct {
+	Cart    []cartFailure   `json:"cart"`
+	Header  []cartFailure   `json:"header"`
+	Lines   [][]cartFailure `json:"lines"`
+	IsStale bool            `json:"isStale"`
+	IsOk    bool            `json:"isOk"`
+}
+
+// sentLine is a line of a form as the page reads it from its row.
+func formLine(item, quantity, money string, stock int64, unit string) map[string]any {
+	return map[string]any{
+		"item": item, "quantity": quantity, "money": money, "stockQuantity": big(stock), "stockValue": big(0), "unit": unit,
+	}
+}
+
+// checkForm runs the whole form's check under node.
+func checkForm(t *testing.T, mode string, fields map[string]string, lines []map[string]any) cartVerdict {
+	t.Helper()
+	form := map[string]any{"fields": fields, "lines": lines, "exponent": 2, "code": "USD"}
+	var got cartVerdict
+	if err := json.Unmarshal(runCart(t, []cartJob{{"checkForm", []any{mode, form}}})[0], &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func failureReasons(failures []cartFailure) []string {
+	reasons := []string{}
+	for _, f := range failures {
+		reasons = append(reasons, f.Reason)
+	}
+	return reasons
+}
+
+// A header field is refused as the server's text rule refuses it, with its
+// sentence, and with only the one reason the server gives.
+func TestCartChecksAHeaderFieldAsTheServerDoes(t *testing.T) {
+	fields := []struct {
+		mode, field, label string
+		limit              int
+	}{
+		{"purchase", "supplier", "a supplier", 200},
+		{"sale", "client", "a client", 200},
+		{"purchase", "reference", "a reference", 100},
+		{"sale", "reference", "a reference", 100},
+		{"purchase", "note", "a note", 500},
+		{"sale", "note", "a note", 500},
+	}
+	for _, f := range fields {
+		t.Run(f.mode+" "+f.field, func(t *testing.T) {
+			texts := []string{
+				"", "x", " ", strings.Repeat("a", f.limit), strings.Repeat("a", f.limit+1), strings.Repeat("é", f.limit),
+				strings.Repeat("é", f.limit+1), strings.Repeat("😀", f.limit), strings.Repeat("😀", f.limit+1),
+				"  " + strings.Repeat("a", f.limit) + string(rune(0xa0)) + "\t", strings.Repeat(" ", f.limit+5), "\u0085" + strings.Repeat("a", f.limit),
+				"a\x00b", "a\tb", "a\nb", "a\rb", "a\x7fb", "a\u0085b", "a\u009fb", "a" + string(rune(0xa0)) + "b", "a" + string(rune(0x200b)) + "b", "\nabc\n",
+				strings.Repeat("a", f.limit+1) + "\x00", strings.Repeat("a", f.limit-1) + "\x00",
+			}
+			jobs := make([]cartJob, len(texts))
+			for i, text := range texts {
+				jobs[i] = cartJob{"checkHeader", []any{f.mode, f.field, text}}
+			}
+			for i, raw := range runCart(t, jobs) {
+				want := []string{}
+				if _, err := fieldcheck.Text(texts[i], fieldcheck.Rule{Label: f.label, MaxLen: f.limit}); err != nil {
+					want = append(want, sentence(err.Error()))
+				}
+				got := failuresOf(t, raw)
+				if !slices.Equal(failureReasons(got), want) {
+					t.Errorf("checkHeader(%s, %s, %q) = %v, want %v", f.mode, f.field, texts[i], failureReasons(got), want)
+				}
+				for _, g := range got {
+					if !slices.Equal(g.Marks, []string{f.field}) {
+						t.Errorf("checkHeader(%s, %s, %q) marks %v, want the field", f.mode, f.field, texts[i], g.Marks)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A field the other form has is no rule of this one.
+func TestCartChecksOnlyTheHeaderFieldsOfItsForm(t *testing.T) {
+	long := strings.Repeat("a", 201)
+	for field, mode := range map[string]string{"client": "purchase", "supplier": "sale"} {
+		raw := runCart(t, []cartJob{{"checkHeader", []any{mode, field, long}}})[0]
+		if got := failuresOf(t, raw); len(got) != 0 {
+			t.Errorf("a %s form checks %s: %v", mode, field, got)
+		}
+	}
+}
+
+func TestCartChecksTheNumberOfLinesAsTheServerDoes(t *testing.T) {
+	for _, mode := range []string{"purchase", "sale"} {
+		var counts []int
+		var jobs []cartJob
+		for _, n := range []int{0, 1, 2, 199, 200, 201, 1000} {
+			counts = append(counts, n)
+			jobs = append(jobs, cartJob{"checkCart", []any{mode, n}})
+		}
+		for i, raw := range runCart(t, jobs) {
+			want := []string{}
+			if counts[i] < 1 || counts[i] > 200 {
+				want = append(want, sentence("a "+mode+" has 1 to 200 lines"))
+			}
+			if got := failureReasons(failuresOf(t, raw)); !slices.Equal(got, want) {
+				t.Errorf("checkCart(%s, %d) = %v, want %v", mode, counts[i], got, want)
+			}
+		}
+	}
+}
+
+// A sale line over the stock the page knows blocks the form, and the page
+// says the stock may be out of date; a purchase has no such rule.
+func TestCartBlocksALineOverStockOnlyInASale(t *testing.T) {
+	over := []map[string]any{formLine("1", "6", "2.00", 5, "pcs")}
+	sale := checkForm(t, "sale", map[string]string{}, over)
+	if sale.IsOk || !sale.IsStale {
+		t.Fatalf("a sale of 6 of 5 in stock: ok %v, stale %v, want blocked and stale", sale.IsOk, sale.IsStale)
+	}
+	if got, want := failureReasons(sale.Lines[0]), []string{"Only 5 pcs in stock."}; !slices.Equal(got, want) {
+		t.Errorf("the over-stock line says %v, want %v", got, want)
+	}
+	if got := sale.Lines[0][0]; !got.IsStock || !slices.Equal(got.Marks, []string{"quantity"}) {
+		t.Errorf("the over-stock rule is %+v, want a stock rule marking the quantity", got)
+	}
+	purchase := checkForm(t, "purchase", map[string]string{}, over)
+	if !purchase.IsOk || purchase.IsStale {
+		t.Errorf("a purchase of 6 on 5 in stock: ok %v, stale %v, want sent", purchase.IsOk, purchase.IsStale)
+	}
+	atStock := checkForm(t, "sale", map[string]string{}, []map[string]any{formLine("1", "5", "2.00", 5, "pcs")})
+	if !atStock.IsOk {
+		t.Errorf("a sale of exactly the stock is blocked: %+v", atStock)
+	}
+
+	// A purchase can take an item's stock over its limit, which the server
+	// refuses.
+	full := checkForm(t, "purchase", map[string]string{}, []map[string]any{formLine("1", "1", "1.00", costing.MaxQuantity, "")})
+	if want := []string{purchaseLineOverLimit}; full.IsOk || !full.IsStale || !slices.Equal(failureReasons(full.Lines[0]), want) {
+		t.Errorf("a purchase over the stock limit = %+v, want blocked with %v", full, want)
+	}
+}
+
+// A form with several bad lines and fields gives every reason of every one,
+// and a good form gives none.
+func TestCartChecksAWholeForm(t *testing.T) {
+	good := checkForm(t, "sale", map[string]string{"client": "Ann", "reference": "A-1", "note": "hello"},
+		[]map[string]any{formLine("1", "2", "1.50", 5, "pcs"), formLine("2", "1", "0.01", 1, "")})
+	if !good.IsOk || len(good.Cart)+len(good.Header) != 0 || len(good.Lines) != 2 || len(good.Lines[0])+len(good.Lines[1]) != 0 {
+		t.Errorf("a good sale has failures: %+v", good)
+	}
+
+	tooLong := func(n int) string { return strings.Repeat("a", n) }
+	bad := checkForm(t, "sale", map[string]string{"client": tooLong(201), "reference": tooLong(101), "note": tooLong(501)}, []map[string]any{
+		formLine("1", "0", "x", 9, "pcs"),
+		formLine("1", "9", "0", 2, "kg"),
+		formLine("2", "x", "1.005", 9, ""),
+		formLine("3", "1", "1", 9, ""),
+	})
+	if bad.IsOk || !bad.IsStale {
+		t.Errorf("a bad sale: ok %v, stale %v", bad.IsOk, bad.IsStale)
+	}
+	if want := []string{sentence("a client is at most 200 characters"), sentence("a reference is at most 100 characters"), sentence("a note is at most 500 characters")}; !slices.Equal(failureReasons(bad.Header), want) {
+		t.Errorf("the header says %v, want %v", failureReasons(bad.Header), want)
+	}
+	usd := currency.Currency{Code: "USD", Exponent: 2}
+	_, unreadable := usd.Parse("x")
+	_, tooFine := usd.Parse("1.005")
+	wantLines := [][]string{
+		{sentence("a quantity is 1 to 1000000000"), sentence(unreadable.Error())},
+		{sentence("an item appears once in a sale"), sentence("a unit price is at least " + usd.Format(1)), "Only 2 kg in stock."},
+		{purchaseQuantityUnread, sentence(tooFine.Error())},
+		{},
+	}
+	if len(bad.Lines) != len(wantLines) {
+		t.Fatalf("the form has %d lines, want %d", len(bad.Lines), len(wantLines))
+	}
+	for i, want := range wantLines {
+		if got := failureReasons(bad.Lines[i]); !slices.Equal(got, want) {
+			t.Errorf("line %d says %v, want %v", i+1, got, want)
+		}
+	}
+
+	empty := checkForm(t, "purchase", map[string]string{}, []map[string]any{})
+	if want := []string{"A purchase has 1 to 200 lines."}; empty.IsOk || !slices.Equal(failureReasons(empty.Cart), want) {
+		t.Errorf("an empty purchase = %+v, want blocked with %v", empty, want)
+	}
+
+	many := make([]map[string]any, 201)
+	for i := range many {
+		many[i] = formLine(strconv.Itoa(i+1), "1", "1.00", 1, "")
+	}
+	if got := checkForm(t, "sale", map[string]string{}, many); got.IsOk || !slices.Equal(failureReasons(got.Cart), []string{"A sale has 1 to 200 lines."}) {
+		t.Errorf("a sale of 201 lines = %+v, want blocked with the line count", got.Cart)
+	}
+}
+
 func shownOrNone(s *string) string {
 	if s == nil {
 		return "none"
@@ -442,7 +846,7 @@ func shownOrNone(s *string) string {
 // both in the script and in the page the server draws.
 var cartHooks = []string{
 	"data-purchase-form", "data-lookup-url", "data-currency-code", "data-currency-symbol", "data-currency-exponent",
-	"cart-search", "cart-results", "cart-scan", "cart-lines", "cart-empty", "cart-total", "cart-line-template",
+	"cart-search", "cart-results", "cart-scan", "cart-error", "cart-lines", "cart-empty", "cart-total", "cart-count", "cart-line-template",
 	"scan-dialog", "scan-view", "data-zxing-src",
 	"data-cart-line", "data-line-sku", "data-line-name", "data-line-average", "data-line-cost", "data-line-reason", "data-remove-line",
 	"data-item-id", "data-stock-quantity", "data-stock-value", "data-archived",
@@ -535,7 +939,7 @@ func TestEveryClassTheCartScriptUsesIsInTheStylesheet(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?:cls \+?= |var cls = )"([^"]+)"`).FindAllStringSubmatch(js, -1) {
 		add(m[1])
 	}
-	add("text-error text-success")
+	add("text-error text-success textarea-error")
 	if len(classes) < 15 {
 		t.Fatalf("found only %d classes in cart.js: %v", len(classes), classes)
 	}

@@ -28,8 +28,8 @@ var (
 	insertPurchaseLineSQL string
 )
 
-// ValidationError lists every refused field of a purchase. Fields are named
-// as the API spells them, without the leading slash: "supplier",
+// ValidationError lists every refused field of a purchase or a sale. Fields
+// are named as the API spells them, without the leading slash: "supplier",
 // "lines/0/unit_cost".
 type ValidationError = fieldcheck.Error
 
@@ -96,9 +96,10 @@ func NewPurchases(d *db.DB) *Purchases { return &Purchases{db: d} }
 // 1 to 200 lines; each line's item must exist and appear once; a quantity of
 // 1 to costing.MaxQuantity; and a unit cost read in the stored currency and
 // within the limits of a unit cost and of a line. With no currency set the
-// error also matches ErrNoCurrency. Then an archived item refuses the whole
-// purchase with an *ArchivedError, and an item whose stock would pass a limit
-// with a *LimitError.
+// error also matches ErrNoCurrency. Then every line is checked and the
+// purchase is refused naming each one that refuses it, in line order, joined
+// with errors.Join: an *ArchivedError for an archived item and a *LimitError
+// for an item whose stock would pass a limit.
 func (s *Purchases) Create(ctx context.Context, who audit.Actor, key string, in NewPurchase) (Purchase, bool, error) {
 	hash := requestHash(in)
 	var p Purchase
@@ -149,15 +150,15 @@ func createPurchase(ctx context.Context, tx *sql.Tx, who audit.Actor, in NewPurc
 	if err != nil {
 		return 0, err
 	}
-	// Archived items are refused before any stock moves, for the whole
-	// purchase.
-	for _, l := range lines {
+	// Every line is checked before the purchase is refused, so the refusal
+	// names each archived item and each line past a limit, in line order. A
+	// line whose item is archived is still costed, so it can carry both.
+	refusals := []error{}
+	stocks := make([]costing.Stock, len(lines))
+	for i, l := range lines {
 		if l.isArchived {
-			return 0, &ArchivedError{ItemID: l.itemID, SKU: l.sku}
+			refusals = append(refusals, &ArchivedError{Line: i, ItemID: l.itemID, SKU: l.sku})
 		}
-	}
-
-	for _, l := range lines {
 		stock, err := costing.Load(ctx, tx, l.itemID)
 		if err != nil {
 			return 0, err
@@ -165,13 +166,19 @@ func createPurchase(ctx context.Context, tx *sql.Tx, who audit.Actor, in NewPurc
 		next, err := costing.AddIncoming(stock, l.quantity, l.unitCost)
 		switch {
 		case errors.Is(err, costing.ErrQuantityLimit):
-			return 0, &LimitError{ItemID: l.itemID, SKU: l.sku, Limit: LimitQuantity, cause: err}
+			refusals = append(refusals, &LimitError{Line: i, ItemID: l.itemID, SKU: l.sku, Limit: LimitQuantity, cause: err})
 		case errors.Is(err, costing.ErrValueLimit):
-			return 0, &LimitError{ItemID: l.itemID, SKU: l.sku, Limit: LimitValue, cause: err}
+			refusals = append(refusals, &LimitError{Line: i, ItemID: l.itemID, SKU: l.sku, Limit: LimitValue, cause: err})
 		case err != nil:
 			return 0, fmt.Errorf("cost line of item %d: %w", l.itemID, err)
 		}
-		if err := costing.Apply(ctx, tx, l.itemID, next); err != nil {
+		stocks[i] = next
+	}
+	if len(refusals) > 0 {
+		return 0, errors.Join(refusals...)
+	}
+	for i, l := range lines {
+		if err := costing.Apply(ctx, tx, l.itemID, stocks[i]); err != nil {
 			return 0, err
 		}
 	}

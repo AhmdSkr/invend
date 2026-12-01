@@ -73,7 +73,8 @@ type purchaseFields struct {
 }
 
 // cartLine is one line of the cart as the form shows it. ItemText, Quantity
-// and Cost are exactly what was sent. The rest is read: SKU, Name and Unit
+// and Cost are exactly what was sent; Cost is the unit cost of a purchase's
+// line and the unit price of a sale's. The rest is read: SKU, Name and Unit
 // from the item, OnHand and Value from the stock it has now (Value in minor
 // units). IsKnown says the item exists; Reason says why the line was refused.
 type cartLine struct {
@@ -89,7 +90,7 @@ type cartLine struct {
 	IsArchived bool
 	Reason     string
 
-	itemID int64
+	itemID, quantity int64
 	// isItemUnread and isQuantityUnread say the web layer already gave the
 	// reason for that field, so the ledger's is not shown a second time.
 	isItemUnread, isQuantityUnread bool
@@ -116,11 +117,12 @@ func (purchaseFormPage) templateName() string { return "purchase-form" }
 func (purchaseFormPage) Title() string        { return "New purchase" }
 func (purchaseFormPage) Section() string      { return "purchases" }
 
-// HasCurrency says a cost can be entered: none can until a currency is set.
-func (p purchaseFormPage) HasCurrency() bool { return p.setting != nil }
+// HasCurrency says a cost or price can be entered: none can until a currency
+// is set. It serves the cart forms, which embed prices.
+func (p prices) HasCurrency() bool { return p.setting != nil }
 
 // CurrencySymbol is the stored currency's symbol; empty when none is set.
-func (p purchaseFormPage) CurrencySymbol() string {
+func (p prices) CurrencySymbol() string {
 	if p.setting == nil {
 		return ""
 	}
@@ -129,7 +131,7 @@ func (p purchaseFormPage) CurrencySymbol() string {
 
 // CurrencyExponent is how many decimals the stored currency has; 0 when none
 // is set.
-func (p purchaseFormPage) CurrencyExponent() int {
+func (p prices) CurrencyExponent() int {
 	if p.setting == nil {
 		return 0
 	}
@@ -142,8 +144,13 @@ func (p purchaseFormPage) Reason(field string) string { return p.Reasons[field] 
 // Autofocus says field takes the focus when the form shows: the first
 // refused one of the header.
 func (p purchaseFormPage) Autofocus(field string) bool {
-	for _, f := range []string{fieldSupplier, fieldReference, fieldNote} {
-		if p.Reasons[f] != "" {
+	return autofocusOn(p.Reasons, []string{fieldSupplier, fieldReference, fieldNote}, field)
+}
+
+// autofocusOn says field is the first of fields that reasons refused.
+func autofocusOn(reasons map[string]string, fields []string, field string) bool {
+	for _, f := range fields {
+		if reasons[f] != "" {
 			return f == field
 		}
 	}
@@ -160,7 +167,7 @@ func (purchaseFormPage) BlankLine() cartLine { return cartLine{} }
 // newPurchaseForm shows the empty new purchase form with a fresh key, with
 // why the last one was refused in a toast when one waits to be shown.
 func (s *site) newPurchaseForm(w http.ResponseWriter, r *http.Request) {
-	p := purchaseFormPage{viewer: viewerOf(r.Context()), Key: newPurchaseKey()}
+	p := purchaseFormPage{viewer: viewerOf(r.Context()), Key: newFormKey()}
 	who, _ := userFrom(r.Context())
 	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(newPurchasePath)); ok {
 		p.Toasts = []toast{{Text: re.message, IsError: true}}
@@ -186,7 +193,7 @@ func (s *site) createPurchase(w http.ResponseWriter, r *http.Request) {
 		Note:      r.PostFormValue(fieldNote),
 	}
 	key := r.PostFormValue(fieldKey)
-	lines, sent, ok := cartFrom(r)
+	lines, ok := cartFrom(r, fieldLineCost)
 	if !ok {
 		s.refuse(w, r, &url.URL{Path: newPurchasePath}, purchaseCartUnread, "", nil)
 		return
@@ -196,6 +203,10 @@ func (s *site) createPurchase(w http.ResponseWriter, r *http.Request) {
 	case idempotency.CheckKey(key) != nil:
 		err = idempotency.ErrBadKey
 	default:
+		sent := make([]ledger.NewLine, len(lines))
+		for i, l := range lines {
+			sent[i] = ledger.NewLine{ItemID: l.itemID, Quantity: l.quantity, UnitCost: l.Cost}
+		}
 		in := ledger.NewPurchase{Supplier: f.Supplier, Reference: f.Reference, Note: f.Note, Lines: sent}
 		var made ledger.Purchase
 		if made, _, err = s.purchases.Create(r.Context(), s.actorOf(r), key, in); err == nil {
@@ -206,21 +217,21 @@ func (s *site) createPurchase(w http.ResponseWriter, r *http.Request) {
 	s.refusePurchase(w, r, purchaseFormPage{Fields: f, Lines: lines, Key: key}, err)
 }
 
-// cartFrom reads the cart a form sent. ok is false when it can't be read at
-// all: the lists of items, quantities and costs differ in length, or hold
-// more lines than a page shows. sent is the lines as the ledger takes them.
-// A line holding an item or quantity that is not a whole number says so in
-// its Reason and is sent with 0 for it, which the ledger always refuses, so
-// it still checks the rest of the cart and saves nothing.
-func cartFrom(r *http.Request) (lines []cartLine, sent []ledger.NewLine, ok bool) {
-	items, quantities, costs := r.PostForm[fieldLineItem], r.PostForm[fieldLineQty], r.PostForm[fieldLineCost]
-	if len(items) != len(quantities) || len(items) != len(costs) || len(items) > maxCartRows {
-		return nil, nil, false
+// cartFrom reads the cart a form sent, its money in the list named by
+// moneyField: line_cost[] for a purchase and line_price[] for a sale. ok is
+// false when it can't be read at all: the lists of items, quantities and
+// money differ in length, or hold more lines than a page shows. A line
+// holding an item or quantity that is not a whole number says so in its
+// Reason and has 0 for it, which the ledger always refuses, so it still
+// checks the rest of the cart and saves nothing.
+func cartFrom(r *http.Request, moneyField string) (lines []cartLine, ok bool) {
+	items, quantities, money := r.PostForm[fieldLineItem], r.PostForm[fieldLineQty], r.PostForm[moneyField]
+	if len(items) != len(quantities) || len(items) != len(money) || len(items) > maxCartRows {
+		return nil, false
 	}
 	lines = make([]cartLine, len(items))
-	sent = make([]ledger.NewLine, len(items))
 	for i := range items {
-		l := cartLine{ItemText: items[i], Quantity: quantities[i], Cost: costs[i]}
+		l := cartLine{ItemText: items[i], Quantity: quantities[i], Cost: money[i]}
 		id, idErr := strconv.ParseInt(strings.TrimSpace(items[i]), 10, 64)
 		quantity, quantityErr := strconv.ParseInt(strings.TrimSpace(quantities[i]), 10, 64)
 		if idErr != nil {
@@ -233,11 +244,10 @@ func cartFrom(r *http.Request) (lines []cartLine, sent []ledger.NewLine, ok bool
 			l.addReason(purchaseQuantityUnread)
 			quantity = 0
 		}
-		l.itemID = id
+		l.itemID, l.quantity = id, quantity
 		lines[i] = l
-		sent[i] = ledger.NewLine{ItemID: id, Quantity: quantity, UnitCost: costs[i]}
 	}
-	return lines, sent, true
+	return lines, true
 }
 
 // refusePurchase shows the form p again with what was sent, each refused
@@ -248,31 +258,33 @@ func cartFrom(r *http.Request) (lines []cartLine, sent []ledger.NewLine, ok bool
 func (s *site) refusePurchase(w http.ResponseWriter, r *http.Request, p purchaseFormPage, err error) {
 	var status int
 	p.Reasons = map[string]string{}
+	refused := ledger.LineErrors(err)
 	switch invalid, isInvalid := errors.AsType[*ledger.ValidationError](err); {
 	case errors.Is(err, ledger.ErrNoCurrency):
 		status = http.StatusUnprocessableEntity
 		p.Toasts = []toast{{Text: purchaseNoCurrency, IsError: true}}
 	case isInvalid:
 		status = http.StatusUnprocessableEntity
-		p.addReasons(invalid)
+		addCartReasons(p.Reasons, p.Lines, invalid)
 		p.Toasts = []toast{{Text: purchaseRefused, IsError: true}}
-	case errors.Is(err, ledger.ErrArchived):
+	case len(refused) > 0:
 		status = http.StatusConflict
-		archived, _ := errors.AsType[*ledger.ArchivedError](err)
-		p.addLineReason(archived.ItemID, purchaseLineArchived)
-		p.Toasts = []toast{{Text: purchaseRefused, IsError: true}}
-	case errors.Is(err, ledger.ErrStockLimit):
-		status = http.StatusConflict
-		limit, _ := errors.AsType[*ledger.LimitError](err)
-		p.addLineReason(limit.ItemID, purchaseLineOverLimit)
+		for _, line := range refused {
+			switch line.(type) {
+			case *ledger.ArchivedError:
+				addLineReason(p.Lines, line.LineIndex(), purchaseLineArchived)
+			case *ledger.LimitError:
+				addLineReason(p.Lines, line.LineIndex(), purchaseLineOverLimit)
+			}
+		}
 		p.Toasts = []toast{{Text: purchaseRefused, IsError: true}}
 	case errors.Is(err, idempotency.ErrKeyReused):
 		status = http.StatusUnprocessableEntity
-		p.Key = newPurchaseKey()
+		p.Key = newFormKey()
 		p.Toasts = []toast{{Text: purchaseKeyReused, IsError: true}}
 	case errors.Is(err, idempotency.ErrBadKey):
 		status = http.StatusBadRequest
-		p.Key = newPurchaseKey()
+		p.Key = newFormKey()
 		p.Toasts = []toast{{Text: purchaseBadKey, IsError: true}}
 	default:
 		s.fail(w, r, err)
@@ -286,29 +298,30 @@ func (s *site) refusePurchase(w http.ResponseWriter, r *http.Request, p purchase
 	s.show(w, r, status, p)
 }
 
-// addReasons records why the ledger refused each field: the header's by the
-// field's name, the cart's as a whole under "lines", and each line's on the
-// line, which the ledger names by its place in the cart. A field of a line
-// that the web layer already gave a reason for is skipped.
-func (p *purchaseFormPage) addReasons(invalid *ledger.ValidationError) {
+// addCartReasons records why the ledger refused each field: the header's in
+// reasons by the field's name, the cart's as a whole under "lines", and each
+// line's on the line in lines, which the ledger names by its place in the
+// cart. A field of a line that the web layer already gave a reason for is
+// skipped.
+func addCartReasons(reasons map[string]string, lines []cartLine, invalid *ledger.ValidationError) {
 	for _, fe := range invalid.Fields {
 		rest, isCart := strings.CutPrefix(fe.Field, "lines")
 		switch {
 		case !isCart:
-			if had, ok := p.Reasons[fe.Field]; ok {
-				p.Reasons[fe.Field] = had + " " + fe.Reason
+			if had, ok := reasons[fe.Field]; ok {
+				reasons[fe.Field] = had + " " + fe.Reason
 				continue
 			}
-			p.Reasons[fe.Field] = fe.Reason
+			reasons[fe.Field] = fe.Reason
 		case rest == "":
-			p.Reasons["lines"] = sentence(fe.Reason)
+			reasons["lines"] = sentence(fe.Reason)
 		default:
 			place, _, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
 			n, err := strconv.Atoi(place)
-			if err != nil || n < 0 || n >= len(p.Lines) {
+			if err != nil || n < 0 || n >= len(lines) {
 				continue
 			}
-			l := &p.Lines[n]
+			l := &lines[n]
 			field := strings.TrimPrefix(rest, "/"+place+"/")
 			if (field == "item_id" && l.isItemUnread) || (field == "quantity" && l.isQuantityUnread) {
 				continue
@@ -318,13 +331,12 @@ func (p *purchaseFormPage) addReasons(invalid *ledger.ValidationError) {
 	}
 }
 
-// addLineReason says why the line of item itemID was refused.
-func (p *purchaseFormPage) addLineReason(itemID int64, reason string) {
-	for i := range p.Lines {
-		if p.Lines[i].itemID == itemID {
-			p.Lines[i].addReason(reason)
-		}
+// addLineReason says why the line at index i of lines, 0-based, was refused.
+func addLineReason(lines []cartLine, i int, reason string) {
+	if i < 0 || i >= len(lines) {
+		return
 	}
+	lines[i].addReason(reason)
 }
 
 // addReason adds a sentence to why the line was refused.
@@ -359,8 +371,13 @@ func (s *site) fillPurchaseForm(ctx context.Context, p *purchaseFormPage) error 
 	if p.Suppliers, err = s.purchases.Suppliers(ctx); err != nil {
 		return err
 	}
-	ids := make([]int64, 0, len(p.Lines))
-	for _, l := range p.Lines {
+	return s.fillCartLines(ctx, p.Lines)
+}
+
+// fillCartLines reads for each of lines its item and the stock it has now.
+func (s *site) fillCartLines(ctx context.Context, lines []cartLine) error {
+	ids := make([]int64, 0, len(lines))
+	for _, l := range lines {
 		if l.itemID > 0 {
 			ids = append(ids, l.itemID)
 		}
@@ -373,18 +390,18 @@ func (s *site) fillPurchaseForm(ctx context.Context, p *purchaseFormPage) error 
 	for _, it := range items {
 		found[it.ID] = it
 	}
-	for i := range p.Lines {
-		if it, ok := found[p.Lines[i].itemID]; ok {
-			l := &p.Lines[i]
+	for i := range lines {
+		if it, ok := found[lines[i].itemID]; ok {
+			l := &lines[i]
 			l.SKU, l.Name, l.Unit, l.OnHand, l.Value, l.IsKnown, l.IsArchived = it.SKU, it.Name, it.Unit, it.Quantity, it.Value, true, it.IsArchived
 		}
 	}
 	return nil
 }
 
-// newPurchaseKey is a fresh idempotency key: 16 random bytes as 32 hex
+// newFormKey is a fresh idempotency key: 16 random bytes as 32 hex
 // characters, within the 1 to 64 visible ASCII characters a key may be.
-func newPurchaseKey() string {
+func newFormKey() string {
 	var b [16]byte
 	// Reading random bytes does not fail.
 	_, _ = rand.Read(b[:])
@@ -392,7 +409,8 @@ func newPurchaseKey() string {
 }
 
 // cartItemJSON is an item as the lookup answers: Unit is empty when it has
-// none, and Value is in minor units.
+// none, and Value and Price are in minor units. Price is the item's listed
+// selling price, null when it has none; a purchase ignores it.
 type cartItemJSON struct {
 	ID       int64  `json:"id"`
 	SKU      string `json:"sku"`
@@ -400,13 +418,15 @@ type cartItemJSON struct {
 	Unit     string `json:"unit"`
 	Quantity int64  `json:"quantity"`
 	Value    int64  `json:"value"`
+	Price    *int64 `json:"price"`
 }
 
 func jsonOf(it ledger.CartItem) cartItemJSON {
-	return cartItemJSON{ID: it.ID, SKU: it.SKU, Name: it.Name, Unit: it.Unit, Quantity: it.Quantity, Value: it.Value}
+	return cartItemJSON{ID: it.ID, SKU: it.SKU, Name: it.Name, Unit: it.Unit, Quantity: it.Quantity, Value: it.Value, Price: it.Price}
 }
 
-// lookupCartItems finds items for the cart's script, as JSON that is never
+// lookupCartItems finds items for the cart's script, on a purchase's form and
+// a sale's, as JSON that is never
 // kept. ?q= lists up to 20 active items whose SKU or name holds it, ignoring
 // ASCII case, as {"items": [...]}; ?sku= answers the one active item with
 // that SKU, ignoring ASCII case, or a 404 problem. Each item has the stock it
@@ -443,12 +463,12 @@ func (s *site) lookupCartItems(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ledger.ErrNoItem):
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusNotFound, Detail: lookupNoSKU})
 	case err != nil:
-		s.log.ErrorContext(r.Context(), "look up items for a purchase", "error", err)
+		s.log.ErrorContext(r.Context(), "look up items for the cart", "error", err)
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusInternalServerError, Detail: lookupFailed})
 	default:
 		body, err := json.Marshal(answer)
 		if err != nil {
-			s.log.ErrorContext(r.Context(), "encode the items found for a purchase", "error", err)
+			s.log.ErrorContext(r.Context(), "encode the items found for the cart", "error", err)
 			jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusInternalServerError, Detail: lookupFailed})
 			return
 		}

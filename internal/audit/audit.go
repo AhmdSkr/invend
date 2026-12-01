@@ -67,6 +67,7 @@ var actionResources = map[string]string{
 	"user.reset_key":     "users",
 	"item.create":        "items",
 	"purchase.create":    "purchases",
+	"sale.create":        "sales",
 	"item.edit":          "items",
 	"item.archive":       "items",
 	"item.unarchive":     "items",

@@ -21,3 +21,30 @@
         <template data-option><li role="option" aria-selected="false" class="block cursor-pointer truncate rounded-field px-3 py-2 text-sm aria-selected:bg-base-200 data-none:text-base-content/60 data-picked:font-semibold data-picked:text-primary data-create:font-medium data-create:text-primary"></li></template>
         <template data-no-match><li class="px-3 py-2 text-sm text-base-content/60">No matches</li></template>
 {{end}}
+
+{{/* combobox-text is the same search box for a field that takes any value: one
+     text input that keeps its own name and value, so what is typed is what is
+     sent, with earlier values offered as suggestions that filter as it is typed.
+     Invoked as {{template "combobox-text" .Supplier}} with a textCombobox
+     (see pages.go), in place of the field's own input and datalist, inside
+     its fieldset. Without script it is the plain input with the browser's
+     datalist; combobox.js drops the datalist and list attribute and draws the
+     themed list, which reuses the option and no-match templates below, so
+     every class is in combobox above or here. Its fields: ID is the input's id
+     and names its list ("{{.ID}}-options"); Name and Value are what the form
+     sends; Label names the list; Placeholder and MaxLength (when not 0) are
+     the input's; Choices are the suggestions; IsInvalid marks it refused, and
+     DescribedBy, when set, is the id of the message that says why; IsRequired, IsDisabled and
+     Autofocus are the input's own attributes. */}}
+{{define "combobox-text"}}
+          <div class="relative w-full" data-picker="text">
+            <input type="text" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}"{{with .MaxLength}} maxlength="{{.}}"{{end}} list="{{.ID}}-suggestions"{{if .Autofocus}} autofocus{{end}}{{if .IsRequired}} required{{end}}{{if .IsDisabled}} disabled{{end}} autocomplete="off" spellcheck="false"{{with .Placeholder}} placeholder="{{.}}"{{end}}
+                   class="input w-full pr-9{{if .IsInvalid}} input-error{{end}}"{{if .IsInvalid}} aria-invalid="true"{{with .DescribedBy}} aria-describedby="{{.}}"{{end}}{{end}}>
+            <span data-combobox-arrow hidden class="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 opacity-60"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg></span>
+            <datalist id="{{.ID}}-suggestions">{{range .Choices}}<option value="{{.}}"></option>{{end}}</datalist>
+            <ul id="{{.ID}}-options" role="listbox" aria-label="{{.Label}}" hidden
+                class="absolute inset-x-0 top-full z-30 mt-1 max-h-60 overflow-x-hidden overflow-y-auto rounded-field border border-base-300 bg-base-100 p-1 shadow-lg [scrollbar-width:thin]"></ul>
+            <template data-option><li role="option" aria-selected="false" class="block cursor-pointer truncate rounded-field px-3 py-2 text-sm aria-selected:bg-base-200 data-picked:font-semibold data-picked:text-primary"></li></template>
+            <template data-no-match><li class="px-3 py-2 text-sm text-base-content/60">No matches</li></template>
+          </div>
+{{end}}

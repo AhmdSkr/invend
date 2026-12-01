@@ -308,8 +308,11 @@ func entryRef(c sentenceCtx) *feedRef {
 	id := strconv.FormatInt(e.ResourceID, 10)
 	if c.page == feedAuditPage {
 		ref.Text = e.Resource + " #" + id
-		if e.Resource == "purchases" {
+		switch e.Resource {
+		case "purchases":
 			ref.Text = e.Resource + " " + purchaseNumber(e.ResourceID)
+		case "sales":
+			ref.Text = e.Resource + " " + saleNumber(e.ResourceID)
 		}
 		ref.Href = "/audit?" + url.Values{"resource": {e.Resource}, "resource_id": {id}}.Encode()
 		return ref
@@ -599,6 +602,12 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 			{Text: purchaseNumber(c.entry.ResourceID), Href: purchasePath(c.entry.ResourceID), Mono: true},
 		}
 	},
+	"sale.create": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " created sale "},
+			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
+		}
+	},
 	"currency.update": func(sentenceCtx) []sentencePart {
 		return []sentencePart{{Text: " changed the "}, {Text: "currency", Href: "/currency"}}
 	},
@@ -630,6 +639,13 @@ func userSentence(verb string) func(c sentenceCtx) []sentencePart {
 		return []sentencePart{{Text: " " + verb + " user "}, userObject(c, c.entry.ResourceID)}
 	}
 }
+
+// saleNumber is how a sale is named: its ID padded to four digits, as a
+// purchase's number is.
+func saleNumber(id int64) string { return fmt.Sprintf("#%04d", id) }
+
+// salePath is the receipt of sale id.
+func salePath(id int64) string { return "/sales/" + strconv.FormatInt(id, 10) }
 
 func itemSentence(verb string) func(c sentenceCtx) []sentencePart {
 	return func(c sentenceCtx) []sentencePart {

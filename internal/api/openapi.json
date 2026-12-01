@@ -831,6 +831,7 @@
                 "currency",
                 "items",
                 "purchases",
+                "sales",
                 "sessions",
                 "tokens",
                 "users"
@@ -1078,6 +1079,210 @@
         }
       }
     },
+    "/sales": {
+      "get": {
+        "operationId": "listSales",
+        "summary": "Every sale",
+        "description": "Sales newest first, without their lines. Voided sales are left out unless `voided=include`. A filter that can't be read gets 400; an unknown `item` or `made_by`, or `from` after `to`, finds nothing.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Searched for in the note, client and reference and in the SKU and name of the items on the lines, ignoring ASCII case; `%`, `_` and `\\` match themselves. At most 200 characters, or 400.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": false,
+            "description": "Only sales with a line of this item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only sales made on or after this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only sales made on or before this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "made_by",
+            "in": "query",
+            "required": false,
+            "description": "Only sales made by this user.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "voided",
+            "in": "query",
+            "required": false,
+            "description": "`include` lists voided sales too. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of sales.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createSale",
+        "summary": "Make a sale",
+        "description": "Needs a `read-write` token. Stores the sale and takes each line's goods out of stock in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 422 for values that can't be stored, an unknown item or no currency, then 409 naming every line whose item is archived or that takes more than the item holds.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new sale.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSale"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The sale, created, or, with `Idempotent-Replayed: true`, as it is now after the earlier create.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sale"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/SaleConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sales/{id}": {
+      "get": {
+        "operationId": "getSale",
+        "summary": "One sale",
+        "description": "The sale with the lines that are not removed. What its goods cost is never shown.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/saleID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sale.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sale"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/items/{id}/stock": {
       "get": {
         "operationId": "getItemStock",
@@ -1246,6 +1451,16 @@
           "minimum": 1
         }
       },
+      "saleID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The sale's ID. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
       "idempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
@@ -1365,11 +1580,21 @@
         }
       },
       "PurchaseConflict": {
-        "description": "An item on the purchase is archived, or the purchase would take an item's stock over its quantity or value limit. The detail names the item.",
+        "description": "Items on the purchase are archived, or the purchase would take items' stock over their quantity or value limit. `errors` names every refused line, in line order, one entry for each reason: an archived item at `/lines/0/item_id`, a stock limit at `/lines/0/quantity`.",
         "content": {
           "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Problem"
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "SaleConflict": {
+        "description": "Items on the sale are archived, or lines take more than their item holds. `errors` names every refused line, in line order, one entry for each reason: an archived item at `/lines/0/item_id`, a lack of stock at `/lines/0/quantity` with what the item holds in its unit, as `Only 2 pcs in stock`.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
             }
           }
         }
@@ -1515,7 +1740,7 @@
         }
       },
       "ValidationProblem": {
-        "description": "A 422 problem, naming each refused field.",
+        "description": "A 422 problem naming each refused field, or a 409 naming each refused line.",
         "allOf": [
           {
             "$ref": "#/components/schemas/Problem"
@@ -1585,10 +1810,7 @@
             ]
           },
           "unit": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "category": {
             "type": [
@@ -1664,10 +1886,11 @@
       },
       "NewItem": {
         "type": "object",
-        "description": "A missing `sku` or `name` gets 422.",
+        "description": "A missing `sku`, `name` or `unit` gets 422.",
         "required": [
           "sku",
-          "name"
+          "name",
+          "unit"
         ],
         "additionalProperties": false,
         "properties": {
@@ -1687,10 +1910,7 @@
             "maxLength": 2000
           },
           "unit": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "maxLength": 50
           },
           "category": {
@@ -1722,7 +1942,7 @@
       },
       "ItemPatch": {
         "type": "object",
-        "description": "An absent field is kept, `null` clears an optional one and a value sets it. `null` on `sku` or `name` gets 422. `tags` replaces every tag; `null` or `[]` clears them.",
+        "description": "An absent field is kept, `null` clears an optional one and a value sets it. `null` on `sku`, `name` or `unit` gets 422. `tags` replaces every tag; `null` or `[]` clears them.",
         "additionalProperties": false,
         "properties": {
           "sku": {
@@ -1747,10 +1967,7 @@
             "maxLength": 2000
           },
           "unit": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "maxLength": 50
           },
           "category": {
@@ -2287,6 +2504,252 @@
           }
         }
       },
+      "NewSale": {
+        "type": "object",
+        "description": "A sale of 1 to 200 lines, each of a different item. The date is the server's. Text is trimmed, and text left empty is stored as absent. No price can be sent before a currency is set.",
+        "required": [
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewSaleLine"
+            }
+          }
+        }
+      },
+      "NewSaleLine": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "quantity",
+          "unit_price"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "An item that exists, is not archived and holds at least `quantity`. An error on a line is pointed at as `/lines/0/item_id`."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "The price of one unit as a decimal string in the currency, as `12.50` in USD, read as an item's selling price is. At least 1 minor unit."
+          }
+        }
+      },
+      "SaleLine": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "item_id",
+          "quantity",
+          "unit_price",
+          "line_total"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          },
+          "line_total": {
+            "type": "string",
+            "description": "`quantity` times `unit_price`, a decimal string worked out on reading."
+          }
+        }
+      },
+      "Sale": {
+        "type": "object",
+        "description": "A sale. What its goods cost is never shown.",
+        "required": [
+          "id",
+          "client",
+          "reference",
+          "note",
+          "lines",
+          "total",
+          "voided_at",
+          "made_by",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines that are not removed, in line order.",
+            "items": {
+              "$ref": "#/components/schemas/SaleLine"
+            }
+          },
+          "total": {
+            "type": "string",
+            "description": "The sum of the line totals, a decimal string worked out on reading."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the sale is live."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who made the sale, or null where the audit has no record of it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version in the `ETag`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The sale's date."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaleRow": {
+        "type": "object",
+        "description": "A sale as a list shows it, without its lines or note.",
+        "required": [
+          "id",
+          "client",
+          "reference",
+          "line_count",
+          "total",
+          "voided_at",
+          "made_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_count": {
+            "type": "integer",
+            "description": "How many lines the sale has that are not removed."
+          },
+          "total": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SalePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
       "ItemStock": {
         "type": "object",
         "required": [
@@ -2356,6 +2819,10 @@
           "balance": {
             "type": "integer",
             "description": "The item's units on hand after this row, in ledger order."
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "The price of one unit on the line, as a decimal string in the currency. Present on rows of kind `sale` only. No row shows a cost."
           }
         }
       },

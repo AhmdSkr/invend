@@ -26,6 +26,7 @@ type Options struct {
 	Items     *catalog.Items
 	Currency  *catalog.Currency
 	Purchases *ledger.Purchases
+	Sales     *ledger.Sales
 	Audit     *audit.Log
 	Logger    *slog.Logger
 	// TrustedProxies are the proxies whose X-Forwarded-For names the client
@@ -77,6 +78,7 @@ func (o Options) validate() error {
 		{"Items", o.Items == nil},
 		{"Currency", o.Currency == nil},
 		{"Purchases", o.Purchases == nil},
+		{"Sales", o.Sales == nil},
 		{"Audit", o.Audit == nil},
 		{"Logger", o.Logger == nil},
 	} {
@@ -109,6 +111,9 @@ func newAPI(o Options) *api {
 	a.handle("POST /api/v1/purchases", route{}, a.createPurchase)
 	a.handle("GET /api/v1/purchases", route{}, a.listPurchases)
 	a.handle("GET /api/v1/purchases/{id}", route{}, a.getPurchase)
+	a.handle("POST /api/v1/sales", route{}, a.createSale)
+	a.handle("GET /api/v1/sales", route{}, a.listSales)
+	a.handle("GET /api/v1/sales/{id}", route{}, a.getSale)
 	a.handle("GET /api/v1/items/{id}/stock", route{}, a.getItemStock)
 	a.handle("GET /api/v1/items/{id}/ledger", route{}, a.listItemLedger)
 	a.handle("GET /api/v1/audit", route{isRootOnly: true}, a.listAudit)

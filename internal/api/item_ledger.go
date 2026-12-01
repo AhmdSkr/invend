@@ -20,7 +20,8 @@ type stockBody struct {
 }
 
 // ledgerRowBody is one row of an item's ledger. Balance is the item's
-// quantity after the row.
+// quantity after the row. UnitPrice is the line's price as a decimal string in
+// the stored currency, on sale rows only; no row shows a cost.
 type ledgerRowBody struct {
 	Kind       string `json:"kind"`
 	DocumentID int64  `json:"document_id"`
@@ -29,6 +30,7 @@ type ledgerRowBody struct {
 	At         string `json:"at"`
 	Quantity   int64  `json:"quantity"`
 	Balance    int64  `json:"balance"`
+	UnitPrice  string `json:"unit_price,omitempty"`
 }
 
 // ledgerKinds are the kinds a ledger row can have, in the ledger's order.
@@ -98,9 +100,13 @@ func (a *api) listItemLedger(w http.ResponseWriter, r *http.Request) error {
 	kept := newPageBy(r, limit, rows, func(row ledger.LedgerRow) string {
 		return ledgerCursor(ledger.CursorOf(row))
 	})
+	cur, err := a.currency(r.Context())
+	if err != nil {
+		return err
+	}
 	bodies := make([]ledgerRowBody, 0, len(kept.Items))
 	for _, row := range kept.Items {
-		bodies = append(bodies, ledgerRowBody{
+		body := ledgerRowBody{
 			Kind:       row.Kind,
 			DocumentID: row.DocumentID,
 			LineNo:     row.LineNo,
@@ -108,7 +114,13 @@ func (a *api) listItemLedger(w http.ResponseWriter, r *http.Request) error {
 			At:         timestamp(row.At),
 			Quantity:   row.Quantity,
 			Balance:    row.Balance,
-		})
+		}
+		if row.UnitPrice != nil {
+			if body.UnitPrice, err = formatMoney(cur, *row.UnitPrice); err != nil {
+				return err
+			}
+		}
+		bodies = append(bodies, body)
 	}
 	return writeJSON(w, page[ledgerRowBody]{Items: bodies, Next: kept.Next})
 }

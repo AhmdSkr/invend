@@ -105,7 +105,7 @@ func TestTheItemPageShowsNoMoneyWithoutACurrency(t *testing.T) {
 func TestTheItemPageListsItsLedgerNewestFirst(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
-	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
 	other := s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb"})
 	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 3, "10.00")}})
 	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(other, 9, "1.00")}})
@@ -117,14 +117,14 @@ func TestTheItemPageListsItsLedgerNewestFirst(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<a href="/purchases/3" class="link link-primary font-semibold">Purchase #0003</a>`,
-		`<td class="text-right tabular-nums">&#43;4</td>`,
-		`<td class="text-right tabular-nums">7</td>`,
-		`<td class="text-right tabular-nums">&#43;3</td>`,
-		`<td class="text-right tabular-nums">3</td>`,
+		`<td class="text-right tabular-nums"><span class="font-medium text-info">&#43;4</span>&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></td>`,
+		`<td class="text-right tabular-nums">7&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></td>`,
+		`<td class="text-right tabular-nums"><span class="font-medium text-info">&#43;3</span>&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></td>`,
+		`<td class="text-right tabular-nums">3&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></td>`,
 		`<bdi>$</bdi>&nbsp;11.00</td>`,
 		`<bdi>$</bdi>&nbsp;10.00</td>`,
 		`<time datetime="`,
-		"Unit cost (USD)",
+		"Per unit (USD)",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the item page is missing %q", want)
@@ -228,16 +228,41 @@ func TestMovementRowsNameAndLinkTheirDocument(t *testing.T) {
 		label    string
 		path     string
 		quantity string
+		tone     string
 	}{
-		{"purchase", ledger.LedgerRow{Kind: "purchase", DocumentID: 17, Quantity: 3}, "Purchase #0017", "/purchases/17", "+3"},
-		{"a kind with no page", ledger.LedgerRow{Kind: "sale", DocumentID: 4, Quantity: -2}, "Sale 4", "", "-2"},
+		{"purchase", ledger.LedgerRow{Kind: "purchase", DocumentID: 17, Quantity: 3}, "Purchase #0017", "/purchases/17", "+3", "in"},
+		{"sale", ledger.LedgerRow{Kind: "sale", DocumentID: 4, Quantity: -2}, "Sale #0004", "/sales/4", "-2", "out"},
+		{"a kind with no page", ledger.LedgerRow{Kind: "waste", DocumentID: 4, Quantity: -1}, "Waste 4", "", "-1", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := movementRows([]ledger.LedgerRow{tt.row})[0]
-			if got.Label != tt.label || got.Path != tt.path || got.Quantity != tt.quantity {
-				t.Errorf("got %q %q %q, want %q %q %q", got.Label, got.Path, got.Quantity, tt.label, tt.path, tt.quantity)
+			if got.Label != tt.label || got.Path != tt.path || got.Quantity != tt.quantity || got.Tone != tt.tone {
+				t.Errorf("got %q %q %q %q, want %q %q %q %q", got.Label, got.Path, got.Quantity, got.Tone, tt.label, tt.path, tt.quantity, tt.tone)
 			}
 		})
+	}
+}
+
+func TestTheItemLedgerShowsASaleWithItsPriceAndNoCost(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
+	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 7, "10.57")}})
+	made := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 2, "25.00")}})
+
+	body := s.do(t, http.MethodGet, itemPath(item.ID), nil, root).Body.String()
+	for _, want := range []string{
+		fmt.Sprintf(`<a href="/sales/%d" class="link link-primary font-semibold">Sale #%04d</a>`, made.ID, made.ID),
+		`<td class="text-right tabular-nums"><span class="font-medium text-success">-2</span>&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></td>`,
+		`<td class="text-right tabular-nums">5&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></td>`,
+		`<bdi>$</bdi>&nbsp;25.00</td>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the item page is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "21.14") {
+		t.Error("the item page shows what the sold goods cost")
 	}
 }

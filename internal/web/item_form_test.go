@@ -19,9 +19,11 @@ import (
 
 // postNewItem sends the new item form as a browser does, in one multipart
 // body, with image as the chosen file; nil sends the empty file input a
-// browser sends when none was chosen.
+// browser sends when none was chosen. A form that sends no unit sends pcs,
+// which the form starts with.
 func (s *testSite) postNewItem(t *testing.T, form url.Values, image []byte, token string) *httptest.ResponseRecorder {
 	t.Helper()
+	withUnit(form)
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	for name, values := range form {
@@ -53,11 +55,21 @@ func (s *testSite) postNewItem(t *testing.T, form url.Values, image []byte, toke
 	return rec
 }
 
-// editItem posts the edit form of item id at version with form's fields.
+// editItem posts the edit form of item id at version with form's fields,
+// the unit pcs when they send none.
 func (s *testSite) editItem(t *testing.T, id, version int64, form url.Values, token string) *httptest.ResponseRecorder {
 	t.Helper()
+	withUnit(form)
 	form.Set("version", strconv.FormatInt(version, 10))
 	return s.do(t, http.MethodPost, itemEditPath(id), form, token)
+}
+
+// withUnit sets the unit of an item form that sends none to pcs, as a
+// browser always sends the unit picked.
+func withUnit(form url.Values) {
+	if !form.Has(catalog.FieldUnit) && !form.Has("new_"+catalog.FieldUnit) {
+		form.Set(catalog.FieldUnit, "pcs")
+	}
 }
 
 // wantRefusedTo checks rec redirects to the page at to with the refusal
@@ -116,8 +128,8 @@ func TestCreatingAnItem(t *testing.T) {
 		rec := s.postNewItem(t, url.Values{"sku": {"LMP"}, "name": {"Desk lamp"}, "selling_price": {""}, "tags": {""}}, nil, clerk)
 		item := s.storedItem(t, 1)
 		wantRedirect(t, rec, itemPath(item.ID))
-		if item.SKU != "LMP" || item.Name != "Desk lamp" || len(item.Tags) != 0 || item.SellingPrice != nil || item.HasImage || item.Unit != "" {
-			t.Errorf("stored %+v, want only the SKU and name", item)
+		if item.SKU != "LMP" || item.Name != "Desk lamp" || len(item.Tags) != 0 || item.SellingPrice != nil || item.HasImage || item.Unit != "pcs" {
+			t.Errorf("stored %+v, want only the SKU, the name and the unit pcs", item)
 		}
 	})
 	t.Run("every field and an image", func(t *testing.T) {
@@ -142,9 +154,37 @@ func TestCreatingAnItem(t *testing.T) {
 		}
 	})
 	t.Run("sent without a multipart body", func(t *testing.T) {
-		rec := s.do(t, http.MethodPost, newItemPath, url.Values{"sku": {"CRD"}, "name": {"Cord"}}, clerk)
+		rec := s.do(t, http.MethodPost, newItemPath, url.Values{"sku": {"CRD"}, "name": {"Cord"}, "unit": {"pcs"}}, clerk)
 		wantRedirect(t, rec, itemPath(3))
 	})
+}
+
+func TestTheNewItemFormStartsWithPcs(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
+
+	form := s.do(t, http.MethodGet, newItemPath, nil, root).Body.String()
+	if !strings.Contains(form, `<option value="pcs" selected>pcs</option>`) || !strings.Contains(form, `<option value="box">box</option>`) {
+		t.Error("the new item form does not start with pcs picked beside the units in use")
+	}
+}
+
+func TestANewItemWithoutAUnitIsRefused(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	for _, unit := range []string{"", "  ", strings.Repeat("a", 51)} {
+		t.Run(strconv.Quote(unit), func(t *testing.T) {
+			rec := s.postNewItem(t, url.Values{"sku": {"LMP"}, "name": {"Desk lamp"}, "unit": {unit}}, nil, root)
+			body := rec.Body.String()
+			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, `<p id="unit-error"`) {
+				t.Errorf("got %d, want 422 with the unit marked: %s", rec.Code, body)
+			}
+		})
+	}
+	if n := s.itemCount(t); n != 0 {
+		t.Errorf("%d items stored, want none", n)
+	}
 }
 
 func TestAnImageRefusedAfterCreatingLeavesTheItem(t *testing.T) {
@@ -295,13 +335,13 @@ func TestEditingAnItem(t *testing.T) {
 	}
 
 	wantRedirect(t, s.editItem(t, item.ID, 1, url.Values{
-		"sku": {"LMP-2"}, "name": {"Brass lamp"}, "description": {" "}, "unit": {""}, "category": {"Lamps"},
+		"sku": {"LMP-2"}, "name": {"Brass lamp"}, "description": {" "}, "unit": {"piece"}, "category": {"Lamps"},
 		"new_category": {"Desk lamps"}, "tags": {""}, "selling_price": {""},
 	}, clerk), itemPath(item.ID))
 	got := s.storedItem(t, item.ID)
-	if got.SKU != "LMP-2" || got.Name != "Brass lamp" || got.Description != "" || got.Unit != "" || got.Category != "Desk lamps" ||
+	if got.SKU != "LMP-2" || got.Name != "Brass lamp" || got.Description != "" || got.Unit != "piece" || got.Category != "Desk lamps" ||
 		len(got.Tags) != 0 || got.SellingPrice != nil || got.Version != 2 {
-		t.Errorf("after the edit: %+v, want the SKU, name and category set and the rest cleared", got)
+		t.Errorf("after the edit: %+v, want the SKU, name and category set, the unit kept and the rest cleared", got)
 	}
 
 	wantRedirect(t, s.editItem(t, item.ID, 2, url.Values{
@@ -328,13 +368,13 @@ func TestARefusedEditComesBackWithWhatWasSent(t *testing.T) {
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
 
-	rec := s.editItem(t, item.ID, item.Version, url.Values{"sku": {"LMP"}, "name": {""}, "description": {"Brass."}, "selling_price": {"-1"}}, root)
+	rec := s.editItem(t, item.ID, item.Version, url.Values{"sku": {"LMP"}, "name": {""}, "description": {"Brass."}, "unit": {""}, "selling_price": {"-1"}}, root)
 	body := rec.Body.String()
 	if rec.Code != http.StatusUnprocessableEntity || !inErrorToast(body, itemFormRefused) {
 		t.Fatalf("got %d, want 422 with a toast: %s", rec.Code, body)
 	}
 	for _, want := range []string{
-		`name="version" value="1"`, `href="/items/1"`, ">Desk lamp</a>", ">Brass.</textarea>", `value="-1"`, `<p id="name-error"`, `<p id="price-error"`,
+		`name="version" value="1"`, `href="/items/1"`, ">Desk lamp</a>", ">Brass.</textarea>", `value="-1"`, `<p id="name-error"`, `<p id="unit-error"`, `<p id="price-error"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the form is missing %q", want)
@@ -481,10 +521,13 @@ func TestTheNewBoxWinsOverThePickedValue(t *testing.T) {
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "piece", Category: "Lamps"})
 
 	form := s.do(t, http.MethodGet, newItemPath, nil, root).Body.String()
-	for _, want := range []string{`<option value="piece">piece</option>`, `<option value="Lamps">Lamps</option>`, `<option value="">No unit</option>`} {
+	for _, want := range []string{`<option value="piece">piece</option>`, `<option value="Lamps">Lamps</option>`, `<option value="">No category</option>`} {
 		if !strings.Contains(form, want) {
 			t.Errorf("the pickers do not offer %q", want)
 		}
+	}
+	if strings.Contains(form, "No unit") {
+		t.Error("the unit picker offers no unit")
 	}
 
 	rec := s.postNewItem(t, url.Values{

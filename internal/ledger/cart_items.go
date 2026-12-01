@@ -19,9 +19,10 @@ var (
 	cartItemsByIDSQL string
 )
 
-// CartItem is an item as a purchase's cart shows it, with the stock it has
-// on hand now. Unit is empty when the item has none, and Value is in minor
-// units.
+// CartItem is an item as a cart shows it, with the stock it has on hand now.
+// Unit is never empty, as every item has one. Value is in minor units, and
+// Price is the item's listed selling price in the same, or nil when it has
+// none.
 type CartItem struct {
 	ID         int64
 	SKU        string
@@ -30,6 +31,7 @@ type CartItem struct {
 	Quantity   int64
 	Value      int64
 	IsArchived bool
+	Price      *int64
 }
 
 // SearchItems returns up to limit active items whose SKU or name holds q,
@@ -102,11 +104,13 @@ func (s *Purchases) readCartItems(ctx context.Context, query string, args ...any
 	items := []CartItem{}
 	for rows.Next() {
 		var it CartItem
-		var unit sql.NullString
-		if err := rows.Scan(&it.ID, &it.SKU, &it.Name, &unit, &it.Quantity, &it.Value, &it.IsArchived); err != nil {
+		var price sql.NullInt64
+		if err := rows.Scan(&it.ID, &it.SKU, &it.Name, &it.Unit, &it.Quantity, &it.Value, &it.IsArchived, &price); err != nil {
 			return nil, err
 		}
-		it.Unit = unit.String
+		if price.Valid {
+			it.Price = &price.Int64
+		}
 		items = append(items, it)
 	}
 	return items, rows.Err()

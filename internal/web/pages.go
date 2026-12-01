@@ -509,19 +509,32 @@ type movementRow struct {
 	Path     string
 	At       time.Time
 	Quantity string
-	Balance  int64
-	UnitCost *int64
+	// Tone colours the quantity: "in" for stock coming in, "out" for stock
+	// going out, empty for a kind with no colour.
+	Tone    string
+	Balance int64
+	// PerUnit is the unit cost of a purchase row or the unit price of a sale
+	// row; a sale's cost is never carried.
+	PerUnit *int64
 }
 
-// movementRows turns ledger rows into table rows. Only purchases exist so
-// far; any other kind is named plainly, with no link.
+// movementRows turns ledger rows into table rows. Purchases and sales link
+// to their receipts; any other kind is named plainly, with no link.
 func movementRows(rows []ledger.LedgerRow) []movementRow {
 	out := make([]movementRow, len(rows))
 	for i, r := range rows {
 		name, path, number := r.Kind, "", strconv.FormatInt(r.DocumentID, 10)
-		if r.Kind == "purchase" {
+		perUnit, tone := r.UnitCost, ""
+		switch r.Kind {
+		case "purchase":
+			tone = "in"
 			path = purchasePath(r.DocumentID)
 			number = purchaseNumber(r.DocumentID)
+		case "sale":
+			tone = "out"
+			path = salePath(r.DocumentID)
+			number = saleNumber(r.DocumentID)
+			perUnit = r.UnitPrice
 		}
 		if name != "" {
 			name = strings.ToUpper(name[:1]) + name[1:]
@@ -531,8 +544,9 @@ func movementRows(rows []ledger.LedgerRow) []movementRow {
 			Path:     path,
 			At:       r.At,
 			Quantity: fmt.Sprintf("%+d", r.Quantity),
+			Tone:     tone,
 			Balance:  r.Balance,
-			UnitCost: r.UnitCost,
+			PerUnit:  perUnit,
 		}
 	}
 	return out
@@ -668,10 +682,11 @@ func (p itemFormPage) CategoryPicker() picker {
 	}
 }
 
-// UnitPicker is the unit picker, as CategoryPicker.
+// UnitPicker is the unit picker, as CategoryPicker but with no empty
+// choice: every item has a unit.
 func (p itemFormPage) UnitPicker() picker {
 	return picker{
-		Field: catalog.FieldUnit, Label: "Unit", None: "No unit", NewHint: "Or type a new unit, e.g. box, kg",
+		Field: catalog.FieldUnit, Label: "Unit", NewHint: "Or type a new unit, e.g. box, kg",
 		MaxLength: 50, Choices: withChoice(p.Units, p.Fields.Unit), Value: p.Fields.Unit,
 		Reason: p.Reason(catalog.FieldUnit), Autofocus: p.Autofocus(catalog.FieldUnit),
 	}
@@ -679,8 +694,9 @@ func (p itemFormPage) UnitPicker() picker {
 
 // picker is a field picked from the values in use or typed new, as the
 // item form draws it: a select named Field, and a box named new_<Field>
-// that wins when filled. None labels the empty choice. Reason is why the
-// field was refused, if it was, and Autofocus says it takes the focus.
+// that wins when filled. None labels the empty choice; a picker without
+// None offers none. Reason is why the field was refused, if it was, and
+// Autofocus says it takes the focus.
 type picker struct {
 	Field     string
 	Label     string
@@ -711,6 +727,44 @@ type combobox struct {
 	MaxLength   int
 	IsInvalid   bool
 	IsSmall     bool
+}
+
+// textCombobox is the search box of a field that takes any value, as the
+// combobox-text template draws it. ID is the input's id and Name and Value are
+// what the form sends; Label names the list of Choices, the suggestions.
+// MaxLength, when not 0, caps what can be typed. IsInvalid marks the field
+// refused and DescribedBy is the id of the message that says why.
+type textCombobox struct {
+	ID          string
+	Name        string
+	Value       string
+	Label       string
+	Placeholder string
+	MaxLength   int
+	Choices     []string
+	IsInvalid   bool
+	DescribedBy string
+	IsRequired  bool
+	IsDisabled  bool
+	Autofocus   bool
+}
+
+// SupplierCombobox is the purchase form's supplier field.
+func (p purchaseFormPage) SupplierCombobox() textCombobox {
+	return textCombobox{
+		ID: fieldSupplier, Name: fieldSupplier, Value: p.Fields.Supplier, Label: "Suppliers", Placeholder: "Who it was bought from",
+		MaxLength: 200, Choices: p.Suppliers, IsInvalid: p.Reason(fieldSupplier) != "", DescribedBy: fieldSupplier + "-error",
+		IsDisabled: !p.HasCurrency(), Autofocus: p.Autofocus(fieldSupplier),
+	}
+}
+
+// ClientCombobox is the sale form's client field.
+func (p saleFormPage) ClientCombobox() textCombobox {
+	return textCombobox{
+		ID: fieldClient, Name: fieldClient, Value: p.Fields.Client, Label: "Clients", Placeholder: "Who it was sold to",
+		MaxLength: 200, Choices: p.Clients, IsInvalid: p.Reason(fieldClient) != "", DescribedBy: fieldClient + "-error",
+		IsDisabled: !p.HasCurrency(), Autofocus: p.Autofocus(fieldClient),
+	}
 }
 
 // feedList is a feed's rows, as the feed-list template draws them, with the

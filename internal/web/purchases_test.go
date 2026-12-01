@@ -759,16 +759,15 @@ func TestTheReceiptShowsEachLinesUnitBesideItsQuantity(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
-	bulb := s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb"})
 	odd := s.addItem(t, catalog.NewItem{SKU: "ODD", Name: "Odd", Unit: `<i>"&`})
-	made := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00"), line(bulb, 5, "0.50"), line(odd, 2, "1")}})
+	made := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00"), line(odd, 2, "1")}})
 
 	for _, target := range []string{"", "?paper=58"} {
 		t.Run("paper"+target, func(t *testing.T) {
 			body := s.do(t, http.MethodGet, fmt.Sprintf("/purchases/%d%s", made.ID, target), nil, root).Body.String()
 			cells := quantityCells(body)
-			if len(cells) != 3 {
-				t.Fatalf("quantity cells = %q, want 3", cells)
+			if len(cells) != 2 {
+				t.Fatalf("quantity cells = %q, want 2", cells)
 			}
 			if !strings.HasPrefix(cells[0], "3&nbsp;<span") || !strings.Contains(cells[0], `<bdi dir="auto">pcs</bdi></span>`) {
 				t.Errorf("a line with a unit shows %q, want 3 then pcs", cells[0])
@@ -778,11 +777,8 @@ func TestTheReceiptShowsEachLinesUnitBesideItsQuantity(t *testing.T) {
 					t.Errorf("the unit is boxed apart from its quantity by %s: %q", boxed, cells[0])
 				}
 			}
-			if cells[1] != "5" {
-				t.Errorf("a line with no unit shows %q, want 5 alone", cells[1])
-			}
-			if !strings.Contains(cells[2], `<bdi dir="auto">&lt;i&gt;&#34;&amp;</bdi>`) || strings.Contains(body, `<i>"&`) {
-				t.Errorf("a unit with markup shows %q, want it escaped", cells[2])
+			if !strings.Contains(cells[1], `<bdi dir="auto">&lt;i&gt;&#34;&amp;</bdi>`) || strings.Contains(body, `<i>"&`) {
+				t.Errorf("a unit with markup shows %q, want it escaped", cells[1])
 			}
 		})
 	}

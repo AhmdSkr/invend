@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -20,7 +21,8 @@ import (
 
 // keptItem is one version of an item as a test stores it straight in the
 // database. by is the user whose action made it, 0 when none was recorded.
-// tags are sorted as the item stores them.
+// tags are sorted as the item stores them. A version that names no unit
+// counts in pieces, as every item has a unit.
 type keptItem struct {
 	version     int64
 	name        string
@@ -53,7 +55,7 @@ func (s *testSite) storeVersions(t *testing.T, sku string, versions ...keptItem)
 		if v.archived {
 			archived = base
 		}
-		return []any{sku, v.name, sqlText(v.description), sqlText(v.unit), sqlText(v.category), v.price, v.image,
+		return []any{sku, v.name, sqlText(v.description), cmp.Or(v.unit, "pcs"), sqlText(v.category), v.price, v.image,
 			v.version, archived, base, base + v.version*60_000}
 	}
 	for _, v := range versions {

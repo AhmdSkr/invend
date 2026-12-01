@@ -152,8 +152,33 @@ func migrate(ctx context.Context, db *sql.DB, dbPath string, fsys fs.FS) error {
 	return nil
 }
 
-func apply(ctx context.Context, db *sql.DB, m migration) error {
-	tx, err := db.BeginTx(ctx, nil)
+// apply runs m on a connection of its own with foreign keys off, so that m
+// can rebuild a table others reference, and checks them before it commits,
+// so that m cannot leave one broken. SQLite ignores the pragma inside a
+// transaction, so it is set around it.
+func apply(ctx context.Context, db *sql.DB, m migration) (err error) {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("connect for migration %s: %w", m.name, err)
+	}
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("release connection after migration %s: %w", m.name, closeErr))
+		}
+	}()
+
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return fmt.Errorf("turn foreign keys off for migration %s: %w", m.name, err)
+	}
+	// The connection goes back to the pool, which expects foreign keys on,
+	// even when ctx is done.
+	defer func() {
+		if _, onErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON"); onErr != nil {
+			err = errors.Join(err, fmt.Errorf("turn foreign keys on after migration %s: %w", m.name, onErr))
+		}
+	}()
+
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin migration %s: %w", m.name, err)
 	}
@@ -161,6 +186,9 @@ func apply(ctx context.Context, db *sql.DB, m migration) error {
 
 	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 		return fmt.Errorf("apply migration %s: %w", m.name, err)
+	}
+	if err := checkForeignKeys(ctx, tx); err != nil {
+		return fmt.Errorf("migration %s: %w", m.name, err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO schema_migrations (name, checksum) VALUES (?, ?)", m.name, m.checksum); err != nil {
@@ -170,4 +198,28 @@ func apply(ctx context.Context, db *sql.DB, m migration) error {
 		return fmt.Errorf("commit migration %s: %w", m.name, err)
 	}
 	return nil
+}
+
+// checkForeignKeys fails, naming the first offender, if any row's foreign key
+// finds no parent.
+func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return fmt.Errorf("check foreign keys: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("check foreign keys: %w", err)
+		}
+		return nil
+	}
+	var table, parent string
+	var rowID sql.NullInt64
+	var fkID int64
+	if err := rows.Scan(&table, &rowID, &parent, &fkID); err != nil {
+		return fmt.Errorf("check foreign keys: %w", err)
+	}
+	return fmt.Errorf("%s row %d refers to a missing row of %s", table, rowID.Int64, parent)
 }

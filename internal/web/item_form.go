@@ -13,6 +13,9 @@ import (
 // newItemPath is the new item form.
 const newItemPath = itemsPath + "/new"
 
+// newItemUnit is the unit a fresh new item form starts with.
+const newItemUnit = "pcs"
+
 // Each refusal on the item forms is worded here, never by the error's own
 // text, which carries the wrapping of the layers below. A refused field says
 // why beside it, in the catalog's own sentence.
@@ -39,10 +42,10 @@ type itemFields struct {
 	Price       string
 }
 
-// newItemForm shows the empty new item form, with why the last one was
-// refused in a toast when one waits to be shown.
+// newItemForm shows the new item form, empty but for its unit, with why the
+// last one was refused in a toast when one waits to be shown.
 func (s *site) newItemForm(w http.ResponseWriter, r *http.Request) {
-	p := itemFormPage{viewer: viewerOf(r.Context())}
+	p := itemFormPage{viewer: viewerOf(r.Context()), Fields: itemFields{Unit: newItemUnit}}
 	who, _ := userFrom(r.Context())
 	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(newItemPath)); ok {
 		p.Toasts = []toast{{Text: re.message, IsError: true}}
@@ -286,7 +289,7 @@ func patchOf(f itemFields, isPriceSent bool) catalog.Patch {
 		SKU:         catalog.Set(f.SKU),
 		Name:        catalog.Set(f.Name),
 		Description: optionalChange(f.Description),
-		Unit:        optionalChange(f.Unit),
+		Unit:        catalog.Set(f.Unit),
 		Category:    optionalChange(f.Category),
 		Tags:        catalog.Set(splitTags(f.Tags)),
 	}

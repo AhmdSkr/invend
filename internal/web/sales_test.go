@@ -1,0 +1,382 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AhmdSkr/invend/internal/audit"
+	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/ledger"
+)
+
+// stock buys quantity of item in, so that sales of it can be made.
+func (s *testSite) stock(t *testing.T, item catalog.Item, quantity int64) {
+	t.Helper()
+	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, quantity, "1")}})
+}
+
+// sell makes a sale straight through the ledger as who and returns it.
+func (s *testSite) sell(t *testing.T, who audit.Actor, in ledger.NewSale) ledger.Sale {
+	t.Helper()
+	made, _, err := s.sales.Create(t.Context(), who, "", in)
+	if err != nil {
+		t.Fatalf("create sale: %v", err)
+	}
+	return made
+}
+
+// saleLine is a line of quantity of item at price.
+func saleLine(item catalog.Item, quantity int64, price string) ledger.NewSaleLine {
+	return ledger.NewSaleLine{ItemID: item.ID, Quantity: quantity, UnitPrice: price}
+}
+
+// moveSaleTo gives the sale the creation time at.
+func (s *testSite) moveSaleTo(t *testing.T, id int64, at time.Time) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(),
+		"UPDATE sales SET created_at = ?, version = version + 1 WHERE id = ?", at.UnixMilli(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// voidSale marks the sale voided.
+func (s *testSite) voidSale(t *testing.T, id int64) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(),
+		"UPDATE sales SET voided_at = ?, version = version + 1 WHERE id = ?", time.Now().UnixMilli(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// getSalesHTMX asks for the sales results as htmx searching or turning pages
+// does.
+func (s *testSite) getSalesHTMX(t *testing.T, target, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "table-sales")
+	req.AddCookie(session(token))
+	rec := httptest.NewRecorder()
+	s.h.ServeHTTP(rec, req)
+	return rec
+}
+
+// soldListed finds the IDs of the sales a list shows, in order.
+func soldListed(body string) []string {
+	var ids []string
+	for _, m := range regexp.MustCompile(`<a href="/sales/(\d+)" class="link`).FindAllStringSubmatch(body, -1) {
+		ids = append(ids, m[1])
+	}
+	return ids
+}
+
+func TestTheSalesEntryIsInTheSidebarForEveryone(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	clerk := s.signInClerk(t)
+	entry := `<li><a href="/sales" class="is-drawer-close:tooltip is-drawer-close:tooltip-right`
+	for name, token := range map[string]string{"root": root, "clerk": clerk} {
+		t.Run(name, func(t *testing.T) {
+			if body := s.do(t, http.MethodGet, "/", nil, token).Body.String(); !strings.Contains(body, entry+`" data-tip="Sales">`) {
+				t.Error("home has no inactive Sales entry")
+			}
+			if body := s.do(t, http.MethodGet, "/sales", nil, token).Body.String(); !strings.Contains(body, entry+` menu-active" data-tip="Sales">`) {
+				t.Error("the sales page does not mark its entry active")
+			}
+			if body := s.do(t, http.MethodGet, "/purchases", nil, token).Body.String(); strings.Contains(body, entry+` menu-active"`) {
+				t.Error("the purchases page marks the Sales entry active")
+			}
+		})
+	}
+}
+
+func TestTheSalesListIsForSignedInUsers(t *testing.T) {
+	s := newSite(t)
+	s.setUp(t)
+	if rec := s.do(t, http.MethodGet, "/sales", nil, ""); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/sign-in" {
+		t.Errorf("GET /sales signed out = %d to %q, want 303 to /sign-in", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestTheSalesListShowsSalesNewestFirstAndPages(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	s.stock(t, item, 100)
+	for range 22 {
+		s.sell(t, s.actor(t), ledger.NewSale{Client: "Acme", Lines: []ledger.NewSaleLine{saleLine(item, 2, "1.50")}})
+	}
+
+	rec := s.do(t, http.MethodGet, "/sales", nil, root)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /sales = %d", rec.Code)
+	}
+	ids := soldListed(body)
+	if len(ids) != 20 || ids[0] != "22" || ids[19] != "3" {
+		t.Errorf("first page lists %v, want 22 down to 3", ids)
+	}
+	for _, want := range []string{"Showing 1–20 of 22", `name="q"`, ">#0022</a>", "Acme", "<th>Client</th>", "<bdi>$</bdi>&nbsp;3.00", `tabular-nums">1</td>`, "Total (USD)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("first page is missing %q", want)
+		}
+	}
+	if !strings.Contains(body, `href="/sales/new"`) {
+		t.Error("the list does not link to the new sale form")
+	}
+	if !strings.Contains(body, `<time datetime="`) || !strings.Contains(body, "UTC</time>") {
+		t.Error("the date is not a UTC time for the script to localize")
+	}
+
+	t.Run("second page", func(t *testing.T) {
+		ids := soldListed(s.do(t, http.MethodGet, "/sales?sales.page=2", nil, root).Body.String())
+		if len(ids) != 2 || ids[0] != "2" || ids[1] != "1" {
+			t.Errorf("second page lists %v, want 2 and 1", ids)
+		}
+	})
+	t.Run("htmx gets only the results", func(t *testing.T) {
+		rec := s.getSalesHTMX(t, "/sales?sales.page=2", root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || strings.Contains(body, "<html") || strings.Contains(body, `id="table-sales"`) || strings.Contains(body, `name="q"`) {
+			t.Fatalf("got %d %q, want the results alone, without the search box", rec.Code, body)
+		}
+		if !strings.Contains(body, "Showing 21–22 of 22") || !strings.Contains(body, `<div id="sales-toasts" hx-swap-oob="true">`) {
+			t.Error("the fragment is not the second page with the toasts out of band")
+		}
+		if vary := rec.Header().Values("Vary"); !strings.Contains(strings.Join(vary, ","), "HX-Request") {
+			t.Errorf("Vary = %v, want HX-Request", vary)
+		}
+	})
+	t.Run("a page past the end shows the last", func(t *testing.T) {
+		if body := s.do(t, http.MethodGet, "/sales?sales.page=9", nil, root).Body.String(); !strings.Contains(body, "Showing 21–22 of 22") {
+			t.Error("a page past the end is not the last")
+		}
+	})
+}
+
+func TestAnEmptySalesListSaysSo(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	if body := s.do(t, http.MethodGet, "/sales", nil, root).Body.String(); !strings.Contains(body, "No sales yet.") {
+		t.Error("an empty list does not say so")
+	}
+	if body := s.do(t, http.MethodGet, "/sales?q=zzz", nil, root).Body.String(); !strings.Contains(body, "No sales match this filter.") {
+		t.Error("an empty filtered list does not say so")
+	}
+}
+
+func TestTheSalesListSearchesAndFilters(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	s.signInClerk(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP-1", Name: "Desk lamp"})
+	bulb := s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb"})
+	s.stock(t, lamp, 10)
+	s.stock(t, bulb, 10)
+	day := func(d int) time.Time { return time.Date(2026, 3, d, 23, 30, 0, 0, time.UTC) }
+	rootActor, clerkActor := s.actor(t), s.userActor(t, "clerk")
+
+	s1 := s.sell(t, rootActor, ledger.NewSale{Client: "Acme", Reference: "INV-100", Lines: []ledger.NewSaleLine{saleLine(lamp, 1, "5")}})
+	s2 := s.sell(t, clerkActor, ledger.NewSale{Client: "Bolt & Co", Lines: []ledger.NewSaleLine{saleLine(bulb, 1, "1")}})
+	s3 := s.sell(t, rootActor, ledger.NewSale{Client: "100% Lamps", Lines: []ledger.NewSaleLine{saleLine(lamp, 1, "1"), saleLine(bulb, 1, "1")}})
+	s4 := s.sell(t, clerkActor, ledger.NewSale{Client: "Acme", Lines: []ledger.NewSaleLine{saleLine(bulb, 1, "1")}})
+	s.moveSaleTo(t, s1.ID, day(1))
+	s.moveSaleTo(t, s2.ID, day(2))
+	s.moveSaleTo(t, s3.ID, day(3))
+	s.moveSaleTo(t, s4.ID, day(4))
+	s.voidSale(t, s4.ID)
+
+	tests := []struct {
+		name  string
+		query url.Values
+		want  []int64 // newest first
+	}{
+		{name: "no filter hides voided", want: []int64{s3.ID, s2.ID, s1.ID}},
+		{name: "voided included", query: url.Values{"voided": {"include"}}, want: []int64{s4.ID, s3.ID, s2.ID, s1.ID}},
+		{name: "search matches the client, ignoring case", query: url.Values{"q": {"ACME"}}, want: []int64{s1.ID}},
+		{name: "search matches the reference", query: url.Values{"q": {"inv-1"}}, want: []int64{s1.ID}},
+		{name: "percent matches itself", query: url.Values{"q": {"100%"}}, want: []int64{s3.ID}},
+		{name: "item by SKU", query: url.Values{"item": {"lmp-1"}}, want: []int64{s3.ID, s1.ID}},
+		{name: "made by", query: url.Values{"made_by": {fmt.Sprint(clerkActor.UserID)}}, want: []int64{s2.ID}},
+		{name: "from a day, both ends included", query: url.Values{"from": {"2026-03-02"}, "to": {"2026-03-02"}}, want: []int64{s2.ID}},
+		{name: "nothing matches", query: url.Values{"q": {"chair"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := s.do(t, http.MethodGet, "/sales?"+tt.query.Encode(), nil, root)
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || strings.Contains(body, toastStack) {
+				t.Fatalf("got %d, toast shown = %v", rec.Code, strings.Contains(body, toastStack))
+			}
+			var want []string
+			for _, id := range tt.want {
+				want = append(want, fmt.Sprint(id))
+			}
+			if got := soldListed(body); strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Errorf("lists %v, want %v", got, want)
+			}
+			if tt.want == nil && !strings.Contains(body, "No sales match this filter.") {
+				t.Error("an empty result does not say so")
+			}
+		})
+	}
+	t.Run("the badges link back to the sales list", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, "/sales?q=acme", nil, root).Body.String()
+		if !strings.Contains(body, `<a href="/sales" class="btn btn-ghost btn-xs">Clear all</a>`) || !strings.Contains(body, `<a href="/sales" class="badge`) {
+			t.Error("the badges do not link back to the sales list")
+		}
+	})
+	t.Run("a voided sale is struck through", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, "/sales?voided=include", nil, root).Body.String()
+		if !strings.Contains(body, fmt.Sprintf(`line-through">#%04d</a>`, s4.ID)) || !strings.Contains(body, "(voided)") {
+			t.Error("a voided sale is not struck through")
+		}
+	})
+}
+
+func TestTheSaleReceiptShowsTheSale(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	s.signInClerk(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP-1", Name: "Desk lamp", Unit: "pcs"})
+	bulb := s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb"})
+	s.stock(t, lamp, 10)
+	s.stock(t, bulb, 10)
+	made := s.sell(t, s.userActor(t, "clerk"), ledger.NewSale{
+		Client: "Acme", Reference: "INV-100", Note: "Collected today",
+		Lines: []ledger.NewSaleLine{saleLine(lamp, 3, "10.00"), saleLine(bulb, 5, "0.50")},
+	})
+
+	rec := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d", made.ID), nil, root)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET receipt = %d", rec.Code)
+	}
+	for _, want := range []string{
+		`<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
+		fmt.Sprintf(`<span class="sr-only print:not-sr-only">Sale </span>#%04d</p>`, made.ID),
+		fmt.Sprintf(`aria-label="Sale #%04d"`, made.ID), fmt.Sprintf("<li>#%04d</li>", made.ID),
+		fmt.Sprintf("<title>Sale #%04d · Invend</title>", made.ID),
+		`<button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden>`,
+		`<dt class="opacity-60">Client</dt>`, "Acme", "INV-100", "Collected today", ">clerk</bdi>", `<time datetime="`,
+		"LMP-1", "Desk lamp", "BLB", "Bulb",
+		`<th role="columnheader" class="text-right">Price (USD)</th>`, `<th role="columnheader" class="text-right">Amount (USD)</th>`,
+		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", "<bdi>$</bdi>&nbsp;0.50", "<bdi>$</bdi>&nbsp;2.50", "<bdi>$</bdi>&nbsp;32.50",
+		`<th role="rowheader" colspan="4" class="text-right">Total (USD)</th>`, `href="/sales"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the receipt is missing %q", want)
+		}
+	}
+	cells := quantityCells(body)
+	if len(cells) != 2 || !strings.HasPrefix(cells[0], "3&nbsp;<span") || !strings.Contains(cells[0], `<bdi dir="auto">pcs</bdi></span>`) || !strings.HasPrefix(cells[1], "5") {
+		t.Errorf("quantity cells = %q, want 3 pcs and 5", cells)
+	}
+	if strings.Contains(body, "Voided") {
+		t.Error("a live sale is marked voided")
+	}
+	if !strings.Contains(body, `<script src="/static/receipt-print.`) {
+		t.Error("the receipt does not load the Print script")
+	}
+}
+
+func TestTheSaleReceiptShowsNoCost(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	s.stock(t, item, 10)
+	made := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 2, "5")}})
+	body := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d", made.ID), nil, root).Body.String()
+	text := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(body, " ")
+	if strings.Contains(strings.ToLower(text), "cost") {
+		t.Error("the receipt page text mentions a cost")
+	}
+}
+
+func TestTheSaleReceiptEscapesWhatUsersWrote(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "HOS", Name: hostile})
+	s.stock(t, item, 10)
+	made := s.sell(t, s.actor(t), ledger.NewSale{Client: hostile, Reference: hostile, Note: hostile, Lines: []ledger.NewSaleLine{saleLine(item, 1, "1")}})
+	for _, target := range []string{fmt.Sprintf("/sales/%d", made.ID), "/sales"} {
+		t.Run(target, func(t *testing.T) {
+			body := s.do(t, http.MethodGet, target, nil, root).Body.String()
+			if strings.Contains(body, "<script>alert") || strings.Contains(body, "<style>") {
+				t.Error("hostile text is not escaped")
+			}
+			if !strings.Contains(body, `<bdi dir="auto">&#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;style&gt;</bdi>`) {
+				t.Error("hostile text is not isolated in <bdi dir=\"auto\">")
+			}
+		})
+	}
+}
+
+func TestAVoidedSaleReceiptSaysSo(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	s.stock(t, item, 10)
+	made := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 1, "1")}})
+	s.voidSale(t, made.ID)
+	if body := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d", made.ID), nil, root).Body.String(); !strings.Contains(body, "Voided") {
+		t.Error("a voided receipt does not say so")
+	}
+}
+
+func TestSaleReceiptsThatDoNotExistAreNotFound(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	for _, target := range []string{"/sales/999", "/sales/abc", "/sales/007", "/sales/0", "/sales/-1", "/sales/99999999999999999999"} {
+		t.Run(target, func(t *testing.T) {
+			rec := s.do(t, http.MethodGet, target, nil, root)
+			if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), noSuchPage) {
+				t.Errorf("GET %s = %d, want the not-found page", target, rec.Code)
+			}
+		})
+	}
+}
+
+func TestTheSaleReceiptNeedsASession(t *testing.T) {
+	s := newSite(t)
+	s.setUp(t)
+	if rec := s.do(t, http.MethodGet, "/sales/1", nil, ""); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/sign-in" {
+		t.Errorf("GET /sales/1 signed out = %d to %q, want 303 to /sign-in", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestThePaperPicksTheSaleReceiptsPrintStylesheet(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	s.stock(t, item, 10)
+	made := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 1, "1")}})
+	base := fmt.Sprintf("/sales/%d", made.ID)
+
+	tests := []struct {
+		name   string
+		target string
+		is58   bool
+	}{
+		{"no paper is 80 mm", base, false},
+		{"an unknown paper is 80 mm", base + "?paper=70", false},
+		{"paper 58", base + "?paper=58", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := s.do(t, http.MethodGet, tt.target, nil, root).Body.String()
+			if !regexp.MustCompile(`<link rel="stylesheet" media="print" href="/static/receipt-print\.[0-9a-f]{12}\.css">`).MatchString(body) {
+				t.Error("the receipt does not link the print stylesheet")
+			}
+			if got := strings.Contains(body, `href="/static/receipt-print-58.`); got != tt.is58 {
+				t.Errorf("links the 58 mm file = %v, want %v", got, tt.is58)
+			}
+		})
+	}
+}

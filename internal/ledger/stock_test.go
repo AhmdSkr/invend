@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/AhmdSkr/invend/internal/costing"
 )
 
 func TestItemStockOfTheWorkedExample(t *testing.T) {
@@ -339,5 +341,105 @@ func TestLedgerTotalIsTheWholeCountOnEveryPageEvenPastTheEnd(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestLedgerRowsShowASaleWithItsUnitPriceAndNoCost(t *testing.T) {
+	d, p, s := openStore(t)
+	bought, _, err := p.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 5, "10.00")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sold, _, err := s.Create(t.Context(), actor, "", NewSale{Lines: []NewSaleLine{sell(1, 2, "15.00")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setCreated(t, d, bought.ID, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+	setSaleCreated(t, d, sold.ID, time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC))
+
+	for _, view := range []View{Recorded, Corrected} {
+		t.Run(string(view), func(t *testing.T) {
+			rows, total, err := p.LedgerRows(t.Context(), 1, view, 0, 10)
+			if err != nil || total != 2 || len(rows) != 2 {
+				t.Fatalf("LedgerRows = %+v of %d, %v; want 2 rows", rows, total, err)
+			}
+			sale, purchase := rows[0], rows[1]
+			if sale.Kind != "sale" || sale.DocumentID != sold.ID || sale.Quantity != -2 || sale.Balance != 3 ||
+				sale.UnitCost != nil || sale.UnitPrice == nil || *sale.UnitPrice != 1500 {
+				t.Errorf("sale row = %+v (cost %v, price %v), want -2 to 3 at a price of 1500 and no cost", sale, sale.UnitCost, sale.UnitPrice)
+			}
+			if purchase.Kind != "purchase" || purchase.UnitPrice != nil || purchase.UnitCost == nil || *purchase.UnitCost != 1000 {
+				t.Errorf("purchase row = %+v (cost %v, price %v), want a cost of 1000 and no price", purchase, purchase.UnitCost, purchase.UnitPrice)
+			}
+			after, err := p.LedgerRowsAfter(t.Context(), 1, view, LedgerCursor{}, 1)
+			if err != nil || len(after) != 1 || after[0].UnitPrice == nil || *after[0].UnitPrice != 1500 || after[0].UnitCost != nil {
+				t.Errorf("LedgerRowsAfter = %+v, %v; want the sale row with its price", after, err)
+			}
+		})
+	}
+}
+
+func TestLedgerRecordedShowsTheUnitPriceASaleLineHadAtEachVersion(t *testing.T) {
+	d, p, s := openStore(t)
+	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
+	sold, _, err := s.Create(t.Context(), actor, "", NewSale{Lines: []NewSaleLine{sell(1, 2, "15.00")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "UPDATE sale_lines SET quantity = 1, unit_price = 1700, version = 2, updated_at = updated_at + 10 WHERE sale_id = ?", sold.ID)
+
+	rows, _, err := p.LedgerRows(t.Context(), 1, Recorded, 0, 10)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("LedgerRows = %+v, %v; want 2 rows", rows, err)
+	}
+	for i, w := range []struct{ version, quantity, price int64 }{{2, 1, 1700}, {1, -2, 1500}} {
+		g := rows[i]
+		if g.Version != w.version || g.Quantity != w.quantity || g.UnitPrice == nil || *g.UnitPrice != w.price || g.UnitCost != nil {
+			t.Errorf("row %d = %+v (price %v), want version %d, quantity %d, price %d", i, g, g.UnitPrice, w.version, w.quantity, w.price)
+		}
+	}
+}
+
+func TestLedgerSumsEqualTheStockAfterPurchasesAndSales(t *testing.T) {
+	d, p, s := openStore(t)
+	for _, in := range []NewPurchase{
+		{Lines: []NewLine{buy(1, 3, "10.00"), buy(2, 1, "1.00")}},
+		{Lines: []NewLine{buy(1, 4, "11.00"), buy(2, 6, "2.50")}},
+	} {
+		if _, _, err := p.Create(t.Context(), actor, "", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, in := range []NewSale{
+		{Lines: []NewSaleLine{sell(1, 2, "15.00"), sell(2, 7, "3.00")}},
+		{Lines: []NewSaleLine{sell(1, 3, "15.00")}},
+	} {
+		if _, _, err := s.Create(t.Context(), actor, "", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, itemID := range []int64{1, 2, 3} {
+		onHand := stockOf(t, d, itemID).Quantity
+		for _, view := range []View{Recorded, Corrected} {
+			var sum int64
+			err := d.QueryRowContext(t.Context(), "SELECT coalesce(sum(quantity), 0) FROM "+string(view)+" WHERE item_id = ?", itemID).Scan(&sum)
+			if err != nil || sum != onHand {
+				t.Errorf("item %d: sum of %s = %d, %v; want the stock, %d", itemID, view, sum, err, onHand)
+			}
+			rows, _, err := p.LedgerRows(t.Context(), itemID, view, 0, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var newest int64
+			if len(rows) > 0 {
+				newest = rows[0].Balance
+			}
+			if newest != onHand {
+				t.Errorf("item %d: newest balance in %s = %d, want the stock, %d", itemID, view, newest, onHand)
+			}
+		}
+	}
+	if got := stockOf(t, d, 1).Quantity; got != 2 {
+		t.Errorf("item 1 holds %d, want 2", got)
 	}
 }

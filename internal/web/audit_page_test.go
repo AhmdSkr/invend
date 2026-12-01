@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/ledger"
 )
 
 // rootID is the ID of the root account.
@@ -367,6 +371,25 @@ func TestAuditGroupsFortyEndedSessionsOnOneLine(t *testing.T) {
 	for _, want := range []string{"40 sessions ended", "Sessions ended <span class=\"text-base-content/60\">(40)</span>", "#120, #121", "#159</p>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("audit page is missing %q", want)
+		}
+	}
+}
+
+func TestAuditNamesASaleAndDrawsItsTile(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	s.stock(t, item, 5)
+	made := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 2, "25.00")}})
+
+	body := s.do(t, http.MethodGet, "/audit", nil, root).Body.String()
+	for _, want := range []string{
+		fmt.Sprintf("sales #%04d", made.ID),
+		fmt.Sprintf(`<a href="/sales/%d"`, made.ID),
+		`bg-success/10 text-success" aria-hidden="true"><span class="block size-5 [&_svg]:stroke-[1.5]"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-full shrink-0" aria-hidden="true"><path d="M15.75 10.5V6a3.75`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the audit page is missing %q", want)
 		}
 	}
 }

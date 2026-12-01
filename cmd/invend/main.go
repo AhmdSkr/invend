@@ -193,7 +193,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 
 	users, tokens := auth.NewUsers(database), auth.NewTokens(database)
 	cur, items := catalog.NewCurrency(database), catalog.NewItems(database)
-	purchases := ledger.NewPurchases(database)
+	purchases, sales := ledger.NewPurchases(database), ledger.NewSales(database)
 	site, err := web.Routes(context.Background(), web.Options{
 		Check:          database.Check,
 		Users:          users,
@@ -202,6 +202,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 		Currency:       cur,
 		Items:          items,
 		Purchases:      purchases,
+		Sales:          sales,
 		Audit:          audit.NewLog(database),
 		TrustedProxies: cfg.TrustedProxies,
 		Logger:         logger,
@@ -215,6 +216,7 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 		Items:          items,
 		Currency:       cur,
 		Purchases:      purchases,
+		Sales:          sales,
 		Audit:          audit.NewLog(database),
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,

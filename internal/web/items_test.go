@@ -14,9 +14,13 @@ import (
 	"github.com/AhmdSkr/invend/internal/catalog"
 )
 
-// addItem stores in straight through the catalog and returns it.
+// addItem stores in straight through the catalog, with the unit pcs when it
+// names none, and returns it.
 func (s *testSite) addItem(t *testing.T, in catalog.NewItem) catalog.Item {
 	t.Helper()
+	if in.Unit == "" {
+		in.Unit = "pcs"
+	}
 	item, err := s.items.Create(t.Context(), s.actor(t), in)
 	if err != nil {
 		t.Fatalf("create item %q: %v", in.SKU, err)

@@ -77,8 +77,8 @@ func Clear[T any]() Change[T] {
 	return Change[T]{IsPresent: true, IsNull: true}
 }
 
-// Patch is a change to some fields of an item. Clearing SKU or Name is
-// refused; a present Tags replaces every tag, and clearing it or setting it
+// Patch is a change to some fields of an item. Clearing SKU, Name or Unit
+// is refused; a present Tags replaces every tag, and clearing it or setting it
 // empty removes them. SellingPrice is the price as typed, as on NewItem.
 type Patch struct {
 	SKU          Change[string]
@@ -94,7 +94,7 @@ var (
 	skuRule         = fieldcheck.Rule{Label: "a SKU", MaxLen: 64, Required: true}
 	nameRule        = fieldcheck.Rule{Label: "a name", MaxLen: 200, Required: true}
 	descriptionRule = fieldcheck.Rule{Label: "a description", MaxLen: 2000, AllowsLines: true}
-	unitRule        = fieldcheck.Rule{Label: "a unit", MaxLen: 50}
+	unitRule        = fieldcheck.Rule{Label: "a unit", MaxLen: 50, Required: true}
 	categoryRule    = fieldcheck.Rule{Label: "a category", MaxLen: 100}
 )
 

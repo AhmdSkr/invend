@@ -75,10 +75,10 @@ type Items struct{ db *db.DB }
 
 func NewItems(d *db.DB) *Items { return &Items{db: d} }
 
-// Create stores a new item at version 1. Every field is checked: SKU and
-// name are required, trimmed, 1 to 64 and 1 to 200 characters; description
-// is up to 2,000 with line breaks and tabs; unit and category are up to 50
-// and 100; up to 20 tags of 1 to 50 characters with no comma, none the same
+// Create stores a new item at version 1. Every field is checked: SKU, name
+// and unit are required, trimmed, 1 to 64, 1 to 200 and 1 to 50
+// characters; description is up to 2,000 with line breaks and tabs;
+// category is up to 100; up to 20 tags of 1 to 50 characters with no comma, none the same
 // as another ignoring ASCII case; and the price is read in the stored
 // currency. Text is trimmed, must be valid UTF-8 and hold no control
 // character, and lengths count code points. Every refused field is reported
@@ -133,7 +133,7 @@ func (s *Items) Create(ctx context.Context, who audit.Actor, in NewItem) (Item, 
 			sku,
 			name,
 			nullText(description),
-			nullText(unit),
+			unit,
 			nullText(category),
 			price,
 			time.Now().UnixMilli(),
@@ -203,7 +203,7 @@ func (s *Items) Patch(ctx context.Context, who audit.Actor, id int64, p Patch, v
 		// the version and keeps the old tags in the history before they
 		// are rewritten below.
 		res, err := tx.ExecContext(ctx, updateItemSQL,
-			next.SKU, next.Name, nullText(next.Description), nullText(next.Unit), nullText(next.Category),
+			next.SKU, next.Name, nullText(next.Description), next.Unit, nullText(next.Category),
 			next.SellingPrice, time.Now().UnixMilli(), id, version,
 		)
 		if err != nil {

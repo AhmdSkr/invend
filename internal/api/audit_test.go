@@ -126,7 +126,7 @@ func TestItemRoutesRecordWhoActed(t *testing.T) {
 				}
 			}
 
-			rec := send(http.MethodPost, "/api/v1/items", "application/json", `{"sku":"A","name":"Lamp"}`, "")
+			rec := send(http.MethodPost, "/api/v1/items", "application/json", `{"sku":"A","name":"Lamp","unit":"pcs"}`, "")
 			wantStatus(t, rec, http.StatusCreated)
 			id := f.itemIDBySKU("A")
 			check(t, id, "item.create")

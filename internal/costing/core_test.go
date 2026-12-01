@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"math"
+	"math/big"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -48,7 +49,7 @@ func TestLineCost(t *testing.T) {
 }
 
 func TestLineCostNamesOneLimitOnly(t *testing.T) {
-	errs := []error{ErrInvalidQuantity, ErrInvalidUnitCost, ErrUnitCostLimit, ErrLineValueLimit, ErrQuantityLimit, ErrValueLimit}
+	errs := []error{ErrInvalidQuantity, ErrInvalidUnitCost, ErrUnitCostLimit, ErrLineValueLimit, ErrQuantityLimit, ErrValueLimit, ErrInvalidValue, ErrNotEnoughStock}
 	_, err := LineCost(MaxQuantity, MaxUnitCost)
 	for _, e := range errs {
 		if got, want := errors.Is(err, e), e == ErrLineValueLimit; got != want {
@@ -128,6 +129,89 @@ func TestWorkedExample(t *testing.T) {
 	}
 }
 
+func TestTakeOutgoing(t *testing.T) {
+	// Taking all but one of the largest quantity at the largest value: the
+	// product passes 64 bits, and the answer is checked with math/big.
+	bigCost := roundHalfUpBig(MaxQuantity-1, MaxValue, MaxQuantity)
+	tests := []struct {
+		name     string
+		stock    Stock
+		quantity int64
+		want     Stock
+		wantCost int64
+		wantErr  error
+	}{
+		{name: "taking all of the stock costs exactly its value", stock: Stock{Quantity: 7, Value: 7400}, quantity: 7, want: Stock{}, wantCost: 7400},
+		{name: "taking all of a stock that does not divide evenly", stock: Stock{Quantity: 3, Value: 1000}, quantity: 3, want: Stock{}, wantCost: 1000},
+		{name: "one unit", stock: Stock{Quantity: 7, Value: 7400}, quantity: 1, want: Stock{Quantity: 6, Value: 6343}, wantCost: 1057},
+		{name: "exactly a half rounds up", stock: Stock{Quantity: 2, Value: 3}, quantity: 1, want: Stock{Quantity: 1, Value: 1}, wantCost: 2},
+		{name: "just under a half rounds down", stock: Stock{Quantity: 1_000_000_000, Value: 499_999_999}, quantity: 1, want: Stock{Quantity: 999_999_999, Value: 499_999_999}, wantCost: 0},
+		{name: "stock worth nothing costs nothing", stock: Stock{Quantity: 5}, quantity: 2, want: Stock{Quantity: 3}, wantCost: 0},
+		{name: "a product past 64 bits is exact", stock: Stock{Quantity: MaxQuantity, Value: MaxValue}, quantity: MaxQuantity - 1, want: Stock{Quantity: 1, Value: MaxValue - bigCost}, wantCost: bigCost},
+		{name: "more than is on hand", stock: Stock{Quantity: 2, Value: 300}, quantity: 3, wantErr: ErrNotEnoughStock},
+		{name: "nothing on hand", stock: Stock{}, quantity: 1, wantErr: ErrNotEnoughStock},
+		{name: "a negative quantity on hand", stock: Stock{Quantity: -1, Value: 5}, quantity: 1, wantErr: ErrNotEnoughStock},
+		{name: "a negative value on hand", stock: Stock{Quantity: 2, Value: -1}, quantity: 1, wantErr: ErrInvalidValue},
+		{name: "a quantity of 0", stock: Stock{Quantity: 2, Value: 300}, quantity: 0, wantErr: ErrInvalidQuantity},
+		{name: "a negative quantity", stock: Stock{Quantity: 2, Value: 300}, quantity: -1, wantErr: ErrInvalidQuantity},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, cost, err := TakeOutgoing(tt.stock, tt.quantity)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("TakeOutgoing(%+v, %d) error = %v; want %v", tt.stock, tt.quantity, err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				// A refusal hands the stock back as it was.
+				tt.want = tt.stock
+			}
+			if got != tt.want || cost != tt.wantCost {
+				t.Errorf("TakeOutgoing(%+v, %d) = %+v, %d; want %+v, %d", tt.stock, tt.quantity, got, cost, tt.want, tt.wantCost)
+			}
+		})
+	}
+}
+
+func TestWorkedExampleOutgoing(t *testing.T) {
+	steps := []struct {
+		name     string
+		quantity int64
+		wantCost int64
+		want     Stock
+	}{
+		{name: "take 2", quantity: 2, wantCost: 2114, want: Stock{Quantity: 5, Value: 5286}},
+		{name: "take 3", quantity: 3, wantCost: 3172, want: Stock{Quantity: 2, Value: 2114}},
+		{name: "take the last 2", quantity: 2, wantCost: 2114, want: Stock{}},
+	}
+	s := Stock{Quantity: 7, Value: 7400}
+	var total int64
+	for _, step := range steps {
+		got, cost, err := TakeOutgoing(s, step.quantity)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got != step.want || cost != step.wantCost {
+			t.Fatalf("%s: %+v, %d; want %+v, %d", step.name, got, cost, step.want, step.wantCost)
+		}
+		s = got
+		total += cost
+	}
+	if total != 7400 {
+		t.Errorf("the costs sum to %d; want 7400", total)
+	}
+}
+
+// roundHalfUpBig works out q x v / n rounded half up with math/big, to check
+// the 128-bit arithmetic against.
+func roundHalfUpBig(q, v, n int64) int64 {
+	num := new(big.Int).Mul(big.NewInt(q), big.NewInt(v))
+	quo, rem := new(big.Int).QuoRem(num, big.NewInt(n), new(big.Int))
+	if rem.Mul(rem, big.NewInt(2)).Cmp(big.NewInt(n)) >= 0 {
+		quo.Add(quo, big.NewInt(1))
+	}
+	return quo.Int64()
+}
+
 func TestAverage(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -181,6 +265,33 @@ func TestMulChecked(t *testing.T) {
 			got, ok := mulChecked(tt.a, tt.b)
 			if got != tt.want || ok != tt.wantOK {
 				t.Errorf("mulChecked(%d, %d) = %d, %t; want %d, %t", tt.a, tt.b, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestMulDivRound(t *testing.T) {
+	tests := []struct {
+		name    string
+		a, b, c int64
+		want    int64
+		wantOK  bool
+	}{
+		{name: "exact", a: 3, b: 10, c: 5, want: 6, wantOK: true},
+		{name: "exactly a half rounds up", a: 1, b: 3, c: 2, want: 2, wantOK: true},
+		{name: "just under a half rounds down", a: 1, b: 499_999_999, c: 1_000_000_000, want: 0, wantOK: true},
+		{name: "a product past 64 bits", a: 1 << 32, b: 1 << 32, c: 1 << 4, want: 1 << 60, wantOK: true},
+		{name: "a quotient past 64 bits", a: math.MaxInt64, b: math.MaxInt64, c: 1, wantOK: false},
+		{name: "a quotient past int64", a: math.MaxInt64, b: 2, c: 1, wantOK: false},
+		{name: "rounding up passes int64", a: 1<<32 - 1, b: 1<<32 + 1, c: 2, wantOK: false},
+		{name: "a divisor of 0", a: 1, b: 1, c: 0, wantOK: false},
+		{name: "negative operand", a: -1, b: 5, c: 1, wantOK: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := mulDivRound(tt.a, tt.b, tt.c)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("mulDivRound(%d, %d, %d) = %d, %t; want %d, %t", tt.a, tt.b, tt.c, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

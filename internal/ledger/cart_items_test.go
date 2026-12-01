@@ -58,10 +58,10 @@ func TestSearchItems(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []CartItem{
-			{ID: 1, SKU: "A", Name: "Item A", Quantity: 3, Value: 3000},
-			{ID: 2, SKU: "B", Name: "Item B"},
+			{ID: 1, SKU: "A", Name: "Item A", Unit: "pcs", Quantity: 3, Value: 3000},
+			{ID: 2, SKU: "B", Name: "Item B", Unit: "pcs"},
 			{ID: 4, SKU: "WID_1", Name: "Widget 100%", Unit: "box", Quantity: 2, Value: 300},
-			{ID: 5, SKU: "WIDX", Name: "Widget plain"},
+			{ID: 5, SKU: "WIDX", Name: "Widget plain", Unit: "pcs"},
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("SearchItems = %+v, want %+v", got, want)
@@ -114,9 +114,9 @@ func TestItemBySKU(t *testing.T) {
 		want    CartItem
 		wantErr error
 	}{
-		{"exact", "A", CartItem{ID: 1, SKU: "A", Name: "Item A", Quantity: 4, Value: 1000}, nil},
-		{"ignoring ASCII case", "a", CartItem{ID: 1, SKU: "A", Name: "Item A", Quantity: 4, Value: 1000}, nil},
-		{"never bought has no stock", "B", CartItem{ID: 2, SKU: "B", Name: "Item B"}, nil},
+		{"exact", "A", CartItem{ID: 1, SKU: "A", Name: "Item A", Unit: "pcs", Quantity: 4, Value: 1000}, nil},
+		{"ignoring ASCII case", "a", CartItem{ID: 1, SKU: "A", Name: "Item A", Unit: "pcs", Quantity: 4, Value: 1000}, nil},
+		{"never bought has no stock", "B", CartItem{ID: 2, SKU: "B", Name: "Item B", Unit: "pcs"}, nil},
 		{"a substring is not a match", "Item", CartItem{}, ErrNoItem},
 		{"an archived item is not found", "C", CartItem{}, ErrNoItem},
 		{"too long", strings.Repeat("a", 201), CartItem{}, ErrSearchTooLong},
@@ -142,13 +142,63 @@ func TestCartItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []CartItem{
-		{ID: 1, SKU: "A", Name: "Item A", Quantity: 2, Value: 200},
-		{ID: 3, SKU: "C", Name: "Item C", IsArchived: true},
+		{ID: 1, SKU: "A", Name: "Item A", Unit: "pcs", Quantity: 2, Value: 200},
+		{ID: 3, SKU: "C", Name: "Item C", Unit: "pcs", IsArchived: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("CartItems = %+v, want %+v: by ID, archived kept, an unknown ID left out", got, want)
 	}
 	if none, err := s.CartItems(t.Context(), nil); err != nil || none == nil || len(none) != 0 {
 		t.Errorf("CartItems(nil) = %#v, %v; want an empty list", none, err)
+	}
+}
+
+func TestCartItemsCarryTheListedPrice(t *testing.T) {
+	d, s := openShop(t)
+	exec(t, d, "UPDATE items SET selling_price = 1250 WHERE id = 1")
+	exec(t, d, "UPDATE items SET selling_price = 0 WHERE id = 2")
+	price := func(items []CartItem, id int64) *int64 {
+		for _, it := range items {
+			if it.ID == id {
+				return it.Price
+			}
+		}
+		t.Fatalf("item %d is missing from %+v", id, items)
+		return nil
+	}
+	tests := []struct {
+		name string
+		read func() ([]CartItem, error)
+	}{
+		{"search", func() ([]CartItem, error) { return s.SearchItems(t.Context(), "", 10) }},
+		{"by ID", func() ([]CartItem, error) { return s.CartItems(t.Context(), []int64{1, 2, 3}) }},
+		{"by SKU", func() ([]CartItem, error) {
+			var items []CartItem
+			for _, sku := range []string{"A", "B", "C"} {
+				it, err := s.ItemBySKU(t.Context(), sku)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, it)
+			}
+			return items, nil
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := tt.read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p := price(items, 1); p == nil || *p != 1250 {
+				t.Errorf("price of A = %v, want 1250", p)
+			}
+			if p := price(items, 2); p == nil || *p != 0 {
+				t.Errorf("price of B = %v, want 0: a price of 0 is a price", p)
+			}
+			if p := price(items, 3); p != nil {
+				t.Errorf("price of C = %v, want none", *p)
+			}
+		})
 	}
 }

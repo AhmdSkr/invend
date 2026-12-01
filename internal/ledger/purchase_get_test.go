@@ -166,7 +166,7 @@ func TestGetShowsEachLinesItemUnitAsItIsNow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Lines) != 2 || got.Lines[0].ItemUnit != "box" || got.Lines[1].ItemUnit != "" {
-		t.Errorf("units = %+v, want box for the changed unit and none for an item without one", got.Lines)
+	if len(got.Lines) != 2 || got.Lines[0].ItemUnit != "box" {
+		t.Errorf("units = %+v, want box for the changed unit", got.Lines)
 	}
 }

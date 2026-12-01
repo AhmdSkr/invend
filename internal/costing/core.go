@@ -1,16 +1,22 @@
-// Package costing works out what incoming goods cost and what stock on hand
-// is worth. It is arithmetic only: it takes numbers in and gives numbers out,
+// Package costing works out what incoming and outgoing goods cost and what
+// stock on hand is worth. It is arithmetic only: it takes numbers in and gives numbers out,
 // with no database and no I/O.
 //
 // Every number is a whole number of the currency's minor unit (or of units, for
-// quantities). The steps, in order, for one incoming line:
+// quantities). The steps, in order, for one incoming line (1 to 3) and one
+// outgoing line (4 and 5):
 //
 //  1. The line's cost is quantity x unit cost, checked for overflow and
 //     refused over MaxLineValue (LineCost).
 //  2. The new Q is Q + quantity, refused over MaxQuantity (AddIncoming).
 //  3. The new V is V + the line's cost, refused over MaxValue (AddIncoming).
 //     A cost of 0 adds nothing to V.
-//  4. The average, for display only, is V divided by Q in minor units,
+//  4. The outgoing line's cost is quantity x V divided by Q, formed in 128
+//     bits and rounded half up once; a line that takes all of Q costs
+//     exactly V. A quantity over Q is refused (TakeOutgoing).
+//  5. The new Q is Q - quantity and the new V is V - the line's cost
+//     (TakeOutgoing).
+//  6. The average, for display only, is V divided by Q in minor units,
 //     rounded half up (Average). It is never stored.
 //
 // Arithmetic never wraps: where a result does not fit, the answer is an error.
@@ -44,6 +50,8 @@ var (
 	ErrLineValueLimit  = errors.New("the line's cost is over its limit")
 	ErrQuantityLimit   = errors.New("the quantity on hand would be over its limit")
 	ErrValueLimit      = errors.New("the value on hand would be over its limit")
+	ErrInvalidValue    = errors.New("a value on hand is not negative")
+	ErrNotEnoughStock  = errors.New("the quantity is more than is on hand")
 )
 
 // Stock is what an item has on hand: Quantity (Q) units, worth Value (V) in
@@ -101,7 +109,39 @@ func AddIncoming(s Stock, quantity, unitCost int64) (Stock, error) {
 	return Stock{Quantity: newQuantity, Value: newValue}, nil
 }
 
-// Average is step 4: the cost of one unit on hand, V divided by Q, in minor
+// TakeOutgoing takes quantity units out of stock s, running steps 4 and 5 in
+// order, and returns the new stock and the line's cost. A quantity below 1 is
+// refused (ErrInvalidQuantity), as is one over Q, which includes any quantity
+// when Q is 0 (ErrNotEnoughStock), and a negative V (ErrInvalidValue). On any
+// error s comes back unchanged.
+func TakeOutgoing(s Stock, quantity int64) (Stock, int64, error) {
+	if quantity < 1 {
+		return s, 0, fmt.Errorf("%w: got %d", ErrInvalidQuantity, quantity)
+	}
+	if quantity > s.Quantity {
+		return s, 0, fmt.Errorf("%w: %d taken out of %d on hand", ErrNotEnoughStock, quantity, s.Quantity)
+	}
+	if s.Value < 0 {
+		return s, 0, fmt.Errorf("%w: got %d", ErrInvalidValue, s.Value)
+	}
+
+	// Step 4: the line's cost. Taking all of Q costs exactly V; otherwise
+	// quantity x V / Q, rounded half up once.
+	cost := s.Value
+	if quantity < s.Quantity {
+		var ok bool
+		cost, ok = mulDivRound(quantity, s.Value, s.Quantity)
+		if !ok {
+			return s, 0, fmt.Errorf("%w: %d x %d / %d does not fit", ErrLineValueLimit, quantity, s.Value, s.Quantity)
+		}
+	}
+
+	// Step 5: the new Q and the new V. The cost is never more than V, since
+	// quantity is never more than Q.
+	return Stock{Quantity: s.Quantity - quantity, Value: s.Value - cost}, cost, nil
+}
+
+// Average is step 6: the cost of one unit on hand, V divided by Q, in minor
 // units rounded half up. It is for display only. With no stock (Q is 0) there
 // is no average, and ok is false.
 func Average(s Stock) (minor int64, ok bool) {
@@ -129,6 +169,31 @@ func mulChecked(a, b int64) (int64, bool) {
 		return 0, false
 	}
 	return int64(lo), true
+}
+
+// mulDivRound returns a x b / c rounded half up, for non-negative a and b and
+// c of at least 1, and false when the answer does not fit in an int64. The
+// product is formed in 128 bits, so it may pass 64 bits on the way.
+func mulDivRound(a, b, c int64) (int64, bool) {
+	negative := a < 0 || b < 0
+	if negative || c < 1 {
+		return 0, false
+	}
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	// Div64 panics when the quotient would not fit in 64 bits, which is when
+	// hi is c or more.
+	if hi >= uint64(c) {
+		return 0, false
+	}
+	quo, rem := bits.Div64(hi, lo, uint64(c))
+	if quo > math.MaxInt64 {
+		return 0, false
+	}
+	// Half or more of c left over rounds up, as in Average.
+	if rem < uint64(c)-rem {
+		return int64(quo), true
+	}
+	return addChecked(int64(quo), 1)
 }
 
 // addChecked returns a + b for non-negative a and b, and false when the sum
