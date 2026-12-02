@@ -1,0 +1,649 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/ledger"
+)
+
+// The history of a purchase or a sale is shown as an item's is: its versions
+// newest first, a page at a time, and each version on a page of its own,
+// read-only. Only what the ledger records is shown, and a sale's cost never.
+
+// documentKind is what the history pages call purchases or sales.
+type documentKind struct {
+	// Noun names one in a sentence, Label in a heading, and Plural is the
+	// section's name.
+	Noun   string
+	Label  string
+	Plural string
+	// path is the list, and number writes one's number as the pages do.
+	path   string
+	number func(id int64) string
+}
+
+var (
+	purchaseDocs = documentKind{Noun: "purchase", Label: "Purchase", Plural: "Purchases", path: purchasesPath, number: purchaseNumber}
+	saleDocs     = documentKind{Noun: "sale", Label: "Sale", Plural: "Sales", path: salesPath, number: saleNumber}
+)
+
+// document is one purchase or sale.
+type document struct {
+	documentKind
+	ID int64
+}
+
+// Number is the document's number as the pages show it.
+func (d document) Number() string { return d.number(d.ID) }
+
+// Href is the document's live receipt.
+func (d document) Href() string { return d.path + "/" + strconv.FormatInt(d.ID, 10) }
+
+// HistoryHref is the document's history.
+func (d document) HistoryHref() string { return d.Href() + "/history" }
+
+// ListHref is the list the document is in.
+func (d document) ListHref() string { return d.path }
+
+// versionHref is the page of the document's version n.
+func (d document) versionHref(n int64) string {
+	return d.HistoryHref() + "/" + strconv.FormatInt(n, 10)
+}
+
+// section is the sidebar entry the document's pages sit under.
+func (d document) section() string { return strings.TrimPrefix(d.path, "/") }
+
+// documentVersion is what a history row needs of a version of a purchase or
+// a sale. live holds the lines live at it by line number. purchase or sale
+// is the document as the version held it, the other nil.
+type documentVersion struct {
+	number   int64
+	at       time.Time
+	action   *catalog.VersionAction
+	recostBy *ledger.RecostBy
+	header   []ledger.FieldChange
+	lines    []ledger.LineChange
+	live     map[int64]documentLine
+	purchase *ledger.Purchase
+	sale     *ledger.Sale
+}
+
+// documentLine is a line as one version held it. amount is its unit cost on
+// a purchase and its unit price on a sale.
+type documentLine struct {
+	unit     string
+	quantity int64
+	amount   int64
+}
+
+func versionOfPurchase(v ledger.PurchaseVersion) documentVersion {
+	live := make(map[int64]documentLine, len(v.Purchase.Lines))
+	for _, l := range v.Purchase.Lines {
+		live[l.LineNo] = documentLine{unit: l.ItemUnit, quantity: l.Quantity, amount: l.UnitCost}
+	}
+	return documentVersion{
+		number: v.Purchase.Version, at: v.Purchase.UpdatedAt, action: v.Action, recostBy: v.RecostBy,
+		header: v.Header, lines: v.Lines, live: live, purchase: &v.Purchase,
+	}
+}
+
+func versionOfSale(v ledger.SaleVersion) documentVersion {
+	live := make(map[int64]documentLine, len(v.Sale.Lines))
+	for _, l := range v.Sale.Lines {
+		live[l.LineNo] = documentLine{unit: l.ItemUnit, quantity: l.Quantity, amount: l.UnitPrice}
+	}
+	return documentVersion{
+		number: v.Sale.Version, at: v.Sale.UpdatedAt, action: v.Action, recostBy: v.RecostBy,
+		header: v.Header, lines: v.Lines, live: live, sale: &v.Sale,
+	}
+}
+
+func purchaseVersions(versions []ledger.PurchaseVersion) []documentVersion {
+	out := make([]documentVersion, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, versionOfPurchase(v))
+	}
+	return out
+}
+
+func saleVersions(versions []ledger.SaleVersion) []documentVersion {
+	out := make([]documentVersion, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, versionOfSale(v))
+	}
+	return out
+}
+
+// readVersions reads a page of a document's versions, newest first, and how
+// many it has in all.
+type readVersions func(ctx context.Context, offset, limit int) ([]documentVersion, int, error)
+
+// readVersion reads version n of a document, the one before it or nil, and
+// the document's current version.
+type readVersion func(ctx context.Context, n int64) (documentVersion, *documentVersion, int64, error)
+
+// purchaseHistory shows a page of the versions of the purchase in the path.
+func (s *site) purchaseHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.purchaseID(w, r)
+	if !ok {
+		return
+	}
+	s.showDocumentHistory(w, r, document{documentKind: purchaseDocs, ID: id},
+		func(ctx context.Context, offset, limit int) ([]documentVersion, int, error) {
+			versions, total, err := s.purchases.Versions(ctx, id, offset, limit)
+			return purchaseVersions(versions), total, err
+		})
+}
+
+// saleHistory shows a page of the versions of the sale in the path.
+func (s *site) saleHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.saleID(w, r)
+	if !ok {
+		return
+	}
+	s.showDocumentHistory(w, r, document{documentKind: saleDocs, ID: id},
+		func(ctx context.Context, offset, limit int) ([]documentVersion, int, error) {
+			versions, total, err := s.sales.Versions(ctx, id, offset, limit)
+			return saleVersions(versions), total, err
+		})
+}
+
+// purchaseVersion shows version n of the purchase in the path.
+func (s *site) purchaseVersion(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.purchaseID(w, r)
+	if !ok {
+		return
+	}
+	s.showDocumentVersion(w, r, document{documentKind: purchaseDocs, ID: id},
+		func(ctx context.Context, n int64) (documentVersion, *documentVersion, int64, error) {
+			cur, prev, latest, err := s.purchases.Version(ctx, id, n)
+			if err != nil {
+				return documentVersion{}, nil, 0, err
+			}
+			if prev == nil {
+				return versionOfPurchase(cur), nil, latest, nil
+			}
+			before := versionOfPurchase(*prev)
+			return versionOfPurchase(cur), &before, latest, nil
+		})
+}
+
+// saleVersion shows version n of the sale in the path.
+func (s *site) saleVersion(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.saleID(w, r)
+	if !ok {
+		return
+	}
+	s.showDocumentVersion(w, r, document{documentKind: saleDocs, ID: id},
+		func(ctx context.Context, n int64) (documentVersion, *documentVersion, int64, error) {
+			cur, prev, latest, err := s.sales.Version(ctx, id, n)
+			if err != nil {
+				return documentVersion{}, nil, 0, err
+			}
+			if prev == nil {
+				return versionOfSale(cur), nil, latest, nil
+			}
+			before := versionOfSale(*prev)
+			return versionOfSale(cur), &before, latest, nil
+		})
+}
+
+// isUnknownDocument says err is a purchase, sale or version that does not
+// exist.
+func isUnknownDocument(err error) bool {
+	isUnknownPurchase := errors.Is(err, ledger.ErrNoPurchase)
+	isUnknownSale := errors.Is(err, ledger.ErrNoSale)
+	isUnknownVersion := errors.Is(err, ledger.ErrNoVersion)
+	return isUnknownPurchase || isUnknownSale || isUnknownVersion
+}
+
+// showDocumentHistory shows a page of d's versions, newest first, to any
+// signed-in user, as itemHistory shows an item's: each page reads one
+// version more than it shows, so its last row is compared with the version
+// before it, and htmx turning pages gets the list alone.
+func (s *site) showDocumentHistory(w http.ResponseWriter, r *http.Request, d document, read readVersions) {
+	ctx := r.Context()
+	// The first page is read straight away: its count places the pager, and
+	// its first row is the document as it is now.
+	versions, total, err := read(ctx, 0, tablePageSize+1)
+	if isUnknownDocument(err) {
+		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(versions) == 0 {
+		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+		return
+	}
+	current := versions[0]
+	p := documentHistoryPage{
+		viewer:      viewerOf(ctx),
+		Doc:         d,
+		Latest:      current.number,
+		LastChanged: sinceText(time.Now(), current.madeAt()),
+		Pager:       newPager(r, historyTable, total),
+	}
+	if p.Pager.Offset() > 0 {
+		if versions, _, err = read(ctx, p.Pager.Offset(), p.Pager.Limit()+1); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	var older *documentVersion
+	if len(versions) > tablePageSize {
+		older = &versions[tablePageSize]
+		versions = versions[:tablePageSize]
+	}
+	data, err := s.loadDocumentData(ctx, versions, p.IsRoot)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p.Rows = documentRows(d, versions, older, data)
+	s.showTables(w, r, http.StatusOK, p, historyTable)
+}
+
+// showDocumentVersion shows version n of d, read-only, to any signed-in user. An
+// unknown document, or a version not recorded, is not found.
+func (s *site) showDocumentVersion(w http.ResponseWriter, r *http.Request, d document, read readVersion) {
+	n, ok := s.versionNumber(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	cur, prev, latest, err := read(ctx, n)
+	if isUnknownDocument(err) {
+		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data, err := s.loadDocumentData(ctx, []documentVersion{cur}, viewerOf(ctx).IsRoot)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p := documentVersionPage{
+		viewer:      viewerOf(ctx),
+		Doc:         d,
+		Number:      n,
+		Latest:      latest,
+		Row:         documentVersionRow(d, cur, prev, data),
+		HistoryHref: historyAt(d.Href(), n, latest),
+		Is58:        r.URL.Query().Get("paper") == "58",
+	}
+	if cur.purchase != nil {
+		p.Purchase = &purchaseReceipt{prices: data.Money, Purchase: *cur.purchase, Version: n}
+	}
+	if cur.sale != nil {
+		p.Sale = &saleReceipt{prices: data.Money, Sale: *cur.sale, Version: n}
+	}
+	if prev != nil {
+		p.PrevHref = d.versionHref(n - 1)
+	}
+	if n < latest {
+		p.NextHref = d.versionHref(n + 1)
+	}
+	s.show(w, r, http.StatusOK, p)
+}
+
+// loadDocumentData reads what rows of versions name, for a viewer who is
+// root or not: the names of the users who made them, and the stored
+// currency for their money. A re-costing's own maker is never named.
+func (s *site) loadDocumentData(ctx context.Context, versions []documentVersion, root bool) (feedData, error) {
+	userIDs := []int64{}
+	for _, v := range versions {
+		if v.action != nil {
+			userIDs = append(userIDs, v.action.UserID)
+		}
+	}
+	return s.loadMakerData(ctx, userIDs, root)
+}
+
+// madeAt is when v was made: its action's time, the time of the action whose
+// re-costing made it, or the document's own when neither was recorded.
+func (v documentVersion) madeAt() time.Time {
+	switch {
+	case v.action != nil:
+		return v.action.At
+	case v.recostBy != nil:
+		return v.recostBy.Action.At
+	}
+	return v.at
+}
+
+// documentHistoryPage lists one purchase's or sale's versions, newest first,
+// a page at a time. Latest is the current version, and LastChanged says how
+// long ago it was made.
+type documentHistoryPage struct {
+	viewer
+	Doc         document
+	Latest      int64
+	LastChanged string
+	Rows        []documentRow
+	Pager       pager
+}
+
+func (documentHistoryPage) templateName() string { return "document-history" }
+func (p documentHistoryPage) Title() string {
+	return "History of " + p.Doc.Noun + " " + p.Doc.Number()
+}
+func (p documentHistoryPage) Section() string { return p.Doc.section() }
+
+// NeverChanged says the document has only the version it was made as.
+func (p documentHistoryPage) NeverChanged() bool { return p.Latest == 1 }
+
+// documentVersionPage shows one version of a purchase or a sale, read-only:
+// its receipt as the version held it, in Purchase or Sale, the other nil.
+// Row says who made it, how and when, and what it changed. PrevHref and
+// NextHref lead to the versions either side, empty where there is none.
+// HistoryHref is the history page that lists this version. Is58 lays the
+// receipt out for 58 mm paper.
+type documentVersionPage struct {
+	viewer
+	Doc         document
+	Number      int64
+	Latest      int64
+	Row         documentRow
+	PrevHref    string
+	NextHref    string
+	HistoryHref string
+	Purchase    *purchaseReceipt
+	Sale        *saleReceipt
+	Is58        bool
+}
+
+func (documentVersionPage) templateName() string { return "document-version" }
+func (p documentVersionPage) Title() string {
+	return "v" + strconv.FormatInt(p.Number, 10) + " of " + p.Doc.Noun + " " + p.Doc.Number()
+}
+func (p documentVersionPage) Section() string { return p.Doc.section() }
+
+// IsCurrent says this is the document's current version.
+func (p documentVersionPage) IsCurrent() bool { return p.Number == p.Latest }
+
+// PrevNumber and NextNumber are the versions either side of this one.
+func (p documentVersionPage) PrevNumber() int64 { return p.Number - 1 }
+func (p documentVersionPage) NextNumber() int64 { return p.Number + 1 }
+
+// documentRow is one version of a purchase or a sale: the feed's version
+// row, with the time the version voided the document, zero when it did not,
+// and the lines it added, removed or changed.
+type documentRow struct {
+	feedRow
+	VoidedAt time.Time
+	Lines    []lineChangeRow
+}
+
+// HasChanges says the version changed anything.
+func (r documentRow) HasChanges() bool {
+	return len(r.Changes) > 0 || !r.VoidedAt.IsZero() || len(r.Lines) > 0
+}
+
+// lineChangeRow is one line a version added, removed or changed. An added or
+// a removed line shows its quantity in Unit and its unit cost or price as
+// held, when IsShown; a changed one shows its Fields old to new. CostChanged
+// says a sale line was re-costed, and the cost itself is never shown.
+type lineChangeRow struct {
+	Title       string
+	SKU         string
+	Name        string
+	IsShown     bool
+	Quantity    int64
+	Unit        string
+	Amount      *shownPrice
+	Fields      []fieldChange
+	CostChanged bool
+}
+
+// lineTitles are the words for each kind of line change.
+var lineTitles = map[string]string{
+	ledger.LineAdded:   "Added",
+	ledger.LineRemoved: "Removed",
+	ledger.LineChanged: "Changed",
+}
+
+// causes are the words for the action that made a version.
+var causes = map[string]string{
+	"purchase.create": "Created",
+	"purchase.edit":   "Edited",
+	"purchase.void":   "Voided",
+	"sale.create":     "Created",
+}
+
+// recostCauses say which change of a purchase re-costed a sale.
+var recostCauses = map[string]string{
+	"purchase.edit": "the edit of",
+	"purchase.void": "the void of",
+}
+
+// headerLabels name the header fields a version changed.
+var headerLabels = map[string]string{
+	"supplier":  "Supplier",
+	"client":    "Client",
+	"reference": "Reference",
+	"note":      "Note",
+}
+
+// lineFieldLabels name the line fields a version changed.
+var lineFieldLabels = map[string]string{
+	"quantity":   "Quantity",
+	"unit_cost":  "Unit cost",
+	"unit_price": "Unit price",
+}
+
+// documentRows builds a document's history page from its versions, newest
+// first. olderOfLast is the version before the last one given, from the
+// next page, or nil when there is none.
+func documentRows(d document, versions []documentVersion, olderOfLast *documentVersion, data feedData) []documentRow {
+	rows := []documentRow{}
+	for i, v := range versions {
+		var prev *documentVersion
+		switch {
+		case i+1 < len(versions):
+			prev = &versions[i+1]
+		case olderOfLast != nil:
+			prev = olderOfLast
+		}
+		if prev != nil && prev.number != v.number-1 {
+			prev = nil
+		}
+		rows = append(rows, documentVersionRow(d, v, prev, data))
+	}
+	return rows
+}
+
+// documentVersionRow is version v of d, compared with prev, the version
+// before it, or nil for none. Who made it and how come from its action; a
+// version a re-costing made names the action whose cascade made it instead,
+// and no user.
+func documentVersionRow(d document, v documentVersion, prev *documentVersion, data feedData) documentRow {
+	n := v.number
+	tag := "v" + strconv.FormatInt(n, 10)
+	row := documentRow{
+		feedRow: feedRow{
+			Key:         tag,
+			At:          v.madeAt(),
+			Kind:        feedKindVersion,
+			ViewHref:    d.versionHref(n),
+			VersionTile: &versionTile{Version: n, Anchor: tag, Href: d.versionHref(n), Tone: toneEdit},
+			Changes:     []fieldChange{},
+			Effects:     []effectGroup{},
+		},
+		Lines: lineChangeRows(v, prev, data.Money),
+	}
+	switch {
+	case v.action != nil:
+		who := userName(data, v.action.UserID, data.Root)
+		row.Verb = []sentencePart{{Text: causeOf(v.action.Name) + " by "}, {Text: who.Name, Href: who.Href, Truncate: true}}
+		row.Via = viaLabel(v.action.Via)
+		row.ShowVia = v.action.Via != ""
+	case v.recostBy != nil:
+		row.Verb = recostSentence(*v.recostBy)
+	default:
+		row.Unrecorded = true
+		row.VersionTile.Tone = toneNone
+		row.Verb = []sentencePart{{Text: "Changed"}}
+		if n <= 1 {
+			row.Verb = []sentencePart{{Text: "Created"}}
+		}
+	}
+	row.ChangesFrom = n - 1
+	if n <= 1 {
+		row.Created = true
+		row.ChangesFrom = 0
+		row.VersionTile.Tone = toneCreated
+	}
+	for _, c := range v.header {
+		if c.Field == "voided_at" {
+			row.addVoided(c)
+			continue
+		}
+		label, ok := headerLabels[c.Field]
+		if !ok {
+			label = c.Field
+		}
+		row.Changes = appendText(row.Changes, label, c.Old, c.New)
+	}
+	row.Hint = documentHint(row)
+	row.Plain = tag + ": " + plainSentence(row.feedRow)
+	return row
+}
+
+// addVoided records c, a change of the time the document was voided: the
+// time, shown as the pages show times, or the text as recorded when it is
+// not one.
+func (r *documentRow) addVoided(c ledger.FieldChange) {
+	if c.New == "" {
+		r.Changes = append(r.Changes, fieldChange{Label: "Voided", Kind: changeInline, Old: c.Old, New: c.New})
+		return
+	}
+	at, err := time.Parse(time.RFC3339, c.New)
+	if err != nil {
+		r.Changes = append(r.Changes, fieldChange{Label: "Voided", Kind: changeText, New: c.New})
+		return
+	}
+	r.VoidedAt = at
+}
+
+// causeOf is the word for the action called name.
+func causeOf(name string) string {
+	if cause, ok := causes[name]; ok {
+		return cause
+	}
+	return "Changed"
+}
+
+// recostSentence names the action whose cascade re-costed a sale, linked to
+// the version of the document it made.
+func recostSentence(by ledger.RecostBy) []sentencePart {
+	cause, ok := recostCauses[by.Action.Name]
+	if !ok {
+		cause = "a change to"
+	}
+	kind := purchaseDocs
+	if by.Resource == "sales" {
+		kind = saleDocs
+	}
+	d := document{documentKind: kind, ID: by.ResourceID}
+	return []sentencePart{
+		{Text: "Re-cost by " + cause + " "},
+		{Text: d.Label + " " + d.Number(), Href: d.versionHref(by.Version)},
+	}
+}
+
+// lineChangeRows lists the lines v added, removed or changed, in line
+// order. An added line is shown as v holds it and a removed one as prev
+// held it; quantities carry the item's unit and money the stored currency.
+func lineChangeRows(v documentVersion, prev *documentVersion, money prices) []lineChangeRow {
+	out := []lineChangeRow{}
+	for _, c := range v.lines {
+		title, ok := lineTitles[c.Kind]
+		if !ok {
+			title = c.Kind
+		}
+		held, isHeld := v.live[c.LineNo]
+		if c.Kind == ledger.LineRemoved {
+			held, isHeld = documentLine{}, false
+			if prev != nil {
+				held, isHeld = prev.live[c.LineNo]
+			}
+		}
+		row := lineChangeRow{
+			Title: title, SKU: c.ItemSKU, Name: c.ItemName, Unit: held.unit,
+			Fields: []fieldChange{}, CostChanged: c.CostChanged,
+		}
+		if isHeld && c.Kind != ledger.LineChanged {
+			row.IsShown = true
+			row.Quantity = held.quantity
+			row.Amount = money.Money(held.amount)
+		}
+		for _, f := range c.Fields {
+			row.Fields = append(row.Fields, lineField(f, held.unit, money))
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// lineField is a change of a line's field: a quantity in unit, or money as
+// the pages show it.
+func lineField(f ledger.FieldChange, unit string, money prices) fieldChange {
+	label, ok := lineFieldLabels[f.Field]
+	if !ok {
+		label = f.Field
+	}
+	out := fieldChange{Label: label, Kind: changeInline, Old: f.Old, New: f.New}
+	switch f.Field {
+	case "quantity":
+		out.Old, out.New = quantityText(f.Old, unit), quantityText(f.New, unit)
+	case "unit_cost", "unit_price":
+		out.Old, out.New = moneyText(money, f.Old), moneyText(money, f.New)
+	}
+	return out
+}
+
+// quantityText is a quantity followed by its unit.
+func quantityText(quantity, unit string) string {
+	if quantity == "" || unit == "" {
+		return quantity
+	}
+	return quantity + noBreakSpace + unit
+}
+
+// moneyText is an amount the ledger wrote in the stored currency, as the
+// pages show money; as written when it can't be read back.
+func moneyText(money prices, amount string) string {
+	if amount == "" || money.setting == nil {
+		return amount
+	}
+	minorUnits, err := money.setting.Currency.Parse(amount)
+	if err != nil {
+		return amount
+	}
+	return priceText(money, &minorUnits)
+}
+
+// documentHint is a version row's few words: the header fields it changed,
+// whether it voided the document, and how many lines it touched.
+func documentHint(row documentRow) string {
+	parts := changeLabels(row.Changes)
+	if !row.VoidedAt.IsZero() {
+		parts = append(parts, "Voided")
+	}
+	if n := len(row.Lines); n > 0 {
+		parts = append(parts, counted(n, "line", "lines"))
+	}
+	return strings.Join(parts, ", ")
+}

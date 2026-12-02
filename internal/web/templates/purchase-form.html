@@ -1,8 +1,8 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "dialog-commands.js"}}" defer></script><script src="{{asset "combobox.js"}}" defer></script><script src="{{asset "cart.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}{{if .NamesTime}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}<script src="{{asset "dialog-commands.js"}}" defer></script><script src="{{asset "combobox.js"}}" defer></script><script src="{{asset "cart.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
-{{/* The new purchase form: the cart on the left, and on the right the
+{{/* The new purchase form, and the edit form of a purchase: the cart on the left, and on the right the
      details (supplier, reference and note) with Save and Cancel under them;
      on a narrow screen the cart comes first and the rest stacks below it. The
      cart is filled by script, so the page has no plain-form way to add a line.
@@ -17,7 +17,13 @@
      with the lines it was sent, drawn here by the same row the script clones,
      each saying why it was refused when it was; the key comes back with it.
      Nothing can be saved while no currency is set, so every control is
-     disabled then. */}}
+     disabled then.
+
+     The edit form is the same cart filled with the purchase as it is now. It
+     sends the version it was read at instead of a key, so a change made
+     meanwhile is refused rather than overwritten. Its lines show the item's
+     average cost on hand now alone (data-average-now): that stock already
+     holds the purchase, so an average after the line would count it twice. */}}
 <div class="w-full">
 {{template "currency-banner" .}}
 {{if and (not .HasCurrency) (not .NeedsCurrency)}}
@@ -35,13 +41,18 @@
 <div class="breadcrumbs text-sm mb-5">
   <ul>
     <li><a href="/purchases">Purchases</a></li>
+    {{if .IsNew}}
     <li>New purchase</li>
+    {{else}}
+    <li><a href="/purchases/{{.PurchaseID}}">{{purchaseNumber .PurchaseID}}</a></li>
+    <li>Edit</li>
+    {{end}}
   </ul>
 </div>
 
-<form method="post" action="/purchases/new" data-purchase-form data-lookup-url="{{.LookupPath}}"
+<form method="post" action="{{.Action}}" data-purchase-form data-lookup-url="{{.LookupPath}}"{{if not .IsNew}} data-average-now{{end}}
       data-currency-code="{{.CurrencyCode}}" data-currency-symbol="{{.CurrencySymbol}}" data-currency-exponent="{{.CurrencyExponent}}">
-  <input type="hidden" name="key" value="{{.Key}}">
+  {{if .IsNew}}<input type="hidden" name="key" value="{{.Key}}">{{else}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
 
     <section class="card bg-base-100 border border-base-300 shadow-sm lg:col-span-2" aria-label="Items bought">
@@ -119,8 +130,8 @@
       </section>
 
       <div class="flex flex-col gap-2">
-        <button type="submit" class="btn btn-primary btn-lg w-full" data-submit{{if not .HasCurrency}} disabled{{end}}>Save purchase</button>
-        <a href="/purchases" class="btn btn-ghost w-full">Cancel</a>
+        <button type="submit" class="btn btn-primary btn-lg w-full" data-submit{{if not .HasCurrency}} disabled{{end}}>{{if .IsNew}}Save purchase{{else}}Save changes{{end}}</button>
+        <a href="{{.CancelPath}}" class="btn btn-ghost w-full">Cancel</a>
       </div>
     </div>
   </div>
@@ -150,7 +161,8 @@
      whose item isn't known says so, with the text that was sent. The item cell
      is the table's flexible column (max-w-0 with w-full lets the other columns
      take what they need and the item the rest) and holds the SKU, the name,
-     the average cost and, when there is one, why the line was refused, all
+     the average cost (written by the server on an edit form, and by the
+     script on both) and, when there is one, why the line was refused, all
      wrapping inside it. Below sm the row is a card: a two-column grid with the
      item across the top and Remove at its right, then the two inputs, then the
      cost, each cell naming itself from its data-label (a ::before, so the
@@ -169,8 +181,8 @@
     {{else}}
     <span class="block font-mono" data-line-sku></span><span data-line-name></span>
     {{end}}
-    <p data-line-average data-label="Average cost" class="text-xs text-base-content/60 tabular-nums empty:hidden before:mr-1 before:content-['Avg'] max-sm:before:content-[attr(data-label)]"></p>
-    {{with .Reason}}<p class="text-xs text-error" data-line-reason>{{.}}</p>{{end}}
+    <p data-line-average data-label="Average cost" class="text-xs text-base-content/60 tabular-nums empty:hidden before:mr-1 before:content-['Avg'] max-sm:before:content-[attr(data-label)]">{{.Average}}</p>
+    {{with .Reason}}<p class="text-xs text-error" data-line-reason>{{template "message" .}}</p>{{end}}
   </td>
   <td role="cell" data-label="Quantity" class="text-right max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]"><div class="flex items-center justify-end"><input type="text" name="line_quantity[]" value="{{.Quantity}}" inputmode="numeric" autocomplete="off" aria-label="Quantity" class="input input-sm w-20 text-right tabular-nums max-sm:w-full{{if .Reason}} input-error{{end}}"><span data-line-unit class="max-w-40 shrink-0">{{template "unit" .Unit}}</span></div></td>
   <td role="cell" data-label="Unit cost" class="text-right max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]"><input type="text" name="line_cost[]" value="{{.Cost}}" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Unit cost" class="input input-sm w-28 text-right font-mono tabular-nums max-sm:w-full{{if .Reason}} input-error{{end}}"></td>

@@ -171,7 +171,7 @@
     <span class="block font-mono" data-line-sku></span><span data-line-name></span>
     {{end}}
     <p data-line-stock class="text-xs text-base-content/60">{{if .IsKnown}}{{.OnHand}}{{with .Unit}} <bdi dir="auto">{{.}}</bdi>{{end}} in stock{{end}}</p>
-    {{with .Reason}}<p class="text-xs text-error" data-line-reason>{{.}}</p>{{end}}
+    {{with .Reason}}<p class="text-xs text-error" data-line-reason>{{template "message" .}}</p>{{end}}
   </td>
   <td role="cell" data-label="Quantity" class="text-right max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]"><div class="flex items-center justify-end"><input type="text" name="line_quantity[]" value="{{.Quantity}}" inputmode="numeric" autocomplete="off" aria-label="Quantity" class="input input-sm w-20 text-right tabular-nums max-sm:w-full{{if .Reason}} input-error{{end}}"><span data-line-unit class="max-w-40 shrink-0">{{template "unit" .Unit}}</span></div></td>
   <td role="cell" data-label="Unit price" class="text-right max-sm:border-b-0 max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-base-content/60 max-sm:before:content-[attr(data-label)]"><input type="text" name="line_price[]" value="{{.Cost}}" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Unit price" class="input input-sm w-28 text-right font-mono tabular-nums max-sm:w-full{{if .Reason}} input-error{{end}}"></td>

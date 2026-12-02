@@ -157,7 +157,7 @@ func TestEveryKnownActionRecords(t *testing.T) {
 		"user.new_key": "users", "user.replace_key": "users", "user.reset_key": "users",
 		"item.create": "items", "item.edit": "items", "item.archive": "items", "item.unarchive": "items",
 		"item.set_image": "items", "item.remove_image": "items",
-		"purchase.create": "purchases",
+		"purchase.create": "purchases", "purchase.edit": "purchases", "purchase.void": "purchases",
 		"sale.create":     "sales",
 		"currency.update": "currency",
 	}
@@ -215,6 +215,70 @@ func TestRecorded_Effect(t *testing.T) {
 				t.Errorf("%d rows, want %d", n, want)
 			}
 		})
+	}
+}
+
+func TestRecorded_VersionedEffect(t *testing.T) {
+	tests := []struct {
+		name    string
+		effect  audit.VersionedEffect
+		want    string
+		wantErr error
+	}{
+		{"valid", audit.VersionedEffect{Effect: "sale.created", Resource: "sales", ResourceID: 9, Version: 1}, "sale.created|sales|9|1", nil},
+		{"a later version", audit.VersionedEffect{Effect: "sale.edited", Resource: "sales", ResourceID: 9, Version: 3}, "sale.edited|sales|9|3", nil},
+		{"version zero", audit.VersionedEffect{Effect: "sale.created", Resource: "sales", ResourceID: 9}, "", audit.ErrInvalidVersion},
+		{"a negative version", audit.VersionedEffect{Effect: "sale.created", Resource: "sales", ResourceID: 9, Version: -1}, "", audit.ErrInvalidVersion},
+		{"empty", audit.VersionedEffect{Resource: "sales", ResourceID: 9, Version: 1}, "", audit.ErrInvalidEffect},
+		{"too long", audit.VersionedEffect{Effect: strings.Repeat("e", 41), Resource: "sales", ResourceID: 9, Version: 1}, "", audit.ErrInvalidEffect},
+		{"no resource", audit.VersionedEffect{Effect: "sale.created", ResourceID: 9, Version: 1}, "", audit.ErrInvalidResource},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := openAudit(t)
+			tx := begin(t, d)
+			rec, err := audit.Record(t.Context(), tx, session, editItem)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := rec.VersionedEffect(t.Context(), tx, tt.effect); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				if n := count(t, tx, "system_audit"); n != 0 {
+					t.Errorf("%d rows, want 0", n)
+				}
+				return
+			}
+			var got string
+			err = tx.QueryRowContext(t.Context(),
+				"SELECT effect || '|' || resource || '|' || resource_id || '|' || version FROM system_audit").Scan(&got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("effect %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnEffectWithoutAVersionHoldsNone(t *testing.T) {
+	d := openAudit(t)
+	tx := begin(t, d)
+	rec, err := audit.Record(t.Context(), tx, session, editItem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.Effect(t.Context(), tx, "token.revoked", "tokens", 9); err != nil {
+		t.Fatal(err)
+	}
+	var version sql.NullInt64
+	if err := tx.QueryRowContext(t.Context(), "SELECT version FROM system_audit").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version.Valid {
+		t.Errorf("version %d, want NULL", version.Int64)
 	}
 }
 

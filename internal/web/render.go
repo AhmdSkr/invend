@@ -25,10 +25,8 @@ type renderer struct {
 // program at start rather than failing a request later.
 func newRenderer(fsys fs.FS, static *staticFiles) (*renderer, error) {
 	funcs := template.FuncMap{
-		"asset": static.url,
-		// Times show in UTC and say so: without script the browser cannot turn
-		// them into the reader's zone, and an unlabelled time would mislead.
-		"when":    func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04") + " UTC" },
+		"asset":   static.url,
+		"when":    when,
 		"rfc3339": func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		// The whole date and time, for a title over a shorter time.
 		"fullWhen": func(t time.Time) string { return t.UTC().Format("Monday 2 January 2006, 15:04") + " UTC" },
@@ -62,6 +60,11 @@ func newRenderer(fsys fs.FS, static *staticFiles) (*renderer, error) {
 	}
 	return r, nil
 }
+
+// when is a time as the pages show it, in UTC and saying so: without script
+// the browser cannot turn it into the reader's zone, and an unlabelled time
+// would mislead.
+func when(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04") + " UTC" }
 
 // render writes p with status. The page is rendered into a buffer first, so a
 // template error sends a plain 500 rather than half a page. The error is

@@ -1,0 +1,37 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "bar-title"}}{{.Doc.Plural}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script>{{end}}
+{{define "content"}}
+{{/* One purchase's or sale's versions, newest first: who made each and
+     how, or the purchase whose re-costing made it, when, and what it
+     changed. Where they were is never shown, nor what a sale's goods
+     cost. */}}
+<div class="breadcrumbs text-sm mb-2">
+  <ul>
+    <li><a href="{{.Doc.ListHref}}">{{.Doc.Plural}}</a></li>
+    <li><a href="{{.Doc.Href}}">{{.Doc.Number}}</a></li>
+    <li>History</li>
+  </ul>
+</div>
+<div class="mb-6 min-w-0">
+  <h2 class="text-2xl font-bold">{{.Doc.Label}} <span class="tabular-nums">{{.Doc.Number}}</span></h2>
+  <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
+    <span><span class="font-semibold text-base-content tabular-nums">{{.Pager.Total}}</span> {{if eq .Pager.Total 1}}version{{else}}versions{{end}} <span aria-hidden="true">·</span> {{if .NeverChanged}}made{{else}}last changed{{end}} {{.LastChanged}}</span>
+  </p>
+</div>
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="px-4 pt-4 pb-3 border-b border-base-300">
+    <h3 class="text-lg font-semibold">Version history</h3>
+    <p class="text-sm text-base-content/70">Every version of this {{.Doc.Noun}}, newest first. Who made a version and how is shown; where they were is not.</p>
+  </div>
+  <div id="table-history" class="scroll-mt-20">{{template "table-history" .}}</div>
+</div>
+{{end}}
+
+{{/* The versions and their pager, also answered alone to htmx turning
+     pages. A document never changed has one version and no pager. */}}
+{{define "table-history"}}
+{{template "document-list" .}}
+{{if .NeverChanged}}<p class="px-4 pb-4 pt-1 text-sm text-base-content/70">This {{.Doc.Noun}} has never been changed. Its next change will show here as <span class="font-mono">v2</span>.</p>
+{{else}}{{template "pager" .Pager}}{{end}}
+{{end}}

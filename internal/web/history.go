@@ -158,8 +158,12 @@ func (s *site) versionNumber(w http.ResponseWriter, r *http.Request) (int64, boo
 // versionInHistory is the history page that lists version n of item id,
 // whose current version is latest, at that version's row. Recorded
 // versions run unbroken up to the current one, so n's place is latest-n.
-func versionInHistory(id, n, latest int64) string {
-	u := url.URL{Path: itemPath(id) + "/history", Fragment: "v" + strconv.FormatInt(n, 10)}
+func versionInHistory(id, n, latest int64) string { return historyAt(itemPath(id), n, latest) }
+
+// historyAt is the history page of the item or document at path that lists
+// version n, whose current version is latest, at that version's row.
+func historyAt(path string, n, latest int64) string {
+	u := url.URL{Path: path + "/history", Fragment: "v" + strconv.FormatInt(n, 10)}
 	if page := (latest-n)/tablePageSize + 1; page > 1 {
 		u.RawQuery = url.Values{pageParam(historyTable): {strconv.FormatInt(page, 10)}}.Encode()
 	}
@@ -185,6 +189,13 @@ func (s *site) loadVersionData(ctx context.Context, versions []catalog.ItemVersi
 			userIDs = append(userIDs, v.Action.UserID)
 		}
 	}
+	return s.loadMakerData(ctx, userIDs, root)
+}
+
+// loadMakerData reads what rows made by the users userIDs name, for a viewer
+// who is root or not: those users' names, and the stored currency for the
+// rows' money.
+func (s *site) loadMakerData(ctx context.Context, userIDs []int64, root bool) (feedData, error) {
 	data := feedData{Root: root}
 	var err error
 	if data.Money, _, err = s.readPrices(ctx); err != nil {

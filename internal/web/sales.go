@@ -121,8 +121,23 @@ func (salePage) Section() string      { return "sales" }
 // IsVoided says the sale was voided.
 func (p salePage) IsVoided() bool { return !p.Sale.VoidedAt.IsZero() }
 
+// Receipt is the live receipt, as the receipt partial draws it.
+func (p salePage) Receipt() saleReceipt { return saleReceipt{prices: p.prices, Sale: p.Sale} }
+
+// saleReceipt is a sale's receipt as the receipt partial draws it. Version
+// is the past version it shows, 0 for the live receipt, which alone leads to
+// the history.
+type saleReceipt struct {
+	prices
+	Sale    ledger.Sale
+	Version int64
+}
+
+// IsLive says this is the live receipt rather than a past version's.
+func (p saleReceipt) IsLive() bool { return p.Version == 0 }
+
 // LiveLines are the lines not removed, in line order.
-func (p salePage) LiveLines() []ledger.SaleLine {
+func (p saleReceipt) LiveLines() []ledger.SaleLine {
 	lines := make([]ledger.SaleLine, 0, len(p.Sale.Lines))
 	for _, l := range p.Sale.Lines {
 		if l.RemovedAt.IsZero() {
@@ -133,15 +148,15 @@ func (p salePage) LiveLines() []ledger.SaleLine {
 }
 
 // LineAmount is a line's quantity times its unit price, as shown.
-func (p salePage) LineAmount(l ledger.SaleLine) *shownPrice { return p.Money(l.Quantity * l.UnitPrice) }
+func (p saleReceipt) LineAmount(l ledger.SaleLine) *shownPrice {
+	return p.Money(l.Quantity * l.UnitPrice)
+}
 
 // showSale shows the receipt of the sale in the path, laid out for 58 mm
 // paper when the address says paper=58.
 func (s *site) showSale(w http.ResponseWriter, r *http.Request) {
-	raw := r.PathValue("id")
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id < 1 || strconv.FormatInt(id, 10) != raw {
-		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+	id, ok := s.saleID(w, r)
+	if !ok {
 		return
 	}
 	sale, err := s.sales.Get(r.Context(), id)
@@ -159,4 +174,16 @@ func (s *site) showSale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.show(w, r, http.StatusOK, p)
+}
+
+// saleID reads the sale ID in the path, answering 404 for one that cannot
+// name a sale. Only the canonical form names one, as for purchaseID.
+func (s *site) saleID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	raw := r.PathValue("id")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != raw {
+		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+		return 0, false
+	}
+	return id, true
 }

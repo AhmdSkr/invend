@@ -14,6 +14,7 @@ import (
 
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
+	"github.com/AhmdSkr/invend/internal/costing"
 	"github.com/AhmdSkr/invend/internal/currency"
 	"github.com/AhmdSkr/invend/internal/ledger"
 )
@@ -203,6 +204,21 @@ var samplePages = []struct {
 		viewer: viewer{Username: "root"}, Is58: true,
 		Purchase: ledger.Purchase{ID: 8, CreatedAt: signedIn, VoidedAt: signedIn},
 	}, want: []string{"Voided", `href="/static/receipt-print-58.`}},
+	{name: "purchase with a refusal", page: purchasePage{
+		viewer:   viewer{Username: "root"},
+		Purchase: ledger.Purchase{ID: 9, CreatedAt: signedIn},
+		Toasts:   []toast{{Text: hostile, IsError: true}},
+	}, want: []string{toastStack, `href="/purchases/9/edit"`, `action="/purchases/9/void"`}},
+	{name: "purchase void to confirm", page: purchaseConfirmPage{
+		viewer:     viewer{Username: "root"},
+		PurchaseID: 7, IsVoid: true, Action: "/purchases/7/void",
+		Sent:     []sentField{{Name: "version", Value: "3"}},
+		Sales:    []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2000}},
+		AllSales: 1, Page: 1, Pages: 1,
+	}, want: []string{
+		"Void purchase #0007 · Invend", `action="/purchases/7/void"`, "<li>Void</li>", "Voiding this purchase re-costs 1 later sale.",
+		`href="/purchases/7" class="btn btn-ghost">Cancel</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+	}},
 	{name: "sales", page: salesPage{
 		viewer: viewer{Username: hostile},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},
@@ -244,12 +260,66 @@ var samplePages = []struct {
 		viewer: viewer{Username: "root"}, Is58: true,
 		Sale: ledger.Sale{ID: 8, CreatedAt: signedIn, VoidedAt: signedIn},
 	}, want: []string{"Voided", `href="/static/receipt-print-58.`}},
+	{name: "purchase history", page: documentHistoryPage{
+		viewer: viewer{Username: hostile},
+		Doc:    document{documentKind: purchaseDocs, ID: 7},
+		Latest: 2,
+		Rows: []documentRow{{
+			feedRow: feedRow{
+				Key: "v2", At: signedIn, Kind: feedKindVersion, ViewHref: "/purchases/7/history/2",
+				VersionTile: &versionTile{Version: 2, Anchor: "v2", Href: "/purchases/7/history/2", Tone: toneEdit},
+				Verb:        []sentencePart{{Text: "Edited by "}, {Text: hostile, Truncate: true}}, Via: "Session", ShowVia: true,
+				Changes: []fieldChange{{Label: "Supplier", Kind: changeInline, Old: hostile, New: "Acme"}}, ChangesFrom: 1,
+			},
+			VoidedAt: signedIn,
+			Lines: []lineChangeRow{{
+				Title: "Changed", SKU: hostile, Name: hostile, Unit: "pcs",
+				Fields: []fieldChange{{Label: "Quantity", Kind: changeInline, Old: "3 pcs", New: "4 pcs"}},
+			}},
+		}},
+		Pager: pager{Table: "history", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+	}, want: []string{
+		"History of purchase #0007 · Invend", `href="/purchases"`, "menu-active", `<a href="/purchases/7">#0007</a>`, "<li>History</li>",
+		`id="table-history"`, `<li id="v2"`, "Edited by ", `<bdi dir="auto">&#34;&gt;&lt;script&gt;`, ">Session</span>",
+		`<span class="font-medium">Voided</span> <time datetime="2026-03-01T09:30:00Z"`, "Changes from v1",
+		`href="/purchases/7/history/2" class="btn btn-sm gap-1">View version`,
+	}},
+	{name: "sale version", page: documentVersionPage{
+		viewer: viewer{Username: hostile},
+		Doc:    document{documentKind: saleDocs, ID: 7},
+		Number: 2, Latest: 3,
+		Row: documentRow{
+			feedRow: feedRow{
+				Key: "v2", At: signedIn, Kind: feedKindVersion, ChangesFrom: 1,
+				Verb: []sentencePart{{Text: "Re-cost by the edit of "}, {Text: "Purchase #0002", Href: "/purchases/2/history/2"}},
+			},
+			Lines: []lineChangeRow{{Title: "Changed", SKU: "LMP", Name: hostile, Fields: []fieldChange{}, CostChanged: true}},
+		},
+		PrevHref: "/sales/7/history/1", NextHref: "/sales/7/history/3", HistoryHref: "/sales/7/history#v2",
+		Sale: &saleReceipt{
+			prices:  prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+			Sale:    ledger.Sale{ID: 7, Client: hostile, CreatedAt: signedIn, Total: 3000, Lines: []ledger.SaleLine{{LineNo: 1, ItemSKU: "LMP", ItemName: hostile, Quantity: 2, UnitPrice: 1500}}},
+			Version: 2,
+		},
+		Is58: true,
+	}, want: []string{
+		"v2 of sale #0007 · Invend", `href="/sales"`, "menu-active", `<a href="/sales/7/history">History</a>`, "version 2 of 3",
+		`<p class="text-sm">Version 2</p>`, `<a href="/purchases/2/history/2" class="link link-hover font-medium">Purchase #0002</a>`,
+		"Cost re-calculated", `rel="prev"`, `rel="next"`, `href="/sales/7/history#v2"`, `href="/static/receipt-print-58.`,
+	}},
+	{name: "purchase version, the first", page: documentVersionPage{
+		viewer: viewer{Username: "root"},
+		Doc:    document{documentKind: purchaseDocs, ID: 8},
+		Number: 1, Latest: 1,
+		Row:      documentRow{feedRow: feedRow{Key: "v1", At: signedIn, Kind: feedKindVersion, Created: true}},
+		Purchase: &purchaseReceipt{Purchase: ledger.Purchase{ID: 8, CreatedAt: signedIn, VoidedAt: signedIn}, Version: 1},
+	}, want: []string{"This is the current version", "First version", "Voided", "Nothing was changed.", "Previous</button>"}},
 	{name: "new purchase", page: purchaseFormPage{
 		viewer: viewer{Username: hostile},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
 		Fields: purchaseFields{Supplier: hostile, Reference: hostile, Note: hostile},
 		Lines: []cartLine{
-			{ItemText: "4", Quantity: "3", Cost: hostile, SKU: hostile, Name: hostile, Unit: hostile, OnHand: 2, Value: 300, IsKnown: true, IsArchived: true, Reason: hostile},
+			{ItemText: "4", Quantity: "3", Cost: hostile, SKU: hostile, Name: hostile, Unit: hostile, OnHand: 2, Value: 300, IsKnown: true, IsArchived: true, Reason: []messagePart{{Text: hostile}}},
 			{ItemText: hostile, Quantity: "1", Cost: "1.00"},
 		},
 		Reasons:   map[string]string{"supplier": hostile, "reference": hostile, "note": hostile, "lines": hostile},
@@ -263,6 +333,47 @@ var samplePages = []struct {
 		`Unknown item <bdi dir="auto">&#34;&gt;&lt;script&gt;`, `<template id="cart-line-template">`, `<dialog id="scan-dialog"`, `data-zxing-src="/static/zxing.min.`, `command="close" commandfor="scan-dialog"`,
 		"<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", toastStack,
 	}},
+	{name: "edit purchase", page: purchaseFormPage{
+		viewer:     viewer{Username: hostile},
+		prices:     prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		PurchaseID: 7, Version: 3,
+		Fields: purchaseFields{Supplier: hostile, Reference: hostile, Note: hostile},
+		Lines: []cartLine{
+			{ItemText: "4", Quantity: "3", Cost: "10.00", SKU: hostile, Name: hostile, Unit: hostile, OnHand: 7, Value: 7400, IsKnown: true, Average: "10.57", Reason: []messagePart{{Text: hostile}}},
+		},
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"Edit purchase #0007 · Invend", `action="/purchases/7/edit"`, `data-average-now`, `name="version" value="3"`, `href="/purchases/7">#0007</a>`,
+		`max-sm:before:content-[attr(data-label)]">10.57</p>`, `data-submit>Save changes`, `href="/purchases/7" class="btn btn-ghost w-full">Cancel`, toastStack,
+	}},
+	{name: "edit purchase short of stock", page: purchaseFormPage{
+		viewer:     viewer{Username: "root"},
+		prices:     prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		PurchaseID: 7, Version: 3,
+		Lines: []cartLine{
+			{ItemText: "4", Quantity: "3", Cost: "10.00", SKU: "LMP", Name: "Desk lamp", IsKnown: true, Reason: []messagePart{{Text: "Stock would fall to −1 pcs on "}, {At: signedIn}, {Text: "."}}},
+		},
+		Toasts: []toast{{Text: purchaseNotSaved, Parts: []messagePart{{Text: " " + hostile + ": stock would fall to −2 pcs on "}, {At: signedIn}, {Text: "."}}, IsError: true}},
+	}, want: []string{
+		`data-line-reason>Stock would fall to −1 pcs on <time datetime="2026-03-01T09:30:00Z">1 Mar 2026, 09:30 UTC</time>.</p>`,
+		`: stock would fall to −2 pcs on <time datetime="2026-03-01T09:30:00Z">1 Mar 2026, 09:30 UTC</time>.</span>`, toastStack,
+	}},
+	{name: "purchase edit to confirm", page: purchaseConfirmPage{
+		viewer:     viewer{Username: hostile},
+		prices:     prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		PurchaseID: 7, Action: "/purchases/7/edit",
+		Sent:  []sentField{{Name: "supplier", Value: hostile}, {Name: "version", Value: "3"}},
+		Sales: []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2229}},
+		Items: []ledger.PreviewItem{
+			{ItemID: 4, SKU: hostile, Name: hostile, Now: costing.Stock{Quantity: 2, Value: 2229}, After: costing.Stock{}},
+		},
+		AllSales: 41, Page: 2, Pages: 3,
+	}, want: []string{
+		"Edit purchase #0007 · Invend", `action="/purchases/7/edit"`, `<input type="hidden" name="supplier" value="&#34;&gt;&lt;script&gt;`,
+		`<input type="hidden" name="version" value="3">`, `href="/sales/3" class="link">Sale #0003</a>`, `datetime="2026-03-01T09:30:00Z"`,
+		"<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;22.29", "<bdi>$</bdi>&nbsp;11.15 → none", "Showing 21–21 of 41",
+		`name="page" value="1"`, `name="page" value="3"`, `name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+	}},
 	{name: "new purchase, no currency", page: purchaseFormPage{
 		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Key: "0123456789abcdef0123456789abcdef",
 	}, want: []string{"No currency is set", `href="/currency"`, `data-submit disabled`, `value="0123456789abcdef0123456789abcdef"`, "This page needs script"}},
@@ -271,7 +382,7 @@ var samplePages = []struct {
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
 		Fields: saleFields{Client: hostile, Reference: hostile, Note: hostile},
 		Lines: []cartLine{
-			{ItemText: "4", Quantity: "3", Cost: hostile, SKU: hostile, Name: hostile, Unit: hostile, OnHand: 2, IsKnown: true, IsArchived: true, Reason: hostile},
+			{ItemText: "4", Quantity: "3", Cost: hostile, SKU: hostile, Name: hostile, Unit: hostile, OnHand: 2, IsKnown: true, IsArchived: true, Reason: []messagePart{{Text: hostile}}},
 			{ItemText: hostile, Quantity: "1", Cost: "1.00"},
 		},
 		Reasons: map[string]string{"client": hostile, "reference": hostile, "note": hostile, "lines": hostile},
@@ -400,6 +511,16 @@ var samplePages = []struct {
 		`<option value="items" selected>Items</option>`, `value="9999"`, "Showing only", `href="/audit?resource=items&amp;resource_id=9999"`,
 		`href="/audit?user=2"`, "0</span> actions", toastStack,
 	}},
+	{name: "audit effects", page: auditEffectsPage{
+		viewer: viewer{Username: "root", IsRoot: true}, ActionID: 7,
+		Action: feedList{Label: "The action", Rows: markedFeed(func(string) string { return hostile })},
+		Rows: []effectLine{
+			{Label: "Sessions ended", Resource: "sessions", ID: 120},
+			{Label: hostile, Other: true, Resource: "sales", ID: 3, Href: "/sales/3", Version: 2},
+		},
+		Pager:     pager{Table: "effects", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+		Resources: resourceChoices(), Badges: []filterBadge{},
+	}, want: []string{"Effects of action", `action="/audit/7/effects"`, `id="table-effects"`, "Sessions ended", "v2", `href="/sales/3"`}},
 	{name: "error, signed in", page: errorPage{viewer: viewer{Username: "root"}, Status: http.StatusNotFound, Message: hostile}, want: []string{
 		"Page not found", `action="/sign-out"`, "&lt;script&gt;", "Page not found · Invend",
 	}},
@@ -438,44 +559,52 @@ var scriptTag = regexp.MustCompile(`<script src="/static/([a-z.-]+)\.[0-9a-f]{12
 // layout loads htmx; a page loads a script of its own only if it uses it.
 // sampleScripts overrides it for a sample that uses more than its page's usual.
 var pageScripts = map[string][]string{
-	"home":          {"htmx.min.js"},
-	"error":         {"htmx.min.js"},
-	"key":           {"htmx.min.js", "copy-key.js"},
-	"account":       {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js"},
-	"users":         {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"token":         {"htmx.min.js", "copy-key.js"},
-	"user-tokens":   {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"currency":      {"htmx.min.js"},
-	"items":         {"htmx.min.js", "combobox.js"},
-	"item":          {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
-	"item-form":     {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
-	"audit":         {"htmx.min.js", "local-time.js", "feed.js"},
-	"purchases":     {"htmx.min.js", "local-time.js"},
-	"purchase":      {"htmx.min.js", "local-time.js", "receipt-print.js"},
-	"sales":         {"htmx.min.js", "local-time.js"},
-	"sale":          {"htmx.min.js", "local-time.js", "receipt-print.js"},
-	"purchase-form": {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
-	"sale-form":     {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
-	"item-history":  {"htmx.min.js", "local-time.js", "feed.js"},
-	"item-version":  {"htmx.min.js", "local-time.js", "feed.js"},
+	"home":             {"htmx.min.js"},
+	"error":            {"htmx.min.js"},
+	"key":              {"htmx.min.js", "copy-key.js"},
+	"account":          {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js"},
+	"users":            {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"token":            {"htmx.min.js", "copy-key.js"},
+	"user-tokens":      {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"currency":         {"htmx.min.js"},
+	"items":            {"htmx.min.js", "combobox.js"},
+	"item":             {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
+	"item-form":        {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"audit":            {"htmx.min.js", "local-time.js", "feed.js"},
+	"audit-effects":    {"htmx.min.js", "local-time.js", "feed.js"},
+	"purchases":        {"htmx.min.js", "local-time.js"},
+	"purchase":         {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
+	"sales":            {"htmx.min.js", "local-time.js"},
+	"sale":             {"htmx.min.js", "local-time.js", "receipt-print.js"},
+	"purchase-form":    {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
+	"purchase-confirm": {"htmx.min.js", "local-time.js"},
+	"sale-form":        {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
+	"item-history":     {"htmx.min.js", "local-time.js", "feed.js"},
+	"item-version":     {"htmx.min.js", "local-time.js", "feed.js"},
+	"document-history": {"htmx.min.js", "local-time.js", "feed.js"},
+	"document-version": {"htmx.min.js", "local-time.js", "feed.js", "receipt-print.js"},
 }
 
 var sampleScripts = map[string][]string{
-	"account with tokens":       {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js", "toast-close.js"},
-	"users":                     {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
-	"error, signed out":         {},
-	"users with a new key":      {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
-	"currency":                  {"htmx.min.js", "toast-close.js"},
-	"items":                     {"htmx.min.js", "combobox.js", "toast-close.js"},
-	"item":                      {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
-	"item archived":             {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"new item":                  {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
-	"edit item":                 {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
-	"audit filtered to nothing": {"htmx.min.js", "local-time.js", "feed.js", "toast-close.js"},
-	"purchases":                 {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"sales":                     {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"new purchase":              {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
-	"new sale":                  {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"account with tokens":          {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js", "toast-close.js"},
+	"users":                        {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
+	"error, signed out":            {},
+	"users with a new key":         {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
+	"currency":                     {"htmx.min.js", "toast-close.js"},
+	"items":                        {"htmx.min.js", "combobox.js", "toast-close.js"},
+	"item":                         {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
+	"item archived":                {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"new item":                     {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
+	"edit item":                    {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"audit filtered to nothing":    {"htmx.min.js", "local-time.js", "feed.js", "toast-close.js"},
+	"purchases":                    {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"sales":                        {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"new purchase":                 {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit purchase":                {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit purchase short of stock": {"htmx.min.js", "local-time.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"purchase with a refusal":      {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
+	"purchase voided":              {"htmx.min.js", "local-time.js", "receipt-print.js"},
+	"new sale":                     {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
 }
 
 // eventHandler finds an on*= attribute, such as onclick, inside a tag.

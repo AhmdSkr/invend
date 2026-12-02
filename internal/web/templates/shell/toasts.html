@@ -14,7 +14,7 @@
 <div class="toast toast-bottom toast-end page-toasts">
   {{range .}}
   <div role="{{if .IsError}}alert{{else}}status{{end}}" class="alert {{if .IsError}}alert-error{{else}}alert-success{{end}} max-w-sm shadow-lg">
-    <span>{{.Text}}</span>
+    <span>{{.Text}}{{template "message" .Parts}}</span>
     <label class="toast-close btn btn-ghost btn-xs btn-square">
       <input type="checkbox" class="sr-only" aria-label="Close message">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"/></svg>
@@ -23,3 +23,7 @@
   {{end}}
 </div>
 {{end}}{{end}}
+
+{{/* message shows a []messagePart: each part's text, or its time as a
+     <time> element that local-time.js turns into the viewer's own zone. */}}
+{{define "message"}}{{range .}}{{if .At.IsZero}}{{.Text}}{{else}}<time datetime="{{rfc3339 .At}}">{{when .At}}</time>{{end}}{{end}}{{end}}

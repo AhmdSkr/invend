@@ -90,14 +90,5 @@ func newItemVersionBody(v catalog.ItemVersion, cur *currency.Currency) (itemVers
 	if err != nil {
 		return itemVersionBody{}, err
 	}
-	body := itemVersionBody{itemBody: item, Version: v.Item.Version}
-	if v.Action != nil {
-		body.Action = &versionActionBody{
-			UserID: v.Action.UserID,
-			Via:    v.Action.Via,
-			At:     timestamp(v.Action.At),
-			Action: v.Action.Name,
-		}
-	}
-	return body, nil
+	return itemVersionBody{itemBody: item, Version: v.Item.Version, Action: newVersionActionBody(v.Action)}, nil
 }

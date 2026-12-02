@@ -1,7 +1,8 @@
 // The cart of the new purchase page ([data-purchase-form]) and of the new sale
 // page ([data-sale-form]): search for items by SKU or name and add them as
 // lines, or scan a code with the camera. A purchase line shows what it costs,
-// and what the item's average cost is now and would be after the line; a sale
+// and what the item's average cost is now and would be after the line (only
+// now, on a purchase's edit form, [data-average-now]); a sale
 // line shows what it sells for, and flags a quantity over the units on hand.
 // The cart shows the total. The form sends the lines as the three lists
 // line_item[], line_quantity[] and line_cost[] (a purchase) or line_price[] (a
@@ -465,6 +466,10 @@
     // is named for it.
     var isSale = form.hasAttribute("data-sale-form");
     var mode = isSale ? "sale" : "purchase";
+    // A purchase being edited shows each line's average cost on hand now
+    // alone: that stock already holds the purchase, so an average after the
+    // line would count it twice.
+    var isNowOnly = form.hasAttribute("data-average-now");
     var moneyName = isSale ? "line_price[]" : "line_cost[]";
     var amountSelector = isSale ? "[data-line-amount]" : "[data-line-cost]";
     var editable = 'input[name="line_quantity[]"], input[name="' + moneyName + '"]';
@@ -622,6 +627,7 @@
 
     function averageText(f) {
       var before = f.before === null ? "none" : format(f.before, exponent, true);
+      if (isNowOnly) return before;
       if (f.lineCost === null) return f.before === null ? "—" : before;
       return before + " → " + (f.after === null ? "—" : format(f.after, exponent, true));
     }
@@ -681,7 +687,7 @@
       if (averageCell) {
         averageCell.textContent = averageText(f);
         if (amount === null) averageCell.removeAttribute("title");
-        else averageCell.setAttribute("title", "Average cost on hand now, then after this line");
+        else averageCell.setAttribute("title", isNowOnly ? "Average cost on hand now" : "Average cost on hand now, then after this line");
       }
       if (!edited.has(row)) return;
 

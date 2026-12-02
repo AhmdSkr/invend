@@ -57,7 +57,7 @@ func (f *fixture) actionIDs() []int64 {
 }
 
 // recordAction writes one action with its effects and subjects, as a store
-// would, and returns its ID.
+// would, and returns its ID. An effect with a version is recorded with it.
 func (f *fixture) recordAction(who audit.Actor, a audit.Action, effects []audit.Effect, subjects []audit.Subject) int64 {
 	f.t.Helper()
 	tx, err := f.db.BeginTx(f.t.Context(), nil)
@@ -70,7 +70,16 @@ func (f *fixture) recordAction(who audit.Actor, a audit.Action, effects []audit.
 		f.t.Fatal(err)
 	}
 	for _, e := range effects {
-		if err := rec.Effect(f.t.Context(), tx, e.Name, e.Resource, e.ResourceID); err != nil {
+		if e.Version == nil {
+			if err := rec.Effect(f.t.Context(), tx, e.Name, e.Resource, e.ResourceID); err != nil {
+				f.t.Fatal(err)
+			}
+			continue
+		}
+		err := rec.VersionedEffect(f.t.Context(), tx, audit.VersionedEffect{
+			Effect: e.Name, Resource: e.Resource, ResourceID: e.ResourceID, Version: *e.Version,
+		})
+		if err != nil {
 			f.t.Fatal(err)
 		}
 	}
@@ -114,20 +123,21 @@ func TestAuditListsActionsNewestFirstForRoot(t *testing.T) {
 		}
 	}
 	want := map[string]any{
-		"id":          created["id"],
-		"at":          created["at"],
-		"user_id":     float64(f.root().ID),
-		"via":         "session",
-		"session_id":  float64(1),
-		"token_id":    nil,
-		"token_label": nil,
-		"address":     nil,
-		"action":      "item.create",
-		"resource":    "items",
-		"resource_id": float64(lamp.ID),
-		"version":     float64(1),
-		"effects":     []any{},
-		"subjects":    []any{},
+		"id":            created["id"],
+		"at":            created["at"],
+		"user_id":       float64(f.root().ID),
+		"via":           "session",
+		"session_id":    float64(1),
+		"token_id":      nil,
+		"token_label":   nil,
+		"address":       nil,
+		"action":        "item.create",
+		"resource":      "items",
+		"resource_id":   float64(lamp.ID),
+		"version":       float64(1),
+		"effects":       []any{},
+		"effects_count": float64(0),
+		"subjects":      []any{},
 	}
 	if !reflect.DeepEqual(created, want) {
 		t.Errorf("item.create = %v, want %v", created, want)
@@ -154,6 +164,9 @@ func TestAuditIsAnUnknownPathForOtherTokens(t *testing.T) {
 		{http.MethodGet, "/api/v1/audit"},
 		{http.MethodGet, "/api/v1/audit?resource=widgets"},
 		{http.MethodGet, "/api/v1/audit?limit=bad"},
+		{http.MethodGet, "/api/v1/audit/1/effects"},
+		{http.MethodGet, "/api/v1/audit/999/effects?resource=widgets"},
+		{http.MethodPost, "/api/v1/audit/1/effects"},
 		{http.MethodPost, "/api/v1/audit"},
 		{http.MethodDelete, "/api/v1/audit"},
 	} {
@@ -244,7 +257,7 @@ func TestAuditCarriesEffectsAndSubjectsAsArrays(t *testing.T) {
 		audit.Action{Name: "user.deactivate", Resource: "users", ResourceID: ann.ID, Version: &version},
 		[]audit.Effect{
 			{Name: "session.ended", Resource: "sessions", ResourceID: 4},
-			{Name: "token.revoked", Resource: "tokens", ResourceID: 8},
+			{Name: "token.revoked", Resource: "tokens", ResourceID: 8, Version: &version},
 		},
 		[]audit.Subject{{UserID: ann.ID, Note: `Deactivated "for now" <b>`}},
 	)
@@ -267,15 +280,175 @@ func TestAuditCarriesEffectsAndSubjectsAsArrays(t *testing.T) {
 		}
 	}
 	wantEffects := []any{
-		map[string]any{"effect": "session.ended", "resource": "sessions", "resource_id": float64(4)},
-		map[string]any{"effect": "token.revoked", "resource": "tokens", "resource_id": float64(8)},
+		map[string]any{"effect": "session.ended", "resource": "sessions", "resource_id": float64(4), "version": nil},
+		map[string]any{"effect": "token.revoked", "resource": "tokens", "resource_id": float64(8), "version": float64(2)},
 	}
 	if !reflect.DeepEqual(deactivated["effects"], wantEffects) {
 		t.Errorf("effects = %v, want %v", deactivated["effects"], wantEffects)
 	}
+	if deactivated["effects_count"] != float64(2) {
+		t.Errorf("effects_count = %v, want 2", deactivated["effects_count"])
+	}
 	wantSubjects := []any{map[string]any{"user_id": float64(ann.ID), "note": `Deactivated "for now" <b>`}}
 	if !reflect.DeepEqual(deactivated["subjects"], wantSubjects) {
 		t.Errorf("subjects = %v, want %v", deactivated["subjects"], wantSubjects)
+	}
+}
+
+// manyEffects records an action on ann with n effects, on sessions 1 to n
+// with a version on every third, and returns its ID.
+func (f *fixture) manyEffects(ann auth.User, n int) int64 {
+	f.t.Helper()
+	effects := []audit.Effect{}
+	for i := range n {
+		e := audit.Effect{Name: "session.ended", Resource: "sessions", ResourceID: int64(i + 1)}
+		if i%3 == 0 {
+			version := int64(i + 1)
+			e.Version = &version
+		}
+		effects = append(effects, e)
+	}
+	return f.recordAction(f.actor(),
+		audit.Action{Name: "user.deactivate", Resource: "users", ResourceID: ann.ID}, effects, nil)
+}
+
+func effectsPath(id int64) string {
+	return "/api/v1/audit/" + itoa(id) + "/effects"
+}
+
+func resourceIDs(items []map[string]any) []int64 {
+	ids := []int64{}
+	for _, it := range items {
+		ids = append(ids, int64(it["resource_id"].(float64)))
+	}
+	return ids
+}
+
+func TestAuditShowsTheFirstEffectsAndTheirCount(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	id := f.manyEffects(f.user("ann"), 25)
+
+	p := readAuditPage(t, f, "/api/v1/audit", secret)
+	var action map[string]any
+	for _, it := range p.Items {
+		if it["id"] == float64(id) {
+			action = it
+		}
+	}
+	effects, _ := action["effects"].([]any)
+	if len(effects) != 20 || action["effects_count"] != float64(25) {
+		t.Errorf("%d effects with effects_count %v, want 20 and 25", len(effects), action["effects_count"])
+	}
+}
+
+func TestAuditEffectsPageByCursorOldestFirst(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	id := f.manyEffects(f.user("ann"), 25)
+
+	var got []int64
+	target := effectsPath(id) + "?limit=10"
+	for pages := 0; target != ""; pages++ {
+		if pages > 3 {
+			t.Fatal("the pages never end")
+		}
+		p := readAuditPage(t, f, target, secret)
+		if len(p.Items) > 10 {
+			t.Fatalf("page of %d, want at most 10", len(p.Items))
+		}
+		if pages == 0 {
+			want := []map[string]any{
+				{"effect": "session.ended", "resource": "sessions", "resource_id": float64(1), "version": float64(1)},
+				{"effect": "session.ended", "resource": "sessions", "resource_id": float64(2), "version": nil},
+			}
+			if !reflect.DeepEqual(p.Items[:2], want) {
+				t.Errorf("first effects = %v, want %v", p.Items[:2], want)
+			}
+		}
+		got = append(got, resourceIDs(p.Items)...)
+		target = p.Next
+	}
+	want := []int64{}
+	for i := range 25 {
+		want = append(want, int64(i+1))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("effects over every page = %v, want %v", got, want)
+	}
+}
+
+func TestAuditEffectsFilterByResource(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	ann := f.user("ann")
+	id := f.recordAction(f.actor(),
+		audit.Action{Name: "user.deactivate", Resource: "users", ResourceID: ann.ID},
+		[]audit.Effect{
+			{Name: "session.ended", Resource: "sessions", ResourceID: 4},
+			{Name: "token.revoked", Resource: "tokens", ResourceID: 8},
+			{Name: "token.revoked", Resource: "tokens", ResourceID: 9},
+		}, nil)
+
+	tests := []struct {
+		name  string
+		query string
+		want  []int64
+	}{
+		{"no filter", "", []int64{4, 8, 9}},
+		{"a resource", "?resource=tokens", []int64{8, 9}},
+		{"a resource and its ID", "?resource=tokens&resource_id=9", []int64{9}},
+		{"a resource with no effects", "?resource=items", []int64{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := readAuditPage(t, f, effectsPath(id)+tt.query, secret)
+			if got := resourceIDs(p.Items); !slices.Equal(got, tt.want) {
+				t.Errorf("effects = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAuditEffectsRefuseAnUnreadableFilter(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	id := f.manyEffects(f.user("ann"), 1)
+
+	tests := []struct {
+		name  string
+		query string
+	}{
+		{"a resource not recorded", "resource=widgets"},
+		{"resource twice", "resource=items&resource=items"},
+		{"a resource ID without a resource", "resource_id=1"},
+		{"a resource ID that is not a number", "resource=items&resource_id=x"},
+		{"resource ID zero", "resource=items&resource_id=0"},
+		{"resource ID twice", "resource=items&resource_id=1&resource_id=1"},
+		{"a bad cursor", "cursor=nope"},
+		{"a bad limit", "limit=0"},
+		{"an unreadable query", "resource=%zz"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readProblem(t, f.get(effectsPath(id)+"?"+tt.query, secret), http.StatusBadRequest)
+		})
+	}
+}
+
+func TestAuditEffectsOfAnUnknownActionAreNotFound(t *testing.T) {
+	f := newFixture(t)
+	secret, _ := f.token(f.root(), auth.ScopeRead)
+	for _, target := range []string{
+		"/api/v1/audit/999/effects",
+		"/api/v1/audit/999/effects?resource=tokens",
+		"/api/v1/audit/0/effects",
+		"/api/v1/audit/01/effects",
+		"/api/v1/audit/x/effects",
+	} {
+		t.Run(target, func(t *testing.T) {
+			readProblem(t, f.get(target, secret), http.StatusNotFound)
+		})
 	}
 }
 
@@ -307,6 +480,7 @@ func TestNoAPIRouteWritesTheAuditOrHistory(t *testing.T) {
 	before := counts()
 	for _, target := range []string{
 		"/api/v1/audit",
+		"/api/v1/audit/1/effects",
 		itemPath(item.ID) + "/versions",
 		itemPath(item.ID) + "/versions/1",
 	} {

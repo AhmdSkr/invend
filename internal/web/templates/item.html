@@ -175,11 +175,19 @@
   </div>
 </div>
 
-{{/* Every stock movement of the item as recorded, newest first. */}}
+{{/* The item's stock movements, newest first, as recorded or as
+     corrected. The switch is two plain links, so the view is in the address
+     and the pager keeps it. */}}
 <section class="card bg-base-100 border border-base-300 shadow-sm" aria-label="Stock movements">
-  <div class="p-4 border-b border-base-300">
-    <h3 class="text-lg font-semibold">Stock movements</h3>
-    <p class="text-sm opacity-60">As recorded, newest first. Times show in your own time zone.</p>
+  <div class="p-4 border-b border-base-300 flex justify-between items-start flex-wrap gap-3">
+    <div class="min-w-0 flex-1 basis-64">
+      <h3 class="text-lg font-semibold">Stock movements</h3>
+      <p class="text-sm opacity-60">Recorded shows every change as it was entered, in the order entered; corrected shows each document's current lines at its date. Newest first; times show in your own time zone.</p>
+    </div>
+    <nav class="join shrink-0" aria-label="Ledger view">
+      <a href="/items/{{.ID}}" class="btn btn-sm join-item{{if not $.IsCorrected}} btn-primary{{end}}"{{if not $.IsCorrected}} aria-current="page"{{end}}>Recorded</a>
+      <a href="/items/{{.ID}}?view=corrected" class="btn btn-sm join-item{{if $.IsCorrected}} btn-primary{{end}}"{{if $.IsCorrected}} aria-current="page"{{end}}>Corrected</a>
+    </nav>
   </div>
   <div id="table-ledger" class="scroll-mt-20">{{template "table-ledger" $}}</div>
 </section>

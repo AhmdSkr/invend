@@ -68,6 +68,7 @@
             {{with .Effects}}<section>
               <h4 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">Effects</h4>
               {{template "feed-effects" .}}
+              {{with $.EffectsHref}}<a href="{{.}}" class="link link-hover inline-block mt-2 text-sm">All {{$.EffectsCount}} effects</a>{{end}}
             </section>{{end}}
           </div>
           <div class="min-w-0 md:border-l md:border-base-300 md:pl-5">{{template "feed-how" .How}}</div>
@@ -171,7 +172,7 @@
     {{- else}}{{.Label}}{{end}}
     {{- if not .ValueHref}} <span class="text-base-content/60">({{.Count}})</span>
     <p class="font-mono text-xs wrap-anywhere leading-relaxed data-clamped:line-clamp-3" data-clamp>
-      {{- range $i, $id := .IDs}}{{if $i}}, {{end}}{{if $g.IDHref}}<a href="{{$g.IDHref}}" class="link link-hover">#{{$id}}</a>{{else}}#{{$id}}{{end}}{{end -}}
+      {{- range $i, $id := .IDs}}{{if $i}}, {{end}}{{with $g.Href $i}}<a href="{{.}}" class="link link-hover">#{{$id}}</a>{{else}}#{{$id}}{{end}}{{end -}}
     </p>{{end -}}
   </li>
   {{end}}

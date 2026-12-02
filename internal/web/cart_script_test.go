@@ -860,7 +860,7 @@ func cartPageBody(t *testing.T) string {
 	return renderPage(t, purchaseFormPage{
 		viewer: viewer{Username: "root", IsRoot: true},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
-		Lines:  []cartLine{{ItemText: "4", Quantity: "3", Cost: "1.00", SKU: "LMP", Name: "Desk lamp", OnHand: 2, Value: 300, IsKnown: true, IsArchived: true, Reason: "This item is archived."}},
+		Lines:  []cartLine{{ItemText: "4", Quantity: "3", Cost: "1.00", SKU: "LMP", Name: "Desk lamp", OnHand: 2, Value: 300, IsKnown: true, IsArchived: true, Reason: []messagePart{{Text: "This item is archived."}}}},
 		Key:    "0123456789abcdef0123456789abcdef",
 	}).Body.String()
 }

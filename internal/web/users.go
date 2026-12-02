@@ -40,12 +40,14 @@ const (
 )
 
 // refusal is a change auth refused, waiting for the page the redirect leads
-// to: what to say, the path of that page, so no other page takes it, the
-// text to refill the form with, such as the name of a refused add, and the
-// choices its selects had, by field name. A choice is kept only when it is
-// one the form offers, so the page never echoes what the request made up.
+// to: what to say, then parts of it that may name times, the path of that
+// page, so no other page takes it, the text to refill the form with, such as
+// the name of a refused add, and the choices its selects had, by field name.
+// A choice is kept only when it is one the form offers, so the page never
+// echoes what the request made up.
 type refusal struct {
 	message string
+	parts   []messagePart
 	page    string
 	refill  string
 	picks   map[string]string
@@ -250,8 +252,21 @@ func (s *site) refuse(w http.ResponseWriter, r *http.Request, to *url.URL, messa
 	if len(refill) > maxRefilledName {
 		refill = ""
 	}
+	s.holdRefusal(w, r, to, refusal{message: message, refill: refill, picks: picks})
+}
+
+// refuseNamingTimes is refuse for a message whose parts may name times, with
+// no form to refill.
+func (s *site) refuseNamingTimes(w http.ResponseWriter, r *http.Request, to *url.URL, parts []messagePart) {
+	s.holdRefusal(w, r, to, refusal{parts: parts})
+}
+
+// holdRefusal keeps re for the page at to, which says it once, and
+// redirects there.
+func (s *site) holdRefusal(w http.ResponseWriter, r *http.Request, to *url.URL, re refusal) {
+	re.page = to.Path
 	who, _ := userFrom(r.Context())
-	if s.refusals.hold(w, who.session.ID, refusal{message: message, page: to.Path, refill: refill, picks: picks}) {
+	if s.refusals.hold(w, who.session.ID, re) {
 		s.log.WarnContext(r.Context(), "too many refusals waiting to be shown: dropped the oldest")
 	}
 	http.Redirect(w, r, to.String(), http.StatusSeeOther)

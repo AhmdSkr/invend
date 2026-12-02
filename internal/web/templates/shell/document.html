@@ -1,0 +1,67 @@
+{{/* The versions of a purchase or a sale, drawn as the feed draws an item's
+     (shell/feed.html), with the lines each version added, removed or
+     changed. feed.js opens and closes the details and heads the days, as it
+     does for the feed. */}}
+
+{{/* document-list is the list, given a documentHistoryPage. */}}
+{{define "document-list"}}<ul class="list" aria-label="Versions, newest first" data-feed-list>
+  {{range .Rows}}{{template "document-row" .}}{{end}}
+</ul>
+<template data-feed-day-template><li class="px-4 max-sm:px-3 pt-5 first:pt-3 pb-1" data-feed-day><h3 class="text-sm font-semibold text-base-content/70" data-feed-day-label></h3></li></template>
+{{template "feed-more-template"}}
+{{end}}
+
+{{/* document-row is one version, given a documentRow: its tile, what made
+     it, how and when, and the panel its Details button opens, with the
+     version's changes and the way to its own page. */}}
+{{define "document-row"}}
+  <li id="{{.VersionTile.Anchor}}" class="list-row grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:px-3 hover:bg-base-200/50 scroll-mt-20 target:bg-primary/5" data-feed-row>
+    {{template "feed-tile" .}}
+    <div class="min-w-0">
+      <p class="text-[0.9375rem] leading-snug wrap-anywhere">{{range .Verb}}{{template "feed-part" .}}{{end}}</p>
+      <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70">
+        <span class="sm:hidden">{{template "feed-clock" .At}}</span>
+        {{if .ShowVia}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">{{.Via}}</span>{{end}}
+        {{if .Unrecorded}}<span>Who and how weren't recorded</span>{{end}}
+        {{with .Hint}}<span class="min-w-0 max-w-full truncate" title="{{.}}">{{.}}</span>{{end}}
+      </div>
+    </div>
+    <div class="flex items-center gap-3 self-start">
+      <span class="max-sm:hidden text-sm text-base-content/70">{{template "feed-clock" .At}}</span>
+      <button type="button" class="group btn btn-ghost btn-sm gap-1 max-sm:btn-square aria-expanded:bg-base-200" aria-expanded="false" aria-controls="feed-{{.Key}}" data-feed-toggle hidden>
+        <span class="max-sm:sr-only">Details</span><span class="sr-only">: {{.Plain}}</span>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4 transition-transform group-aria-expanded:rotate-90" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+    <div id="feed-{{.Key}}" class="list-col-wrap col-span-full sm:col-start-2" data-feed-panel>
+      <div class="rounded-box border border-base-300 bg-base-200/40 p-4">
+        <section>
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">{{if .Created}}Created with{{else}}Changes from v{{.ChangesFrom}}{{end}}</h4>
+          {{template "document-changes" .}}
+        </section>
+        <div class="mt-4 pt-3 border-t border-base-300"><a href="{{.ViewHref}}" class="btn btn-sm gap-1">View version <span class="font-mono">v{{.VersionTile.Version}}</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
+      </div>
+    </div>
+  </li>
+{{end}}
+
+{{/* document-changes is what a version changed, given its documentRow: the
+     header fields old then new, the time it was voided, and each line
+     added, removed or changed. An added or a removed line shows its
+     quantity and its unit cost or price; a re-costed sale line says so and
+     never shows the cost. */}}
+{{define "document-changes"}}
+{{- if not .HasChanges}}<p class="mt-2 text-sm text-base-content/70">Nothing was changed.</p>
+{{- else}}
+{{- with .Changes}}{{template "feed-changes" .}}{{end}}
+{{- if not .VoidedAt.IsZero}}<ul class="mt-2 text-sm space-y-3"><li><span class="font-medium">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}" title="{{fullWhen .VoidedAt}}" class="tabular-nums">{{when .VoidedAt}}</time></li></ul>{{end}}
+{{- with .Lines}}<ul class="mt-2 text-sm space-y-3">
+  {{range .}}<li class="wrap-anywhere">
+    <p><span class="font-medium">{{.Title}}</span> <span class="font-mono"><bdi dir="auto">{{.SKU}}</bdi></span> <bdi dir="auto">{{.Name}}</bdi></p>
+    {{if .IsShown}}<p class="mt-0.5 text-base-content/70 tabular-nums">{{.Quantity}}{{template "unit" .Unit}} × {{template "price" .Amount}}</p>{{end}}
+    {{with .Fields}}{{template "feed-changes" .}}{{end}}
+    {{if .CostChanged}}<p class="mt-0.5 text-base-content/70">Cost re-calculated</p>{{end}}
+  </li>{{end}}
+</ul>{{end}}
+{{- end}}
+{{end}}

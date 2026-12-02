@@ -160,12 +160,13 @@ func (p purchasesPage) BadgeRow() filterBadges {
 }
 
 // purchasePage is the receipt of one purchase. Is58 says it is laid out for
-// 58 mm paper rather than 80 mm.
+// 58 mm paper rather than 80 mm. Toasts say why a change to it was refused.
 type purchasePage struct {
 	viewer
 	prices
 	Purchase ledger.Purchase
 	Is58     bool
+	Toasts   []toast
 }
 
 func (purchasePage) templateName() string { return "purchase" }
@@ -175,10 +176,53 @@ func (purchasePage) Section() string      { return "purchases" }
 // IsVoided says the purchase was voided.
 func (p purchasePage) IsVoided() bool { return !p.Purchase.VoidedAt.IsZero() }
 
-// LiveLines are the lines not removed, in line order.
-func (p purchasePage) LiveLines() []ledger.Line {
+// Receipt is the live receipt, as the receipt partial draws it.
+func (p purchasePage) Receipt() purchaseReceipt {
+	return purchaseReceipt{prices: p.prices, Purchase: p.Purchase}
+}
+
+// purchaseReceipt is a purchase's receipt as the receipt partial draws it.
+// Version is the past version it shows, 0 for the live receipt, which alone
+// leads to the history and offers changes.
+type purchaseReceipt struct {
+	prices
+	Purchase ledger.Purchase
+	Version  int64
+}
+
+// IsLive says this is the live receipt rather than a past version's.
+func (p purchaseReceipt) IsLive() bool { return p.Version == 0 }
+
+// Lines are the lines the receipt shows, in line order: the lines not
+// removed, or for a voided purchase the lines the void removed, which are
+// the ones it held just before. A void removes them at its own version.
+func (p purchaseReceipt) Lines() []ledger.Line {
+	if p.Purchase.VoidedAt.IsZero() {
+		return liveLines(p.Purchase)
+	}
 	lines := make([]ledger.Line, 0, len(p.Purchase.Lines))
 	for _, l := range p.Purchase.Lines {
+		isVoided := !l.RemovedAt.IsZero() && l.Version == p.Purchase.Version
+		if isVoided {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+// Total is what the lines the receipt shows cost, as shown.
+func (p purchaseReceipt) Total() *shownPrice {
+	var total int64
+	for _, l := range p.Lines() {
+		total += l.Quantity * l.UnitCost
+	}
+	return p.Money(total)
+}
+
+// liveLines are the lines of p not removed, in line order.
+func liveLines(p ledger.Purchase) []ledger.Line {
+	lines := make([]ledger.Line, 0, len(p.Lines))
+	for _, l := range p.Lines {
 		if l.RemovedAt.IsZero() {
 			lines = append(lines, l)
 		}
@@ -187,7 +231,7 @@ func (p purchasePage) LiveLines() []ledger.Line {
 }
 
 // LineCost is a line's quantity times its unit cost, as shown.
-func (p purchasePage) LineCost(l ledger.Line) *shownPrice { return p.Money(l.Quantity * l.UnitCost) }
+func (p purchaseReceipt) LineCost(l ledger.Line) *shownPrice { return p.Money(l.Quantity * l.UnitCost) }
 
 // purchaseNumber is the number a purchase is shown by: its id after a #,
 // padded with zeros to four digits.
@@ -339,12 +383,11 @@ func (s *site) resolveItem(ctx context.Context, text string) (id int64, why stri
 }
 
 // showPurchase shows the receipt of the purchase in the path, laid out for
-// 58 mm paper when the address says paper=58.
+// 58 mm paper when the address says paper=58, with why a change to it was
+// refused in a toast when one waits to be shown.
 func (s *site) showPurchase(w http.ResponseWriter, r *http.Request) {
-	raw := r.PathValue("id")
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id < 1 || strconv.FormatInt(id, 10) != raw {
-		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+	id, ok := s.purchaseID(w, r)
+	if !ok {
 		return
 	}
 	purchase, err := s.purchases.Get(r.Context(), id)
@@ -361,5 +404,22 @@ func (s *site) showPurchase(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	who, _ := userFrom(r.Context())
+	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(purchasePath(id))); ok {
+		p.Toasts = []toast{{Text: re.message, Parts: re.parts, IsError: true}}
+	}
 	s.show(w, r, http.StatusOK, p)
+}
+
+// purchaseID reads the purchase ID in the path, answering 404 for one that
+// cannot name a purchase. Only the canonical form names one, so
+// /purchases/007 is not another address of purchase 7.
+func (s *site) purchaseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	raw := r.PathValue("id")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != raw {
+		s.renderError(w, r, http.StatusNotFound, noSuchPage)
+		return 0, false
+	}
+	return id, true
 }

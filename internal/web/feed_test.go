@@ -45,7 +45,7 @@ func bySession(user int64, action, resource string, resourceID int64) audit.Entr
 	return audit.Entry{
 		ID: 100, At: feedAt, UserID: user, Via: audit.ViaSession, SessionID: ptr(77), Address: "203.0.113.7",
 		Action: action, Resource: resource, ResourceID: resourceID,
-		Effects: []audit.Effect{}, Subjects: []audit.Subject{},
+		Effects: []audit.Effect{}, EffectCounts: map[string]int{}, Subjects: []audit.Subject{},
 	}
 }
 
@@ -125,6 +125,14 @@ func TestFeedSentencesPerViewer(t *testing.T) {
 		{name: "a purchase is named by its number", want: "mona created purchase #0007",
 			rows: func() []feedRow {
 				return auditRows([]audit.Entry{bySession(feedMona, "purchase.create", "purchases", 7)}, feedLookups(true))
+			}},
+		{name: "an edited purchase is named by its number", want: "mona edited purchase #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "purchase.edit", "purchases", 7)}, feedLookups(true))
+			}},
+		{name: "a voided purchase is named by its number", want: "mona voided purchase #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "purchase.void", "purchases", 7)}, feedLookups(true))
 			}},
 		{name: "a sale is named by its number", want: "mona created sale #0007",
 			rows: func() []feedRow {
@@ -352,8 +360,10 @@ func TestFeedGroupsEffectsByKind(t *testing.T) {
 		}
 	}
 	deactivate.Effects = append(deactivate.Effects, audit.Effect{Name: "cache.flushed", Resource: "x", ResourceID: 501})
+	deactivate.EffectCounts = map[string]int{"session.ended": 40, "token.revoked": 12, "cache.flushed": 1}
 	setup := bySession(feedRoot, "setup", "users", feedRoot)
 	setup.Effects = []audit.Effect{{Name: "currency.set", Resource: "currency", ResourceID: 1}}
+	setup.EffectCounts = map[string]int{"currency.set": 1}
 
 	tests := []struct {
 		name     string

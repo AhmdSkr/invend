@@ -1,76 +1,20 @@
 {{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
 {{/* This block sits in the head: besides the scripts it links the print
      stylesheet, for 80 mm paper, and for 58 mm paper the override that goes
      after it. Both apply to printing only. The Print button is hidden until
      its script shows it, as without script there is nothing for it to do;
      the browser's own menu still prints the page. */}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script><link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script>{{if not .IsVoided}}<script src="{{asset "dialog-commands.js"}}" defer></script>{{end}}<link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
-{{with .Purchase}}
+{{/* The receipt is shell/receipt.html's, shared with the pages of past versions. */}}
 <div class="receipt-page">
 <div class="breadcrumbs text-sm mb-2 no-print">
   <ul>
     <li><a href="/purchases">Purchases</a></li>
-    <li>{{purchaseNumber .ID}}</li>
+    <li>{{purchaseNumber .Purchase.ID}}</li>
   </ul>
 </div>
-
-{{/* On screen the header shows the bare number and the Print button; the
-     brand and the word "Purchase" are for paper (and for screen readers, for
-     the word). */}}
-<article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Purchase {{purchaseNumber .ID}}">
-  <div class="card-body gap-4">
-    <header class="receipt-head text-center">
-      <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
-      <div class="receipt-title">
-        <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Purchase </span>{{purchaseNumber .ID}}</p>
-        {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="badge badge-error badge-soft">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
-      </div>
-      <button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4">{{template "icon" "print"}}</span>Print</button>
-    </header>
-
-    <dl class="receipt-meta grid grid-cols-1 gap-y-2 text-sm">
-      <div class="flex justify-between gap-4"><dt class="opacity-60">Date</dt><dd class="text-right"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></dd></div>
-      <div class="flex justify-between gap-4"><dt class="opacity-60">Supplier</dt><dd class="text-right wrap-anywhere min-w-0">{{with .Supplier}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
-      <div class="flex justify-between gap-4"><dt class="opacity-60">Reference</dt><dd class="text-right wrap-anywhere min-w-0">{{with .Reference}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
-      <div class="flex justify-between gap-4"><dt class="opacity-60">Made by</dt><dd class="text-right wrap-anywhere min-w-0">{{with .MadeByName}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
-      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-line"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
-    </dl>
-
-    <div class="overflow-x-auto">
-      {{/* The roles keep the table's meaning where a narrow screen lays the
-           rows out as grids. */}}
-      <table class="receipt-lines table" role="table">
-        <thead class="bg-base-200/60 text-xs uppercase tracking-wide" role="rowgroup">
-          <tr role="row">
-            <th role="columnheader">SKU</th>
-            <th role="columnheader">Name</th>
-            <th role="columnheader" class="text-right">Quantity</th>
-            <th role="columnheader" class="text-right">Unit cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-            <th role="columnheader" class="text-right">Cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {{range $.LiveLines}}
-          <tr role="row">
-            <td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemSKU}}</bdi></td>
-            <td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemName}}</bdi></td>
-            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Quantity}}{{template "unit" .ItemUnit}}</td>
-            <td role="cell" class="line-unit text-right tabular-nums">{{template "price" ($.Money .UnitCost)}}</td>
-            <td role="cell" class="line-cost text-right tabular-nums">{{template "price" ($.LineCost .)}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-        <tfoot role="rowgroup">
-          <tr role="row" class="receipt-total font-semibold">
-            <th role="rowheader" colspan="4" class="text-right">Total{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-            <td role="cell" class="text-right tabular-nums">{{template "price" ($.Money .Total)}}</td>
-          </tr>
-        </tfoot>
-      </table>
-    </div>
-  </div>
-</article>
+{{template "purchase-receipt" .Receipt}}
 </div>
-{{end}}
 {{end}}

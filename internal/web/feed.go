@@ -71,8 +71,31 @@ type effectGroup struct {
 	ValueHref string
 	IDs       []int64
 	Count     int
-	// IDHref links each ID, or is empty for plain IDs.
+	// IDHref links each ID, or is empty for plain IDs. Hrefs, when set,
+	// links each ID to a page of its own instead, in the order of IDs.
 	IDHref string
+	Hrefs  []string
+}
+
+// recostedEffect is the effect of a sale re-costed by a change to a
+// purchase.
+const recostedEffect = "cost.recosted"
+
+// Href is where the ID at i leads, or empty for a plain ID.
+func (g effectGroup) Href(i int) string {
+	if i < len(g.Hrefs) {
+		return g.Hrefs[i]
+	}
+	return g.IDHref
+}
+
+// recostedHref is the version of the sale a re-cost made, or the sale itself
+// when the effect names no version.
+func recostedHref(ef audit.Effect) string {
+	if ef.Version == nil {
+		return salePath(ef.ResourceID)
+	}
+	return salePath(ef.ResourceID) + "/history/" + strconv.FormatInt(*ef.Version, 10)
 }
 
 // howWhere is how and from where an action was done, given only to a viewer
@@ -123,6 +146,11 @@ type feedRow struct {
 	// how are unknown.
 	Unrecorded bool
 	Effects    []effectGroup
+	// EffectsCount is how many effects the action has in all, and
+	// EffectsHref the page that lists them; both are set on /audit only, when
+	// the row lists fewer.
+	EffectsCount int
+	EffectsHref  string
 	// How is nil when this viewer may not see how or from where.
 	How         *howWhere
 	ViewHref    string
@@ -228,6 +256,11 @@ func entryRow(e audit.Entry, c sentenceCtx) feedRow {
 		row.Actor = userName(c.data, e.UserID, c.data.Root)
 	}
 	row.Plain = plainSentence(row)
+	// The effects page is root's, so only /audit leads to it.
+	if c.page == feedAuditPage && e.EffectsCount > len(e.Effects) {
+		row.EffectsCount = e.EffectsCount
+		row.EffectsHref = auditEffectsPath(e.ID)
+	}
 	if e.Version != nil {
 		row.Changes, row.ChangesFrom, row.Created, row.NoEarlier = entryChanges(e, c.data)
 		if e.Resource == "items" {
@@ -370,8 +403,8 @@ func entryChanges(e audit.Entry, data feedData) (changes []fieldChange, from int
 	return changes, v - 1, false, false
 }
 
-// effectGroups gathers the action's effects by name, in the order first
-// seen, each with its IDs.
+// effectGroups gathers the action's listed effects by name, in the order first
+// seen, each with their IDs and how many the action has of that name in all.
 func effectGroups(c sentenceCtx) []effectGroup {
 	groups := []effectGroup{}
 	at := map[string]int{}
@@ -381,16 +414,21 @@ func effectGroups(c sentenceCtx) []effectGroup {
 			i = len(groups)
 			at[ef.Name] = i
 			groups = append(groups, newEffectGroup(c, ef.Name))
+			groups[i].Count = c.entry.EffectCounts[ef.Name]
 		}
 		groups[i].IDs = append(groups[i].IDs, ef.ResourceID)
-		groups[i].Count++
+		if ef.Name == recostedEffect {
+			groups[i].Hrefs = append(groups[i].Hrefs, recostedHref(ef))
+		}
 	}
 	return groups
 }
 
 func newEffectGroup(c sentenceCtx, name string) effectGroup {
-	g := effectGroup{Name: name, IDs: []int64{}}
+	g := effectGroup{Name: name, IDs: []int64{}, Hrefs: []string{}}
 	switch name {
+	case recostedEffect:
+		g.Label = "Sales re-costed"
 	case "session.ended":
 		g.Label = "Sessions ended"
 	case "token.revoked":
@@ -449,6 +487,8 @@ func effectsHint(effects []effectGroup) string {
 			parts = append(parts, counted(g.Count, "token", "tokens")+" revoked")
 		case "currency.set":
 			parts = append(parts, "Currency set")
+		case recostedEffect:
+			parts = append(parts, counted(g.Count, "sale", "sales")+" re-costed")
 		default:
 			parts = append(parts, fmt.Sprintf("%s (%d)", g.Name, g.Count))
 		}
@@ -599,6 +639,18 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 	"purchase.create": func(c sentenceCtx) []sentencePart {
 		return []sentencePart{
 			{Text: " created purchase "},
+			{Text: purchaseNumber(c.entry.ResourceID), Href: purchasePath(c.entry.ResourceID), Mono: true},
+		}
+	},
+	"purchase.edit": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " edited purchase "},
+			{Text: purchaseNumber(c.entry.ResourceID), Href: purchasePath(c.entry.ResourceID), Mono: true},
+		}
+	},
+	"purchase.void": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " voided purchase "},
 			{Text: purchaseNumber(c.entry.ResourceID), Href: purchasePath(c.entry.ResourceID), Mono: true},
 		}
 	},

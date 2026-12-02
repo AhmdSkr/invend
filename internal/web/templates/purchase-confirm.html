@@ -1,0 +1,104 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}
+{{define "content"}}
+{{/* The confirmation step of a change to a purchase that re-costs later
+     sales, an edit or a void: the sales it re-costs, each linked to its receipt with its cost
+     now and after, a page at a time, and the average cost of each item whose
+     stock it changes, now and after ("none" with no stock). This is the only
+     page that shows a sale's cost.
+
+     Everything is one form holding, hidden, the form the change was asked
+     with. Its buttons send that form again, each adding its own name: page
+     turns the sales, cancel goes back to the edit form with what was sent,
+     and confirm makes the change. A void's Cancel is a link back to the
+     receipt, as it has no form to go back to. Nothing here is a field, so
+     Enter sends nothing. */}}
+<div class="mx-auto w-full max-w-3xl">
+<div class="breadcrumbs text-sm mb-5">
+  <ul>
+    <li><a href="/purchases">Purchases</a></li>
+    <li><a href="/purchases/{{.PurchaseID}}">{{purchaseNumber .PurchaseID}}</a></li>
+    <li>{{if .IsVoid}}Void{{else}}Edit{{end}}</li>
+  </ul>
+</div>
+
+<form method="post" action="{{.Action}}" class="flex flex-col gap-4">
+  {{range .Sent}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+  <div role="alert" class="alert alert-warning alert-soft">
+    <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
+    <span>{{if .IsVoid}}Voiding this purchase{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.</span>
+  </div>
+
+  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-sales-title">
+    <div class="p-4 border-b border-base-300">
+      <h2 id="confirm-sales-title" class="font-semibold">Sales re-costed</h2>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+          <tr>
+            <th>Sale</th>
+            <th>Date</th>
+            <th class="text-right">Cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Sales}}
+          <tr data-confirm-sale>
+            <td><a href="{{$.SalePath .SaleID}}" class="link">Sale {{$.SaleNumber .SaleID}}</a></td>
+            <td><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
+            <td class="text-right tabular-nums">{{template "price" ($.Money .Old)}} → {{template "price" ($.Money .New)}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if gt .Pages 1}}
+    <nav class="flex flex-col items-center gap-3 px-4 py-3 border-t border-base-300 sm:flex-row sm:justify-between" aria-label="Pagination">
+      <span class="text-sm text-base-content/70">Showing {{.From}}–{{.To}} of {{.AllSales}}</span>
+      <div class="join">
+        <button type="submit" name="page" value="{{.PrevPage}}" class="btn btn-sm join-item"{{if not .PrevPage}} disabled{{end}}>{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></button>
+        <button type="submit" name="page" value="{{.NextPage}}" class="btn btn-sm join-item"{{if not .NextPage}} disabled{{end}}><span class="max-sm:sr-only">Next</span>{{template "pager-chevron" "right"}}</button>
+      </div>
+    </nav>
+    {{end}}
+  </section>
+
+  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-items-title">
+    <div class="p-4 border-b border-base-300">
+      <h2 id="confirm-items-title" class="font-semibold">Average cost</h2>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+          <tr>
+            <th>SKU</th>
+            <th>Name</th>
+            <th class="text-right">Average{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Items}}
+          <tr data-confirm-item>
+            <td class="font-mono whitespace-normal wrap-anywhere"><bdi dir="auto">{{.SKU}}</bdi></td>
+            <td class="whitespace-normal wrap-anywhere"><bdi dir="auto">{{.Name}}</bdi></td>
+            <td class="text-right tabular-nums">{{with $.Average .Now}}{{template "price" .}}{{else}}none{{end}} → {{with $.Average .After}}{{template "price" .}}{{else}}none{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="flex flex-wrap justify-end gap-2">
+    {{if .IsVoid}}
+    <a href="/purchases/{{.PurchaseID}}" class="btn btn-ghost">Cancel</a>
+    <button type="submit" name="confirm" value="1" class="btn btn-error">Confirm</button>
+    {{else}}
+    <button type="submit" name="cancel" value="1" class="btn btn-ghost">Cancel</button>
+    <button type="submit" name="confirm" value="1" class="btn btn-primary">Confirm</button>
+    {{end}}
+  </div>
+</form>
+</div>
+{{end}}

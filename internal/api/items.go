@@ -91,7 +91,7 @@ type currencyBody struct {
 var (
 	errPreconditionRequired = &problem.Problem{
 		Status: http.StatusPreconditionRequired,
-		Detail: "This request needs If-Match holding the one ETag the item was read with.",
+		Detail: "This request needs If-Match holding the one ETag the resource was read with.",
 	}
 	errStale = &problem.Problem{
 		Status: http.StatusPreconditionFailed,

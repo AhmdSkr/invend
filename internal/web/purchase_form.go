@@ -8,10 +8,12 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/AhmdSkr/invend/internal/costing"
 	"github.com/AhmdSkr/invend/internal/idempotency"
 	"github.com/AhmdSkr/invend/internal/ledger"
 	jsonproblem "github.com/AhmdSkr/invend/internal/problem" // named apart from the page type problem
@@ -77,6 +79,8 @@ type purchaseFields struct {
 // line and the unit price of a sale's. The rest is read: SKU, Name and Unit
 // from the item, OnHand and Value from the stock it has now (Value in minor
 // units). IsKnown says the item exists; Reason says why the line was refused.
+// Average is the item's average cost on hand now as a purchase's edit form
+// draws it; empty on a new form, whose script works it out.
 type cartLine struct {
 	ItemText   string
 	Quantity   string
@@ -88,7 +92,8 @@ type cartLine struct {
 	Value      int64
 	IsKnown    bool
 	IsArchived bool
-	Reason     string
+	Reason     []messagePart
+	Average    string
 
 	itemID, quantity int64
 	// isItemUnread and isQuantityUnread say the web layer already gave the
@@ -96,14 +101,18 @@ type cartLine struct {
 	isItemUnread, isQuantityUnread bool
 }
 
-// purchaseFormPage is the new purchase form. Fields and Lines fill it: empty
-// on a new form, or what a refused one sent. Reasons say why each refused
-// header field was refused, by its name, and why the cart as a whole was.
-// Suppliers are those of earlier purchases. Key is the idempotency key the
-// form sends. NeedsCurrency and Toasts are as on itemsPage.
+// purchaseFormPage is the new purchase form, or the edit form of the
+// purchase PurchaseID, which carries the Version it was read at. Fields and
+// Lines fill it: empty on a new form, the purchase as it is on an edit form,
+// or what a refused one sent. Reasons say why each refused header field was
+// refused, by its name, and why the cart as a whole was. Suppliers are those
+// of earlier purchases. Key is the idempotency key a new form sends.
+// NeedsCurrency and Toasts are as on itemsPage.
 type purchaseFormPage struct {
 	viewer
 	prices
+	PurchaseID    int64
+	Version       int64
 	Fields        purchaseFields
 	Lines         []cartLine
 	Reasons       map[string]string
@@ -114,8 +123,41 @@ type purchaseFormPage struct {
 }
 
 func (purchaseFormPage) templateName() string { return "purchase-form" }
-func (purchaseFormPage) Title() string        { return "New purchase" }
 func (purchaseFormPage) Section() string      { return "purchases" }
+
+func (p purchaseFormPage) Title() string {
+	if p.IsNew() {
+		return "New purchase"
+	}
+	return "Edit purchase " + purchaseNumber(p.PurchaseID)
+}
+
+// IsNew says the form makes a new purchase rather than editing one.
+func (p purchaseFormPage) IsNew() bool { return p.PurchaseID == 0 }
+
+// NamesTime says a toast or a line's reason names a time, for local-time.js
+// to show in the viewer's own zone.
+func (p purchaseFormPage) NamesTime() bool {
+	inToast := slices.ContainsFunc(p.Toasts, func(t toast) bool { return namesTime(t.Parts) })
+	return inToast || slices.ContainsFunc(p.Lines, func(l cartLine) bool { return namesTime(l.Reason) })
+}
+
+// Action is where the form is sent.
+func (p purchaseFormPage) Action() string {
+	if p.IsNew() {
+		return newPurchasePath
+	}
+	return purchaseEditPath(p.PurchaseID)
+}
+
+// CancelPath is where Cancel leads: the purchases list from a new form, the
+// receipt from an edit form.
+func (p purchaseFormPage) CancelPath() string {
+	if p.IsNew() {
+		return purchasesPath
+	}
+	return purchasePath(p.PurchaseID)
+}
 
 // HasCurrency says a cost or price can be entered: none can until a currency
 // is set. It serves the cart forms, which embed prices.
@@ -187,11 +229,7 @@ func (s *site) createPurchase(w http.ResponseWriter, r *http.Request) {
 		s.refuseUnreadForm(w, r, err, newPurchasePath, purchaseTooLarge)
 		return
 	}
-	f := purchaseFields{
-		Supplier:  r.PostFormValue(fieldSupplier),
-		Reference: r.PostFormValue(fieldReference),
-		Note:      r.PostFormValue(fieldNote),
-	}
+	f := purchaseFieldsFrom(r)
 	key := r.PostFormValue(fieldKey)
 	lines, ok := cartFrom(r, fieldLineCost)
 	if !ok {
@@ -203,18 +241,31 @@ func (s *site) createPurchase(w http.ResponseWriter, r *http.Request) {
 	case idempotency.CheckKey(key) != nil:
 		err = idempotency.ErrBadKey
 	default:
-		sent := make([]ledger.NewLine, len(lines))
-		for i, l := range lines {
-			sent[i] = ledger.NewLine{ItemID: l.itemID, Quantity: l.quantity, UnitCost: l.Cost}
-		}
-		in := ledger.NewPurchase{Supplier: f.Supplier, Reference: f.Reference, Note: f.Note, Lines: sent}
 		var made ledger.Purchase
-		if made, _, err = s.purchases.Create(r.Context(), s.actorOf(r), key, in); err == nil {
+		if made, _, err = s.purchases.Create(r.Context(), s.actorOf(r), key, newPurchaseOf(f, lines)); err == nil {
 			http.Redirect(w, r, purchasePath(made.ID), http.StatusSeeOther)
 			return
 		}
 	}
 	s.refusePurchase(w, r, purchaseFormPage{Fields: f, Lines: lines, Key: key}, err)
+}
+
+// purchaseFieldsFrom reads the header a purchase form sent.
+func purchaseFieldsFrom(r *http.Request) purchaseFields {
+	return purchaseFields{
+		Supplier:  r.PostFormValue(fieldSupplier),
+		Reference: r.PostFormValue(fieldReference),
+		Note:      r.PostFormValue(fieldNote),
+	}
+}
+
+// newPurchaseOf is the purchase a form's header f and cart lines make.
+func newPurchaseOf(f purchaseFields, lines []cartLine) ledger.NewPurchase {
+	sent := make([]ledger.NewLine, len(lines))
+	for i, l := range lines {
+		sent[i] = ledger.NewLine{ItemID: l.itemID, Quantity: l.quantity, UnitCost: l.Cost}
+	}
+	return ledger.NewPurchase{Supplier: f.Supplier, Reference: f.Reference, Note: f.Note, Lines: sent}
 }
 
 // cartFrom reads the cart a form sent, its money in the list named by
@@ -341,28 +392,48 @@ func addLineReason(lines []cartLine, i int, reason string) {
 
 // addReason adds a sentence to why the line was refused.
 func (l *cartLine) addReason(reason string) {
-	if l.Reason != "" {
-		l.Reason += " "
+	l.addTimedReason([]messagePart{{Text: reason}})
+}
+
+// addTimedReason adds a sentence whose parts may name times to why the line
+// was refused: capitalised, with a full stop.
+func (l *cartLine) addTimedReason(reason []messagePart) {
+	if len(reason) == 0 {
+		return
 	}
-	l.Reason += sentence(reason)
+	if len(l.Reason) > 0 {
+		l.Reason = append(l.Reason, messagePart{Text: " "})
+	}
+	parts := slices.Clone(reason)
+	parts[0].Text = capitalised(parts[0].Text)
+	last := parts[len(parts)-1]
+	if !last.At.IsZero() || !strings.HasSuffix(last.Text, ".") {
+		parts = append(parts, messagePart{Text: "."})
+	}
+	l.Reason = append(l.Reason, parts...)
 }
 
 // sentence is a ledger reason as a sentence: capitalised, with a full stop.
 func sentence(reason string) string {
-	r, size := utf8.DecodeRuneInString(reason)
+	if reason == "" || strings.HasSuffix(reason, ".") {
+		return capitalised(reason)
+	}
+	return capitalised(reason) + "."
+}
+
+// capitalised is text with its first letter upper case.
+func capitalised(text string) string {
+	r, size := utf8.DecodeRuneInString(text)
 	if size == 0 {
-		return reason
+		return text
 	}
-	text := strings.ToUpper(string(r)) + reason[size:]
-	if !strings.HasSuffix(text, ".") {
-		text += "."
-	}
-	return text
+	return strings.ToUpper(string(r)) + text[size:]
 }
 
 // fillPurchaseForm reads what a purchase form offers besides its fields: the
 // currency costs are in, the suppliers of earlier purchases, and for each
-// line of the cart its item and the stock it has now.
+// line of the cart its item and the stock it has now. An edit form also
+// shows each line's average cost on hand now.
 func (s *site) fillPurchaseForm(ctx context.Context, p *purchaseFormPage) error {
 	var err error
 	if p.prices, p.NeedsCurrency, err = s.readPrices(ctx); err != nil {
@@ -371,7 +442,20 @@ func (s *site) fillPurchaseForm(ctx context.Context, p *purchaseFormPage) error 
 	if p.Suppliers, err = s.purchases.Suppliers(ctx); err != nil {
 		return err
 	}
-	return s.fillCartLines(ctx, p.Lines)
+	if err := s.fillCartLines(ctx, p.Lines); err != nil {
+		return err
+	}
+	if p.IsNew() || p.setting == nil {
+		return nil
+	}
+	for i := range p.Lines {
+		l := &p.Lines[i]
+		l.Average = "none"
+		if average, ok := costing.Average(costing.Stock{Quantity: l.OnHand, Value: l.Value}); ok {
+			l.Average = p.setting.Currency.Display(average)
+		}
+	}
+	return nil
 }
 
 // fillCartLines reads for each of lines its item and the stock it has now.

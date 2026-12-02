@@ -2,6 +2,7 @@ package audit_test
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
@@ -9,12 +10,14 @@ import (
 	"github.com/AhmdSkr/invend/internal/db"
 )
 
-// seed is one action to record, with its effects and subjects.
+// seed is one action to record, with its effects, then its versioned
+// effects, and its subjects.
 type seed struct {
-	who      audit.Actor
-	action   audit.Action
-	effects  []audit.Effect
-	subjects []audit.Subject
+	who       audit.Actor
+	action    audit.Action
+	effects   []audit.Effect
+	versioned []audit.VersionedEffect
+	subjects  []audit.Subject
 }
 
 // record writes s in its own committed transaction and returns its ID.
@@ -34,6 +37,11 @@ func record(t *testing.T, d *db.DB, s seed) int64 {
 			t.Fatal(err)
 		}
 	}
+	for _, e := range s.versioned {
+		if err := rec.VersionedEffect(t.Context(), tx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, sub := range s.subjects {
 		if err := rec.Subject(t.Context(), tx, sub.UserID, sub.Note); err != nil {
 			t.Fatal(err)
@@ -49,6 +57,33 @@ func ids(entries []audit.Entry) []int64 {
 	out := []int64{}
 	for _, e := range entries {
 		out = append(out, e.ID)
+	}
+	return out
+}
+
+func effectIDs(effects []audit.Effect) []int64 {
+	out := []int64{}
+	for _, e := range effects {
+		out = append(out, e.ID)
+	}
+	return out
+}
+
+// effectsOf reads the IDs of every effect of action, oldest first.
+func effectsOf(t *testing.T, d *db.DB, action int64) []int64 {
+	t.Helper()
+	effects, _, err := audit.NewLog(d).Effects(t.Context(), audit.EffectFilter{ActionID: action}, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return effectIDs(effects)
+}
+
+// manyEffects returns n effects on sessions 1 to n.
+func manyEffects(n int) []audit.Effect {
+	out := []audit.Effect{}
+	for i := range n {
+		out = append(out, audit.Effect{Name: "session.ended", Resource: "sessions", ResourceID: int64(i + 1)})
 	}
 	return out
 }
@@ -91,8 +126,12 @@ func TestListShowsActionsNewestFirstWithTheirEffectsAndSubjects(t *testing.T) {
 		t.Errorf("session action %+v", got)
 	}
 	wantEffects := []audit.Effect{{Name: "session.ended", Resource: "sessions", ResourceID: 4}, {Name: "token.revoked", Resource: "tokens", ResourceID: 8}}
-	if !slices.Equal(got.Effects, wantEffects) {
-		t.Errorf("effects %v, want %v", got.Effects, wantEffects)
+	gotEffects := []audit.Effect{}
+	for _, e := range got.Effects {
+		gotEffects = append(gotEffects, audit.Effect{Name: e.Name, Resource: e.Resource, ResourceID: e.ResourceID})
+	}
+	if !slices.Equal(gotEffects, wantEffects) || got.EffectsCount != 2 {
+		t.Errorf("effects %v of %d, want %v of 2", gotEffects, got.EffectsCount, wantEffects)
 	}
 	if want := []audit.Subject{{UserID: 2, Note: "deactivated"}}; !slices.Equal(got.Subjects, want) {
 		t.Errorf("subjects %v, want %v", got.Subjects, want)
@@ -107,6 +146,88 @@ func TestListShowsActionsNewestFirstWithTheirEffectsAndSubjects(t *testing.T) {
 		if e.Effects == nil || e.Subjects == nil || len(e.Effects) != 0 || len(e.Subjects) != 0 {
 			t.Errorf("action %d: effects %#v and subjects %#v, want both empty and not nil", e.ID, e.Effects, e.Subjects)
 		}
+	}
+}
+
+func TestListCarriesTheFirst20EffectsOfEachActionWithTheirCount(t *testing.T) {
+	d := openAudit(t)
+	revoked := []audit.Effect{}
+	for i := range 3 {
+		revoked = append(revoked, audit.Effect{Name: "token.revoked", Resource: "tokens", ResourceID: int64(i + 1)})
+	}
+	tests := []struct {
+		name    string
+		effects []audit.Effect
+		want    int
+		counts  map[string]int
+	}{
+		{"many effects", manyEffects(25), 20, map[string]int{"session.ended": 25}},
+		{"exactly 20", manyEffects(20), 20, map[string]int{"session.ended": 20}},
+		{"a few", manyEffects(3), 3, map[string]int{"session.ended": 3}},
+		{"none", manyEffects(0), 0, map[string]int{}},
+		{"two names", append(manyEffects(15), append(revoked, manyEffects(7)...)...), 20,
+			map[string]int{"session.ended": 22, "token.revoked": 3}},
+		{"a name only past the first 20", append(manyEffects(22), revoked...), 20,
+			map[string]int{"session.ended": 22, "token.revoked": 3}},
+	}
+	actions := map[string]int64{}
+	for _, tt := range tests {
+		actions[tt.name] = record(t, d, seed{who: session, action: editItem, effects: tt.effects})
+	}
+	entries, _, err := audit.NewLog(d).List(t.Context(), audit.Filter{}, 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[int64]audit.Entry{}
+	for _, e := range entries {
+		byID[e.ID] = e
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := byID[actions[tt.name]]
+			want := effectsOf(t, d, e.ID)[:tt.want]
+			if got := effectIDs(e.Effects); e.Effects == nil || !slices.Equal(got, want) || e.EffectsCount != len(tt.effects) {
+				t.Errorf("effects %v of %d, want %v of %d", got, e.EffectsCount, want, len(tt.effects))
+			}
+			if e.EffectCounts == nil || !maps.Equal(e.EffectCounts, tt.counts) {
+				t.Errorf("counts by name %#v, want %v", e.EffectCounts, tt.counts)
+			}
+		})
+	}
+}
+
+func TestListReadsTheVersionEachEffectMade(t *testing.T) {
+	d := openAudit(t)
+	record(t, d, seed{
+		who:       session,
+		action:    editItem,
+		effects:   []audit.Effect{{Name: "session.ended", Resource: "sessions", ResourceID: 4}},
+		versioned: []audit.VersionedEffect{{Effect: "item.revalued", Resource: "items", ResourceID: 6, Version: 3}},
+	})
+	entries, _, err := audit.NewLog(d).List(t.Context(), audit.Filter{}, 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects := entries[0].Effects
+	if len(effects) != 2 {
+		t.Fatalf("effects %+v, want 2", effects)
+	}
+	tests := []struct {
+		name string
+		got  audit.Effect
+		want *int64
+	}{
+		{"no version", effects[0], nil},
+		{"version", effects[1], ptr(3)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bothNil := tt.got.Version == nil && tt.want == nil
+			bothEqual := tt.got.Version != nil && tt.want != nil && *tt.got.Version == *tt.want
+			if !bothNil && !bothEqual {
+				t.Errorf("effect %+v, want version %v", tt.got, tt.want)
+			}
+		})
 	}
 }
 
@@ -261,6 +382,124 @@ func TestAccountListsOwnActionsAndActionsAboutTheUserOnly(t *testing.T) {
 	}
 }
 
+func TestEffectsPagesTheEffectsOfOneActionWithTheirTotal(t *testing.T) {
+	d := openAudit(t)
+	action := record(t, d, seed{who: session, action: editItem, effects: manyEffects(5)})
+	record(t, d, seed{who: session, action: editItem, effects: manyEffects(3)})
+	want := effectsOf(t, d, action)
+	if len(want) != 5 {
+		t.Fatalf("effects %v, want 5", want)
+	}
+	log := audit.NewLog(d)
+	var got []int64
+	for offset := 0; offset < 6; offset += 2 {
+		effects, total, err := log.Effects(t.Context(), audit.EffectFilter{ActionID: action}, offset, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if total != 5 {
+			t.Errorf("offset %d: total %d, want 5", offset, total)
+		}
+		got = append(got, effectIDs(effects)...)
+	}
+	if !slices.Equal(got, want) || !slices.IsSorted(got) {
+		t.Errorf("pages %v, want %v", got, want)
+	}
+}
+
+func TestEffectsFiltersByResourceAndID(t *testing.T) {
+	d := openAudit(t)
+	action := record(t, d, seed{
+		who:    session,
+		action: editItem,
+		effects: []audit.Effect{
+			{Name: "session.ended", Resource: "sessions", ResourceID: 5},
+			{Name: "item.revalued", Resource: "items", ResourceID: 5},
+			{Name: "item.revalued", Resource: "items", ResourceID: 6},
+			{Name: "token.revoked", Resource: "tokens", ResourceID: 6},
+		},
+	})
+	all := effectsOf(t, d, action)
+	tests := []struct {
+		name   string
+		filter audit.EffectFilter
+		want   []int64
+	}{
+		{"none", audit.EffectFilter{ActionID: action}, all},
+		{"resource", audit.EffectFilter{ActionID: action, Resource: "items"}, all[1:3]},
+		{"resource ID alone", audit.EffectFilter{ActionID: action, ResourceID: ptr(5)}, all[:2]},
+		{"resource and ID", audit.EffectFilter{ActionID: action, Resource: "items", ResourceID: ptr(6)}, all[2:3]},
+		{"no match", audit.EffectFilter{ActionID: action, Resource: "users"}, []int64{}},
+	}
+	log := audit.NewLog(d)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			effects, total, err := log.Effects(t.Context(), tt.filter, 0, 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := effectIDs(effects); effects == nil || !slices.Equal(got, tt.want) || total != len(tt.want) {
+				t.Errorf("Effects got %v of %d, want %v", got, total, tt.want)
+			}
+			after, err := log.EffectsAfter(t.Context(), tt.filter, 0, 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := effectIDs(after); after == nil || !slices.Equal(got, tt.want) {
+				t.Errorf("EffectsAfter got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEffectsAfterPagesWithoutRepeatsOrGaps(t *testing.T) {
+	d := openAudit(t)
+	action := record(t, d, seed{who: session, action: editItem, effects: manyEffects(25)})
+	record(t, d, seed{who: session, action: editItem, effects: manyEffects(3)})
+	want := effectsOf(t, d, action)
+	log := audit.NewLog(d)
+	var got []int64
+	after := int64(0)
+	for {
+		effects, err := log.EffectsAfter(t.Context(), audit.EffectFilter{ActionID: action}, after, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(effects) == 0 {
+			break
+		}
+		got = append(got, effectIDs(effects)...)
+		after = effects[len(effects)-1].ID
+	}
+	if len(got) != 25 || !slices.Equal(got, want) || !slices.IsSorted(got) {
+		t.Errorf("pages %v, want %v", got, want)
+	}
+}
+
+func TestEffectsOfAnUnknownActionIsAnError(t *testing.T) {
+	d := openAudit(t)
+	record(t, d, seed{who: session, action: editItem, effects: manyEffects(2)})
+	log := audit.NewLog(d)
+	tests := []struct {
+		name   string
+		filter audit.EffectFilter
+	}{
+		{"no filter", audit.EffectFilter{ActionID: 99}},
+		{"a filter that matches nothing", audit.EffectFilter{ActionID: 99, Resource: "users"}},
+		{"action 0", audit.EffectFilter{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, _, err := log.Effects(t.Context(), tt.filter, 0, 20); !errors.Is(err, audit.ErrNoAction) {
+				t.Errorf("Effects: %v, want %v", err, audit.ErrNoAction)
+			}
+			if _, err := log.EffectsAfter(t.Context(), tt.filter, 0, 20); !errors.Is(err, audit.ErrNoAction) {
+				t.Errorf("EffectsAfter: %v, want %v", err, audit.ErrNoAction)
+			}
+		})
+	}
+}
+
 func TestAPageRunsAFixedNumberOfQueries(t *testing.T) {
 	tests := []struct {
 		name string
@@ -349,6 +588,22 @@ func TestLogRefusesAPageOutOfRange(t *testing.T) {
 		{"ListBefore with no limit", func() error { _, err := log.ListBefore(t.Context(), audit.Filter{}, 0, 0); return err }},
 		{"Account with a negative offset", func() error { _, _, err := log.Account(t.Context(), 2, -1, 20); return err }},
 		{"Account with no limit", func() error { _, _, err := log.Account(t.Context(), 2, 0, 0); return err }},
+		{"Effects with a negative offset", func() error {
+			_, _, err := log.Effects(t.Context(), audit.EffectFilter{ActionID: 1}, -1, 20)
+			return err
+		}},
+		{"Effects with no limit", func() error {
+			_, _, err := log.Effects(t.Context(), audit.EffectFilter{ActionID: 1}, 0, 0)
+			return err
+		}},
+		{"EffectsAfter a negative ID", func() error {
+			_, err := log.EffectsAfter(t.Context(), audit.EffectFilter{ActionID: 1}, -1, 20)
+			return err
+		}},
+		{"EffectsAfter with no limit", func() error {
+			_, err := log.EffectsAfter(t.Context(), audit.EffectFilter{ActionID: 1}, 0, 0)
+			return err
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -363,7 +618,7 @@ func TestEveryActionHasAResource(t *testing.T) {
 	want := []string{
 		"currency.update",
 		"item.archive", "item.create", "item.edit", "item.remove_image", "item.set_image", "item.unarchive",
-		"purchase.create",
+		"purchase.create", "purchase.edit", "purchase.void",
 		"sale.create",
 		"session.end", "session.end_others", "session.sign_in", "session.sign_out",
 		"setup",

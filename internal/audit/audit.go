@@ -67,6 +67,8 @@ var actionResources = map[string]string{
 	"user.reset_key":     "users",
 	"item.create":        "items",
 	"purchase.create":    "purchases",
+	"purchase.edit":      "purchases",
+	"purchase.void":      "purchases",
 	"sale.create":        "sales",
 	"item.edit":          "items",
 	"item.archive":       "items",
@@ -180,19 +182,43 @@ func Record(ctx context.Context, tx *sql.Tx, who Actor, a Action) (*Recorded, er
 	return &Recorded{id: id, actor: who.UserID}, nil
 }
 
+// VersionedEffect is an effect that made a new version of its resource, with
+// that version.
+type VersionedEffect struct {
+	Effect     string
+	Resource   string
+	ResourceID int64
+	Version    int64
+}
+
 // Effect records something the system did because of the action. The effect
 // is a short name such as token.revoked.
 func (r *Recorded) Effect(ctx context.Context, tx *sql.Tx, effect, resource string, resourceID int64) error {
-	if n := utf8.RuneCountInString(effect); n < 1 || n > maxEffect {
+	return r.insertEffect(ctx, tx, VersionedEffect{Effect: effect, Resource: resource, ResourceID: resourceID}, nil)
+}
+
+// VersionedEffect records something the system did because of the action that
+// made a new version of its resource, with that version.
+func (r *Recorded) VersionedEffect(ctx context.Context, tx *sql.Tx, e VersionedEffect) error {
+	if e.Version < 1 {
+		return ErrInvalidVersion
+	}
+	return r.insertEffect(ctx, tx, e, &e.Version)
+}
+
+// insertEffect writes e with version, which is nil when the effect made none;
+// e.Version is not read.
+func (r *Recorded) insertEffect(ctx context.Context, tx *sql.Tx, e VersionedEffect, version *int64) error {
+	if n := utf8.RuneCountInString(e.Effect); n < 1 || n > maxEffect {
 		return ErrInvalidEffect
 	}
-	if resource == "" {
+	if e.Resource == "" {
 		return ErrInvalidResource
 	}
 	_, err := tx.ExecContext(ctx, insertEffectSQL,
-		r.id, time.Now().UnixMilli(), effect, resource, resourceID)
+		r.id, time.Now().UnixMilli(), e.Effect, e.Resource, e.ResourceID, version)
 	if err != nil {
-		return fmt.Errorf("recording effect %s of action %d: %w", effect, r.id, err)
+		return fmt.Errorf("recording effect %s of action %d: %w", e.Effect, r.id, err)
 	}
 	return nil
 }

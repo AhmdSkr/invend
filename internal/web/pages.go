@@ -67,11 +67,26 @@ type newKey struct {
 // QR draws the key as a QR code, for a phone to read it from the screen.
 func (k newKey) QR() (template.HTML, error) { return qrSVG(k.Key) }
 
-// toast is a message about the whole page, shown in a corner above it.
-// IsError marks a refusal or failure; any other is a success.
+// toast is a message about the whole page, shown in a corner above it: Text,
+// then Parts, which may name times. IsError marks a refusal or failure; any
+// other is a success.
 type toast struct {
 	Text    string
+	Parts   []messagePart
 	IsError bool
+}
+
+// messagePart is a part of a message: text, or when At is set a time, which
+// shows as the pages show times, in the viewer's own zone once local-time.js
+// runs. Text is always escaped.
+type messagePart struct {
+	Text string
+	At   time.Time
+}
+
+// namesTime says whether any of parts is a time.
+func namesTime(parts []messagePart) bool {
+	return slices.ContainsFunc(parts, func(p messagePart) bool { return !p.At.IsZero() })
 }
 
 // keyPage shows the viewer their own new key. Next is where Continue goes.
@@ -478,6 +493,7 @@ type itemPage struct {
 	Item          catalog.Item
 	Stock         ledger.ItemStockInfo
 	Movements     []movementRow
+	View          ledger.View
 	Pager         pager
 	NeedsCurrency bool
 	Toasts        []toast

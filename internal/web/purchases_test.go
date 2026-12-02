@@ -521,10 +521,12 @@ func TestTheReceiptShowsThePurchase(t *testing.T) {
 			t.Errorf("the receipt is missing %q", want)
 		}
 	}
-	// The Print button sits in the card header, with the printer icon.
+	// The Print button sits in the card header, with the printer icon, the
+	// last of the header's buttons.
 	head, _, _ := strings.Cut(body, "</header>")
 	_, btn, _ := strings.Cut(head, `<button type="button" id="receipt-print"`)
-	if !strings.Contains(btn, `<path d="M6.72 13.829`) || !strings.HasSuffix(strings.TrimSpace(btn), "</svg>\n</span>Print</button>") {
+	rest := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(btn), "</div>"))
+	if !strings.Contains(btn, `<path d="M6.72 13.829`) || !strings.HasSuffix(rest, "</svg>\n</span>Print</button>") {
 		t.Errorf("the Print button is not in the header with the printer icon: %q", btn)
 	}
 	if strings.Contains(body, "Desk lamp") {

@@ -111,12 +111,19 @@ func newAPI(o Options) *api {
 	a.handle("POST /api/v1/purchases", route{}, a.createPurchase)
 	a.handle("GET /api/v1/purchases", route{}, a.listPurchases)
 	a.handle("GET /api/v1/purchases/{id}", route{}, a.getPurchase)
+	a.handle("PUT /api/v1/purchases/{id}", route{}, a.putPurchase)
+	a.handle("POST /api/v1/purchases/{id}/void", route{}, a.voidPurchase)
+	a.handle("GET /api/v1/purchases/{id}/versions", route{}, a.listPurchaseVersions)
+	a.handle("GET /api/v1/purchases/{id}/versions/{n}", route{}, a.getPurchaseVersion)
 	a.handle("POST /api/v1/sales", route{}, a.createSale)
 	a.handle("GET /api/v1/sales", route{}, a.listSales)
 	a.handle("GET /api/v1/sales/{id}", route{}, a.getSale)
+	a.handle("GET /api/v1/sales/{id}/versions", route{}, a.listSaleVersions)
+	a.handle("GET /api/v1/sales/{id}/versions/{n}", route{}, a.getSaleVersion)
 	a.handle("GET /api/v1/items/{id}/stock", route{}, a.getItemStock)
 	a.handle("GET /api/v1/items/{id}/ledger", route{}, a.listItemLedger)
 	a.handle("GET /api/v1/audit", route{isRootOnly: true}, a.listAudit)
+	a.handle("GET /api/v1/audit/{id}/effects", route{isRootOnly: true}, a.listAuditEffects)
 	return a
 }
 

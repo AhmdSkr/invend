@@ -98,6 +98,8 @@ func TestPurchaseRoutesNeedAToken(t *testing.T) {
 		"GET /api/v1/purchases",
 		"POST /api/v1/purchases",
 		"GET " + purchasePath(p.ID),
+		"PUT " + purchasePath(p.ID),
+		"POST " + purchasePath(p.ID) + "/void",
 		"GET " + itemPath(s.a.ID) + "/stock",
 		"GET " + itemPath(s.a.ID) + "/ledger",
 	} {
@@ -118,6 +120,15 @@ func TestPurchaseRoutesNeedAToken(t *testing.T) {
 		if _, err := s.purchases.Get(t.Context(), p.ID+1); err == nil {
 			t.Error("a purchase was stored")
 		}
+		for _, rec := range []*httptest.ResponseRecorder{
+			s.sendJSON(http.MethodPut, purchasePath(p.ID), readOnly, oneLine(s.a, 2, "1.00"), `"1"`),
+			s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/void", readOnly, "", `"1"`),
+		} {
+			readProblem(t, rec, http.StatusForbidden)
+		}
+		if got, err := s.purchases.Get(t.Context(), p.ID); err != nil || got.Version != 1 {
+			t.Errorf("purchase = version %d (%v), want it unchanged", got.Version, err)
+		}
 	})
 	t.Run("a read token reads", func(t *testing.T) {
 		for _, target := range []string{
@@ -131,8 +142,8 @@ func TestPurchaseRoutesNeedAToken(t *testing.T) {
 			}
 		}
 	})
-	t.Run("no route changes or removes a purchase", func(t *testing.T) {
-		for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodPost} {
+	t.Run("no route patches, removes or posts to a purchase", func(t *testing.T) {
+		for _, method := range []string{http.MethodPatch, http.MethodDelete, http.MethodPost} {
 			rec := s.sendJSON(method, purchasePath(p.ID), s.secret, `{}`, `"1"`)
 			readProblem(t, rec, http.StatusMethodNotAllowed)
 		}
@@ -524,6 +535,214 @@ func TestGetPurchaseAnswers404ForAnythingUnknown(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			readProblem(t, s.get(target, s.secret), http.StatusNotFound)
 		})
+	}
+}
+
+// worked is the purchases and sales of one item: P1 of 3 at 10.00, P2 of 4
+// at 11.00, then sales of 2, 3 and 2.
+type worked struct {
+	shop
+	p1, p2 ledger.Purchase
+	sales  []ledger.Sale
+}
+
+func newWorked(t *testing.T) worked {
+	t.Helper()
+	s := newShop(t)
+	w := worked{shop: s, p1: s.buy(s.a, 3, "10.00"), p2: s.buy(s.a, 4, "11.00")}
+	for _, quantity := range []int64{2, 3, 2} {
+		w.sales = append(w.sales, s.sell(s.a, quantity, "20.00"))
+	}
+	return w
+}
+
+func TestPutPurchaseAnswers200WithTheEditedPurchase(t *testing.T) {
+	w := newWorked(t)
+
+	rec := w.sendJSON(http.MethodPut, purchasePath(w.p2.ID), w.secret, oneLine(w.a, 4, "12.00"), `"1"`)
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"2"` {
+		t.Errorf("ETag = %q, want %q", got, `"2"`)
+	}
+	if got := slices.Sorted(maps.Keys(body)); !slices.Equal(got, purchaseFields) {
+		t.Errorf("fields = %v, want %v", got, purchaseFields)
+	}
+	lines, _ := body["lines"].([]any)
+	wantLine := map[string]any{
+		"line_no": 1.0, "item_id": float64(w.a.ID), "quantity": 4.0, "unit_cost": "12.00", "line_cost": "48.00",
+	}
+	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
+		t.Errorf("lines = %v, want %v", lines, wantLine)
+	}
+	if body["total"] != "48.00" || body["version"] != 2.0 || body["voided_at"] != nil {
+		t.Errorf("purchase = %v", body)
+	}
+	read := readJSON(t, w.get(purchasePath(w.p2.ID), w.secret))
+	if fmt.Sprint(read) != fmt.Sprint(body) {
+		t.Errorf("GET = %v, want what the edit answered, %v", read, body)
+	}
+}
+
+func TestPutPurchaseThatChangesNothingKeepsItsVersion(t *testing.T) {
+	w := newWorked(t)
+
+	rec := w.sendJSON(http.MethodPut, purchasePath(w.p2.ID), w.secret, oneLine(w.a, 4, "11.00"), `"1"`)
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"1"` {
+		t.Errorf("ETag = %q, want %q", got, `"1"`)
+	}
+	if body["version"] != 1.0 || body["total"] != "44.00" {
+		t.Errorf("purchase = %v, want it as it was", body)
+	}
+}
+
+func TestPutPurchaseAnswersTheFirstCheckThatFails(t *testing.T) {
+	w := newWorked(t)
+	voided, err := w.purchases.Void(t.Context(), w.actor(), w.buy(w.b, 1, "1.00").ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := oneLine(w.a, 4, "12.00")
+	bad := oneLine(w.a, 0, "12.00")
+
+	tests := []struct {
+		name    string
+		target  string
+		body    string
+		ifMatch string
+		want    int
+	}{
+		{"no If-Match before a bad body", purchasePath(99), "{", "", http.StatusPreconditionRequired},
+		{"If-Match * before a bad body", purchasePath(99), "{", "*", http.StatusPreconditionRequired},
+		{"a list in If-Match", purchasePath(w.p2.ID), good, `"1", "2"`, http.StatusPreconditionRequired},
+		{"a bad body before an unknown purchase", purchasePath(99), "{", `"1"`, http.StatusBadRequest},
+		{"an unknown field", purchasePath(w.p2.ID), `{"lines":[],"x":1}`, `"1"`, http.StatusBadRequest},
+		{"an unknown purchase before a stale ETag", purchasePath(99), bad, `"9"`, http.StatusNotFound},
+		{"a malformed ID", "/api/v1/purchases/01", good, `"1"`, http.StatusNotFound},
+		{"a stale ETag before a voided purchase", purchasePath(voided.ID), bad, `"1"`, http.StatusPreconditionFailed},
+		{"a weak ETag", purchasePath(w.p2.ID), good, `W/"1"`, http.StatusPreconditionFailed},
+		{"a voided purchase before bad values", purchasePath(voided.ID), bad, `"2"`, http.StatusConflict},
+		{"bad values", purchasePath(w.p2.ID), bad, `"1"`, http.StatusUnprocessableEntity},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readProblem(t, w.sendJSON(http.MethodPut, tt.target, w.secret, tt.body, tt.ifMatch), tt.want)
+		})
+	}
+
+	got := readFieldErrors(t, w.sendJSON(http.MethodPut, purchasePath(w.p2.ID), w.secret, bad, `"1"`))
+	if len(got) != 1 || got["/lines/0/quantity"] == "" {
+		t.Errorf("errors = %v, want one at /lines/0/quantity, as a create names it", got)
+	}
+	if p, err := w.purchases.Get(t.Context(), w.p2.ID); err != nil || p.Version != 1 {
+		t.Errorf("purchase = version %d (%v), want it unchanged", p.Version, err)
+	}
+}
+
+func TestPutPurchaseNamesEveryArchivedLine(t *testing.T) {
+	s := newShop(t)
+	p, _, err := s.purchases.Create(t.Context(), s.actor(), "", ledger.NewPurchase{
+		Lines: []ledger.NewLine{
+			{ItemID: s.a.ID, Quantity: 1, UnitCost: "1.00"},
+			{ItemID: s.b.ID, Quantity: 1, UnitCost: "1.00"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []catalog.Item{s.a, s.b} {
+		if _, err := s.items.Archive(t.Context(), s.actor(), it.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A is changed, at its line of the request; B is removed, so it is named
+	// by its item.
+	rec := s.sendJSON(http.MethodPut, purchasePath(p.ID), s.secret, oneLine(s.a, 2, "1.00"), `"1"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{
+		fmt.Sprintf("/lines/0/item_id: Item %d (A-1) is archived; unarchive it first.", s.a.ID),
+		fmt.Sprintf("/lines: Item %d (B-2) is archived; unarchive it first.", s.b.ID),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+func TestPutPurchaseNamesAShortfallAtItsLine(t *testing.T) {
+	w := newWorked(t)
+	// 3 and 2 bought, then 2, 3 and 2 sold: the last sale takes it to -2.
+	day := w.sales[2].CreatedAt.UTC().Format(time.RFC3339)
+
+	rec := w.sendJSON(http.MethodPut, purchasePath(w.p2.ID), w.secret, oneLine(w.a, 2, "11.00"), `"1"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{fmt.Sprintf("/lines/0/quantity: Item %d (A-1): stock would fall to -2 pcs on %s.", w.a.ID, day)}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+func TestVoidPurchaseAnswers200WithTheVoidedPurchase(t *testing.T) {
+	s := newShop(t)
+	p := s.buy(s.a, 3, "10.00")
+
+	rec := s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/void", s.secret, "", `"1"`)
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"2"` {
+		t.Errorf("ETag = %q, want %q", got, `"2"`)
+	}
+	if got, _ := body["voided_at"].(string); !utcSecond.MatchString(got) {
+		t.Errorf("voided_at = %v, want an RFC 3339 UTC time", body["voided_at"])
+	}
+	if lines, _ := body["lines"].([]any); len(lines) != 0 || body["total"] != "0.00" || body["version"] != 2.0 {
+		t.Errorf("purchase = %v, want no lines, a zero total and version 2", body)
+	}
+	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 0.0 {
+		t.Errorf("stock = %v, want none", stock)
+	}
+}
+
+func TestVoidPurchaseAnswersTheFirstCheckThatFails(t *testing.T) {
+	s := newShop(t)
+	p := s.buy(s.a, 1, "1.00")
+	voided, err := s.purchases.Void(t.Context(), s.actor(), s.buy(s.b, 1, "1.00").ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		target  string
+		ifMatch string
+		want    int
+	}{
+		{"no If-Match before an unknown purchase", purchasePath(99) + "/void", "", http.StatusPreconditionRequired},
+		{"an unknown purchase", purchasePath(99) + "/void", `"1"`, http.StatusNotFound},
+		{"a stale ETag before a voided purchase", purchasePath(voided.ID) + "/void", `"1"`, http.StatusPreconditionFailed},
+		{"a voided purchase", purchasePath(voided.ID) + "/void", `"2"`, http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readProblem(t, s.sendJSON(http.MethodPost, tt.target, s.secret, "", tt.ifMatch), tt.want)
+		})
+	}
+	if got, err := s.purchases.Get(t.Context(), p.ID); err != nil || got.Version != 1 {
+		t.Errorf("purchase = version %d (%v), want it unchanged", got.Version, err)
+	}
+}
+
+func TestVoidPurchaseNamesAShortfallByItemAndDate(t *testing.T) {
+	w := newWorked(t)
+	day := w.sales[1].CreatedAt.UTC().Format(time.RFC3339)
+
+	rec := w.sendJSON(http.MethodPost, purchasePath(w.p2.ID)+"/void", w.secret, "", `"1"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{fmt.Sprintf("/lines: Item %d (A-1): stock would fall to -2 pcs on %s.", w.a.ID, day)}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if p, err := w.purchases.Get(t.Context(), w.p2.ID); err != nil || p.Version != 1 || !p.VoidedAt.IsZero() {
+		t.Errorf("purchase = %+v (%v), want it live and unchanged", p, err)
 	}
 }
 

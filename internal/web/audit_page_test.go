@@ -368,10 +368,13 @@ func TestAuditGroupsFortyEndedSessionsOnOneLine(t *testing.T) {
 		}
 	}
 	body := s.do(t, http.MethodGet, "/audit", nil, root).Body.String()
-	for _, want := range []string{"40 sessions ended", "Sessions ended <span class=\"text-base-content/60\">(40)</span>", "#120, #121", "#159</p>"} {
+	for _, want := range []string{"40 sessions ended", "Sessions ended <span class=\"text-base-content/60\">(40)</span>", "#120, #121", "#139</p>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("audit page is missing %q", want)
 		}
+	}
+	if strings.Contains(body, "#140") {
+		t.Error("audit page lists an effect past the first 20")
 	}
 }
 
@@ -391,5 +394,45 @@ func TestAuditNamesASaleAndDrawsItsTile(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("the audit page is missing %q", want)
 		}
+	}
+}
+
+func TestAuditLinksToAllEffectsOnlyPastTwenty(t *testing.T) {
+	tests := []struct {
+		name    string
+		effects int
+		link    bool
+	}{
+		{name: "twenty-one effects", effects: 21, link: true},
+		{name: "twenty effects", effects: 20, link: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t)
+			_, root := s.setUp(t)
+			action := s.addDeactivation(t, root, "temp", tt.effects)
+			body := s.do(t, http.MethodGet, "/audit", nil, root).Body.String()
+			link := `<a href="/audit/` + strconv.FormatInt(action, 10) + `/effects" class="link link-hover inline-block mt-2 text-sm">All ` +
+				strconv.Itoa(tt.effects) + " effects</a>"
+			if got := strings.Contains(body, link); got != tt.link {
+				t.Errorf("link shown = %v, want %v", got, tt.link)
+			}
+			if !tt.link && strings.Contains(body, "/effects") {
+				t.Error("audit page links to an effects page")
+			}
+		})
+	}
+}
+
+func TestTheAccountFeedHasNoLinkToAllEffects(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	s.addDeactivation(t, root, "temp", 21)
+	body := s.do(t, http.MethodGet, "/account", nil, root).Body.String()
+	if !strings.Contains(body, "Sessions ended") {
+		t.Fatal("root's account history does not show the deactivation's effects")
+	}
+	if strings.Contains(body, "All 21 effects") || strings.Contains(body, "/effects") {
+		t.Error("the account feed links to all the effects")
 	}
 }

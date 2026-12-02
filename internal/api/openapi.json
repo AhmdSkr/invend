@@ -802,7 +802,7 @@
       "get": {
         "operationId": "listAudit",
         "summary": "Every recorded action",
-        "description": "The audit: every recorded action, newest first, with its effects and subjects. Root's tokens only; any other gets 404. Nothing in the API writes it.",
+        "description": "The audit: every recorded action, newest first, with its subjects, its first 20 effects and how many it has in all. Root's tokens only; any other gets 404. Nothing in the API writes it.",
         "parameters": [
           {
             "$ref": "#/components/parameters/limit"
@@ -856,6 +856,76 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditActionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/audit/{id}/effects": {
+      "get": {
+        "operationId": "listAuditEffects",
+        "summary": "One action's effects",
+        "description": "Every effect of one recorded action, oldest first. Root's tokens only; any other gets 404. An unknown action gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/actionID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "description": "Only effects on this resource. One the audit records, given once, or 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "currency",
+                "items",
+                "purchases",
+                "sales",
+                "sessions",
+                "tokens",
+                "users"
+              ]
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "Only effects on the resource with this ID. Needs `resource`; a whole number from 1, given once, or 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of effects.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectPage"
                 }
               }
             }
@@ -1077,6 +1147,211 @@
             "$ref": "#/components/responses/Problem"
           }
         }
+      },
+      "put": {
+        "operationId": "putPurchase",
+        "summary": "Edit a purchase",
+        "description": "Replaces the purchase with the body, whole, and re-costs the later sales of each item whose lines change, in one step, or changes nothing. Lines are matched by item: an item the purchase does not hold is added, one the body leaves out is removed, and a kept line changes only when its quantity or unit cost does. A body that changes nothing answers the purchase with its version unchanged. Needs a `read-write` token and `If-Match` with the purchase's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided purchase, 422, and 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The purchase as it should be, as a new purchase is sent.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPurchase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase, edited, or as it was when nothing changed.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Purchase"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PurchaseChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchases/{id}/void": {
+      "post": {
+        "operationId": "voidPurchase",
+        "summary": "Void a purchase",
+        "description": "Voids the purchase, taking every line's goods back out of stock, and re-costs the later sales of their items, in one step, or changes nothing. Takes no body. Needs a `read-write` token and `If-Match` with the purchase's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a purchase already voided, then 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purchase, voided.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Purchase"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PurchaseChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchases/{id}/versions": {
+      "get": {
+        "operationId": "listPurchaseVersions",
+        "summary": "A purchase's versions",
+        "description": "The purchase as each recorded version held it, newest first, the current one included, each with the action that made it and what it changed. The cursor is the last version seen, and the next page holds the versions below it. No version carries an address, session or token. An unknown purchase gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseVersionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchases/{id}/versions/{n}": {
+      "get": {
+        "operationId": "getPurchaseVersion",
+        "summary": "One version of a purchase",
+        "description": "The purchase as version `n` held it. An unknown purchase, or a version not recorded, gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseID"
+          },
+          {
+            "$ref": "#/components/parameters/versionNumber"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
       }
     },
     "/sales": {
@@ -1283,6 +1558,84 @@
         }
       }
     },
+    "/sales/{id}/versions": {
+      "get": {
+        "operationId": "listSaleVersions",
+        "summary": "A sale's versions",
+        "description": "The sale as each recorded version held it, newest first, the current one included, each with the action that made it, or the action whose re-costing made it, and what it changed. No version shows what the goods cost. The cursor is the last version seen, and the next page holds the versions below it. No version carries an address, session or token. An unknown sale gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/saleID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleVersionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sales/{id}/versions/{n}": {
+      "get": {
+        "operationId": "getSaleVersion",
+        "summary": "One version of a sale",
+        "description": "The sale as version `n` held it. An unknown sale, or a version not recorded, gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/saleID"
+          },
+          {
+            "$ref": "#/components/parameters/versionNumber"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/items/{id}/stock": {
       "get": {
         "operationId": "getItemStock",
@@ -1417,7 +1770,7 @@
         "name": "If-Match",
         "in": "header",
         "required": true,
-        "description": "The one strong ETag the item was read with. Without it, or with `*` or a list, the answer is 428; with any other value, a weak ETag included, 412.",
+        "description": "The one strong ETag the resource was read with. Without it, or with `*` or a list, the answer is 428; with any other value, a weak ETag included, 412.",
         "schema": {
           "type": "string"
         }
@@ -1436,6 +1789,16 @@
         "in": "path",
         "required": true,
         "description": "The version's number. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "actionID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The action's ID. Anything else gets 404.",
         "schema": {
           "type": "integer",
           "minimum": 1
@@ -1570,7 +1933,7 @@
         }
       },
       "PreconditionFailed": {
-        "description": "`If-Match` is not the item's current ETag.",
+        "description": "`If-Match` is not the resource's current ETag.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1581,6 +1944,16 @@
       },
       "PurchaseConflict": {
         "description": "Items on the purchase are archived, or the purchase would take items' stock over their quantity or value limit. `errors` names every refused line, in line order, one entry for each reason: an archived item at `/lines/0/item_id`, a stock limit at `/lines/0/quantity`.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "PurchaseChangeConflict": {
+        "description": "The purchase is voided, or items on it are archived, or the change would take items' stock over a limit or below zero. A refusal by line has `errors` naming every refused line, one entry for each reason, lines of the body first, in line order: an archived item at `/lines/0/item_id`, a limit or a shortfall at `/lines/0/quantity`. A line not in the body, such as one an edit removes or any line of a void, is named at `/lines`, its detail naming the item. A shortfall says the stock it would reach and the date and time, in UTC, as `Item 3 (A-1): stock would fall to -2 pcs on 2026-11-28T14:05:09Z.`; a limit says the date and time.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -2113,7 +2486,8 @@
         "required": [
           "effect",
           "resource",
-          "resource_id"
+          "resource_id",
+          "version"
         ],
         "properties": {
           "effect": {
@@ -2125,6 +2499,31 @@
           },
           "resource_id": {
             "type": "integer"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The version of the resource the effect made, or null for none."
+          }
+        }
+      },
+      "EffectPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
           }
         }
       },
@@ -2161,6 +2560,7 @@
           "resource_id",
           "version",
           "effects",
+          "effects_count",
           "subjects"
         ],
         "properties": {
@@ -2229,9 +2629,14 @@
           },
           "effects": {
             "type": "array",
+            "description": "The first 20 effects, oldest first. The rest are read from the action's effects.",
             "items": {
               "$ref": "#/components/schemas/Effect"
             }
+          },
+          "effects_count": {
+            "type": "integer",
+            "description": "How many effects the action has in all."
           },
           "subjects": {
             "type": "array",
@@ -2742,6 +3147,291 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SaleRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "RecostBy": {
+        "type": "object",
+        "description": "The action whose cascade re-costed a sale, making a version no action of its own made: the resource it acted on, at the version it made.",
+        "required": [
+          "resource",
+          "resource_id",
+          "version",
+          "action"
+        ],
+        "properties": {
+          "resource": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "$ref": "#/components/schemas/VersionAction"
+          }
+        }
+      },
+      "FieldChange": {
+        "type": "object",
+        "description": "One field a version changed, with its value before and after, written as the API shows it: text as it is, a time in RFC 3339, a quantity as a whole number and money as a decimal string in the stored currency.",
+        "required": [
+          "field",
+          "old",
+          "new"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The field, as `unit_cost` or `voided_at`."
+          },
+          "old": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the field was absent."
+          },
+          "new": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the field is absent."
+          }
+        }
+      },
+      "LineChange": {
+        "type": "object",
+        "description": "One line a version added, removed or changed. `item_sku` and `item_name` are the item's as they are now.",
+        "required": [
+          "line_no",
+          "item_id",
+          "item_sku",
+          "item_name",
+          "kind",
+          "fields"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "item_sku": {
+            "type": "string"
+          },
+          "item_name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "description": "What a changed line changed; empty for an added or a removed line.",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          }
+        }
+      },
+      "SaleLineChange": {
+        "description": "One line of a sale a version added, removed or changed.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LineChange"
+          },
+          {
+            "type": "object",
+            "required": [
+              "cost_changed"
+            ],
+            "properties": {
+              "cost_changed": {
+                "type": "boolean",
+                "description": "Whether what the line's goods cost changed. The cost itself is never shown."
+              }
+            }
+          }
+        ]
+      },
+      "PurchaseChanges": {
+        "type": "object",
+        "description": "What a version of a purchase changed.",
+        "required": [
+          "header",
+          "lines"
+        ],
+        "properties": {
+          "header": {
+            "type": "array",
+            "description": "The header fields the version changed.",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines the version added, removed or changed, in line order. The first version adds every line.",
+            "items": {
+              "$ref": "#/components/schemas/LineChange"
+            }
+          }
+        }
+      },
+      "SaleChanges": {
+        "type": "object",
+        "description": "What a version of a sale changed.",
+        "required": [
+          "header",
+          "lines"
+        ],
+        "properties": {
+          "header": {
+            "type": "array",
+            "description": "The header fields the version changed.",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines the version added, removed or changed, in line order. The first version adds every line.",
+            "items": {
+              "$ref": "#/components/schemas/SaleLineChange"
+            }
+          }
+        }
+      },
+      "PurchaseVersion": {
+        "description": "A purchase as one version held it, with the lines live at it. `updated_at` is that version's time.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Purchase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "recost_by",
+              "changes"
+            ],
+            "properties": {
+              "action": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when no action of its own made this version, as for a re-cost."
+              },
+              "recost_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecostBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Always null: only a sale is re-costed."
+              },
+              "changes": {
+                "$ref": "#/components/schemas/PurchaseChanges"
+              }
+            }
+          }
+        ]
+      },
+      "PurchaseVersionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseVersion"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "SaleVersion": {
+        "description": "A sale as one version held it, with the lines live at it. `updated_at` is that version's time. What its goods cost is never shown.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Sale"
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "recost_by",
+              "changes"
+            ],
+            "properties": {
+              "action": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when no action of its own made this version, as for a re-cost."
+              },
+              "recost_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecostBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The action whose re-costing made this version, which then has no action of its own; null for any other version."
+              },
+              "changes": {
+                "$ref": "#/components/schemas/SaleChanges"
+              }
+            }
+          }
+        ]
+      },
+      "SaleVersionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleVersion"
             }
           },
           "next": {

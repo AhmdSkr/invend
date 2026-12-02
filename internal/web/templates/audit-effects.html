@@ -1,0 +1,70 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "bar-title"}}Audit{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* One action's effects, oldest first, under the action's own row as the
+     audit shows it. */}}
+<div class="breadcrumbs text-sm mb-2">
+  <ul>
+    <li><a href="/audit">Audit</a></li>
+    <li><span>Action <span class="font-mono">#{{.ActionID}}</span></span></li>
+    <li>Effects</li>
+  </ul>
+</div>
+<div class="mb-6 min-w-0">
+  <h2 class="text-2xl font-bold">Effects of action <span class="font-mono">#{{.ActionID}}</span></h2>
+  <p class="mt-1 text-sm text-base-content/70"><span class="font-semibold text-base-content tabular-nums">{{.Pager.Total}}</span> {{if eq .Pager.Total 1}}effect{{else}}effects{{end}}</p>
+</div>
+<div class="card bg-base-100 border border-base-300 shadow-sm mb-6">{{template "feed-list" .Action}}</div>
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="px-4 pt-4 pb-3">
+    <h3 class="text-lg font-semibold">Effects, oldest first</h3>
+    <p class="text-sm text-base-content/70">What the system did because of this action.</p>
+  </div>
+  {{/* A plain GET form, sent as a whole page. It carries no page number, so
+       a new filter starts on the first page. */}}
+  <form method="get" action="{{.Path}}" role="search" aria-label="Filter the effects"
+        class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40">
+    <label class="select select-sm w-full sm:w-52"><span class="label">Resource</span>
+      <select name="resource" aria-label="Resource">{{range .Resources}}<option value="{{.Value}}"{{if eq .Value $.Filter.Resource}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </label>
+    <label class="input input-sm w-full sm:w-36"><span class="label">ID</span>
+      <input type="text" name="resource_id" value="{{.Filter.ResourceIDValue}}" inputmode="numeric" pattern="[0-9]*" placeholder="Any" aria-label="Resource ID" autocomplete="off">
+    </label>
+    <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+  </form>
+  {{template "filter-badges" .BadgeRow}}
+  <div id="table-effects" class="scroll-mt-20">{{template "table-effects" .}}</div>
+</div>
+{{end}}
+
+{{/* The effects and their pager, also answered alone to htmx turning
+     pages. */}}
+{{define "table-effects"}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th>Effect</th>
+        <th>Resource</th>
+        <th class="whitespace-nowrap">ID</th>
+        <th>Version</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr class="row-hover">
+        <td class="wrap-anywhere">{{if .Other}}<span class="font-mono">{{.Label}}</span>{{else}}{{.Label}}{{end}}</td>
+        <td class="font-mono wrap-anywhere">{{.Resource}}</td>
+        <td class="font-mono whitespace-nowrap">{{if .Href}}<a href="{{.Href}}" class="link link-hover">#{{.ID}}</a>{{else}}#{{.ID}}{{end}}</td>
+        <td class="font-mono whitespace-nowrap">{{if .Version}}v{{.Version}}{{else}}—{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="text-center text-base-content/60 py-12">{{if .Badges}}No effects match this filter.{{else}}This action had no effects.{{end}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+{{template "pager" .Pager}}
+{{end}}

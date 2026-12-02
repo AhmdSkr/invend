@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"time"
 )
 
 var (
@@ -23,6 +24,14 @@ var (
 	ErrNotEnoughStock = errors.New("a sale cannot take more than an item holds")
 	// ErrNoSale means there is no such sale.
 	ErrNoSale = errors.New("no such sale")
+	// ErrStale means a change was made to a version of a document that is no
+	// longer its current one.
+	ErrStale = errors.New("the document has changed since it was read")
+	// ErrVoided means a voided purchase cannot be edited or voided again.
+	ErrVoided = errors.New("a voided purchase cannot be changed")
+	// ErrNoVersion means a document has no such version: below 1 or above
+	// its current one.
+	ErrNoVersion = errors.New("no such version")
 )
 
 // The limits a LimitError can name.
@@ -32,7 +41,8 @@ const (
 )
 
 // ArchivedError names an archived item that refused a purchase or a sale, and
-// Line the 0-based index of its line in the request.
+// Line the 0-based index of its line in the request, or -1 for a line an edit
+// removes, which is not in the request.
 type ArchivedError struct {
 	Line   int
 	ItemID int64
@@ -88,6 +98,51 @@ func (e *StockError) Unwrap() error { return ErrNotEnoughStock }
 
 // LineIndex is the 0-based index of the refused line.
 func (e *StockError) LineIndex() int { return e.Line }
+
+// ShortfallError names the row of an item's timeline where a change to an
+// earlier line would take its stock below zero: the line LineNo of the
+// document of DocumentKind and DocumentID, dated At, and Stock the quantity
+// on hand it would reach, a negative number. It names no line of a request,
+// so it is not a LineError.
+type ShortfallError struct {
+	ItemID       int64
+	At           time.Time
+	Stock        int64
+	DocumentKind string
+	DocumentID   int64
+	LineNo       int
+}
+
+func (e *ShortfallError) Error() string {
+	return "item " + strconv.FormatInt(e.ItemID, 10) + " would run short at " + e.DocumentKind + " " +
+		strconv.FormatInt(e.DocumentID, 10) + " line " + strconv.Itoa(e.LineNo) +
+		": its stock would reach " + strconv.FormatInt(e.Stock, 10)
+}
+
+func (e *ShortfallError) Unwrap() error { return ErrNotEnoughStock }
+
+// TimelineLimitError names the row of an item's timeline where a change to
+// an earlier line would take its stock over a limit: which limit,
+// LimitQuantity or LimitValue, and the line LineNo of the document of
+// DocumentKind and DocumentID, dated At. It names no line of a request, so it
+// is not a LineError.
+type TimelineLimitError struct {
+	ItemID       int64
+	Limit        string
+	At           time.Time
+	DocumentKind string
+	DocumentID   int64
+	LineNo       int
+	cause        error
+}
+
+func (e *TimelineLimitError) Error() string {
+	return "item " + strconv.FormatInt(e.ItemID, 10) + ": the " + e.Limit + " on hand would be over its limit at " +
+		e.DocumentKind + " " + strconv.FormatInt(e.DocumentID, 10) + " line " + strconv.Itoa(e.LineNo)
+}
+
+// Unwrap lets errors.Is find ErrStockLimit and the costing limit behind it.
+func (e *TimelineLimitError) Unwrap() []error { return []error{ErrStockLimit, e.cause} }
 
 // LineError is a refusal of one line of a purchase or a sale: an
 // *ArchivedError, a *LimitError or a *StockError.

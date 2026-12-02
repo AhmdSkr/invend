@@ -1,10 +1,13 @@
 package api
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -99,6 +102,14 @@ var (
 		Status: http.StatusBadRequest,
 		Detail: "to must be a date as YYYY-MM-DD, given once.",
 	}
+	errPurchaseStale = &problem.Problem{
+		Status: http.StatusPreconditionFailed,
+		Detail: "The purchase changed since that ETag was read; read it again for its current ETag.",
+	}
+	errPurchaseVoided = &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "The purchase is voided and can't be changed.",
+	}
 )
 
 // createPurchase stores a new purchase and answers 201 with it. A replay of
@@ -112,16 +123,7 @@ func (a *api) createPurchase(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	lines := make([]ledger.NewLine, 0, len(in.Lines))
-	for _, l := range in.Lines {
-		lines = append(lines, ledger.NewLine{ItemID: l.ItemID, Quantity: l.Quantity, UnitCost: l.UnitCost})
-	}
-	purchase, replayed, err := a.o.Purchases.Create(r.Context(), a.actorOf(r), key, ledger.NewPurchase{
-		Supplier:  in.Supplier,
-		Reference: in.Reference,
-		Note:      in.Note,
-		Lines:     lines,
-	})
+	purchase, replayed, err := a.o.Purchases.Create(r.Context(), a.actorOf(r), key, in.newPurchase())
 	if err != nil {
 		return purchaseProblem(err)
 	}
@@ -135,6 +137,63 @@ func (a *api) createPurchase(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Idempotent-Replayed", "true")
 	}
 	return writeJSONStatus(w, http.StatusCreated, body)
+}
+
+// putPurchase replaces a purchase with the body, which is read as a new
+// purchase's is, and answers 200 with the purchase and its ETag. The checks
+// run in the order a client is answered: If-Match first, then the body, then
+// the store's own refusals in its order. An edit that changes nothing
+// answers the purchase as it is.
+func (a *api) putPurchase(w http.ResponseWriter, r *http.Request) error {
+	version, err := matchedVersion(r)
+	if err != nil {
+		return err
+	}
+	var in newPurchaseRequest
+	if err := decodeJSON(r, &in); err != nil {
+		return err
+	}
+	id, ok := itemID(r)
+	if !ok {
+		return errNotFound
+	}
+	purchase, err := a.o.Purchases.Edit(r.Context(), a.actorOf(r), id, ledger.PurchaseEdit{
+		Version:  version,
+		Purchase: in.newPurchase(),
+	})
+	if err != nil {
+		return a.changeProblem(r.Context(), err, in.Lines)
+	}
+	return a.writePurchase(w, r, purchase)
+}
+
+// voidPurchase voids a purchase and answers 200 with it and its ETag. The
+// checks run in the order a client is answered: If-Match first, then the
+// store's own refusals in its order.
+func (a *api) voidPurchase(w http.ResponseWriter, r *http.Request) error {
+	version, err := matchedVersion(r)
+	if err != nil {
+		return err
+	}
+	id, ok := itemID(r)
+	if !ok {
+		return errNotFound
+	}
+	purchase, err := a.o.Purchases.Void(r.Context(), a.actorOf(r), id, version)
+	if err != nil {
+		return a.changeProblem(r.Context(), err, []newPurchaseLine{})
+	}
+	return a.writePurchase(w, r, purchase)
+}
+
+// writePurchase answers purchase as a 200 with its ETag.
+func (a *api) writePurchase(w http.ResponseWriter, r *http.Request, purchase ledger.Purchase) error {
+	body, err := a.purchaseBody(r, purchase)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("ETag", etag(purchase.Version))
+	return writeJSON(w, body)
 }
 
 // getPurchase answers one purchase with its ETag.
@@ -202,6 +261,20 @@ func (a *api) listPurchases(w http.ResponseWriter, r *http.Request) error {
 		})
 	}
 	return writeJSON(w, page[purchaseRowBody]{Items: bodies, Next: kept.Next})
+}
+
+// newPurchase is the purchase in asks for, as the store takes it.
+func (in newPurchaseRequest) newPurchase() ledger.NewPurchase {
+	lines := make([]ledger.NewLine, 0, len(in.Lines))
+	for _, l := range in.Lines {
+		lines = append(lines, ledger.NewLine{ItemID: l.ItemID, Quantity: l.Quantity, UnitCost: l.UnitCost})
+	}
+	return ledger.NewPurchase{
+		Supplier:  in.Supplier,
+		Reference: in.Reference,
+		Note:      in.Note,
+		Lines:     lines,
+	}
 }
 
 // idempotencyKey reads the Idempotency-Key header: "" when there is none,
@@ -387,6 +460,10 @@ func purchaseProblem(err error) error {
 	switch {
 	case errors.Is(err, ledger.ErrNoPurchase), errors.Is(err, ledger.ErrNoItem):
 		return errNotFound
+	case errors.Is(err, ledger.ErrStale):
+		return errPurchaseStale
+	case errors.Is(err, ledger.ErrVoided):
+		return errPurchaseVoided
 	case errors.Is(err, ledger.ErrSearchTooLong):
 		return errSearch
 	case errors.Is(err, ledger.ErrBadView):
@@ -433,4 +510,127 @@ func lineFields(refusals []ledger.LineError) []problem.Field {
 		})
 	}
 	return fields
+}
+
+// changeProblem answers a refused edit or void of a purchase. Archived items,
+// limits and stock that would fall below zero are a 409 naming every refused
+// line, with lines the line items of the request, none for a void; anything
+// else is answered as purchaseProblem does.
+func (a *api) changeProblem(ctx context.Context, err error, lines []newPurchaseLine) error {
+	refusals := changeRefusals(err)
+	if len(refusals) == 0 {
+		return purchaseProblem(err)
+	}
+	indexOf := map[int64]int{}
+	for i, l := range lines {
+		if _, ok := indexOf[l.ItemID]; !ok {
+			indexOf[l.ItemID] = i
+		}
+	}
+	fields, err := a.changeFields(ctx, refusals, indexOf)
+	if err != nil {
+		return err
+	}
+	return &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "Some lines can't be changed; errors says which and why.",
+		Fields: fields,
+	}
+}
+
+// changeRefusals returns every *ledger.ArchivedError,
+// *ledger.ShortfallError and *ledger.TimelineLimitError in err's tree, in
+// the order the store joined them.
+func changeRefusals(err error) []error {
+	found := []error{}
+	var walk func(err error)
+	walk = func(err error) {
+		switch e := err.(type) {
+		case *ledger.ArchivedError, *ledger.ShortfallError, *ledger.TimelineLimitError:
+			found = append(found, e)
+		case interface{ Unwrap() []error }:
+			for _, child := range e.Unwrap() {
+				walk(child)
+			}
+		case interface{ Unwrap() error }:
+			walk(e.Unwrap())
+		}
+	}
+	walk(err)
+	return found
+}
+
+// refusedLine is one entry of a refused change and the index of the
+// request's line it names, or -1 for one named by its item alone.
+type refusedLine struct {
+	index int
+	field problem.Field
+}
+
+// changeFields names each of refusals and says why, as refusedLineOf does.
+// Lines of the request come first, in line order, then the rest in the
+// store's order.
+func (a *api) changeFields(ctx context.Context, refusals []error, indexOf map[int64]int) ([]problem.Field, error) {
+	lines := make([]refusedLine, 0, len(refusals))
+	for _, refusal := range refusals {
+		line, err := a.refusedLineOf(ctx, refusal, indexOf)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, line)
+	}
+	// As a uint, -1 is the largest index, so lines named by item come last.
+	slices.SortStableFunc(lines, func(x, y refusedLine) int {
+		return cmp.Compare(uint(x.index), uint(y.index))
+	})
+	fields := make([]problem.Field, 0, len(lines))
+	for _, l := range lines {
+		fields = append(fields, l.field)
+	}
+	return fields, nil
+}
+
+// refusedLineOf names refusal: a line of the request, found by its index or
+// in indexOf by its item, as POST names it, at its item_id when the item is
+// archived and at its quantity otherwise; a line not in the request at
+// /lines, naming its item. A shortfall says the stock it would reach, in the
+// item's unit, and a shortfall or a limit the date and time, in UTC.
+func (a *api) refusedLineOf(ctx context.Context, refusal error, indexOf map[int64]int) (refusedLine, error) {
+	index := -1
+	var field, reason string
+	switch e := refusal.(type) {
+	case *ledger.ArchivedError:
+		index, field = e.Line, "item_id"
+		reason = fmt.Sprintf("Item %d (%s) is archived; unarchive it first.", e.ItemID, e.SKU)
+	case *ledger.ShortfallError:
+		item, err := a.o.Items.Get(ctx, e.ItemID)
+		if err != nil {
+			return refusedLine{}, fmt.Errorf("read item %d of a shortfall: %w", e.ItemID, err)
+		}
+		index, field = requestIndex(indexOf, e.ItemID), "quantity"
+		reason = fmt.Sprintf("Item %d (%s): stock would fall to %d %s on %s.",
+			e.ItemID, item.SKU, e.Stock, item.Unit, e.At.UTC().Format(time.RFC3339))
+	case *ledger.TimelineLimitError:
+		item, err := a.o.Items.Get(ctx, e.ItemID)
+		if err != nil {
+			return refusedLine{}, fmt.Errorf("read item %d of a limit: %w", e.ItemID, err)
+		}
+		index, field = requestIndex(indexOf, e.ItemID), "quantity"
+		reason = fmt.Sprintf("Item %d (%s) would go over its stock %s limit on %s.",
+			e.ItemID, item.SKU, e.Limit, e.At.UTC().Format(time.RFC3339))
+	}
+	if index < 0 {
+		return refusedLine{index: -1, field: problem.Field{Pointer: "/lines", Detail: reason}}, nil
+	}
+	pointer := "/lines/" + strconv.Itoa(index) + "/" + field
+	return refusedLine{index: index, field: problem.Field{Pointer: pointer, Detail: reason}}, nil
+}
+
+// requestIndex is the index of the request's line of itemID, or -1 when the
+// request has none.
+func requestIndex(indexOf map[int64]int, itemID int64) int {
+	if i, ok := indexOf[itemID]; ok {
+		return i
+	}
+	return -1
 }

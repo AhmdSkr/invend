@@ -1,0 +1,414 @@
+package ledger
+
+import (
+	"database/sql"
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/AhmdSkr/invend/internal/audit"
+	"github.com/AhmdSkr/invend/internal/costing"
+	"github.com/AhmdSkr/invend/internal/db"
+)
+
+// boughtAt stores a purchase dated at, with one line of quantity of itemID at
+// unitCost, as no route can date one, and returns its ID.
+func boughtAt(t *testing.T, d *db.DB, at, itemID, quantity, unitCost int64) int64 {
+	t.Helper()
+	var id int64
+	err := d.QueryRowContext(t.Context(), "INSERT INTO purchases (version, created_at, updated_at) VALUES (1, ?1, ?1) RETURNING id", at).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "INSERT INTO purchase_lines (purchase_id, line_no, item_id, quantity, unit_cost, version, created_at, updated_at) VALUES (?, 1, ?, ?, ?, 1, ?, ?)",
+		id, itemID, quantity, unitCost, at, at)
+	return id
+}
+
+// soldLine is a line of a sale stored by soldAt, with the cost it is stored
+// with.
+type soldLine struct{ itemID, quantity, cost int64 }
+
+// soldAt stores a sale dated at with lines, as no route can date one, and
+// returns its ID.
+func soldAt(t *testing.T, d *db.DB, at int64, lines ...soldLine) int64 {
+	t.Helper()
+	var id int64
+	err := d.QueryRowContext(t.Context(), "INSERT INTO sales (version, created_at, updated_at) VALUES (1, ?1, ?1) RETURNING id", at).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, l := range lines {
+		exec(t, d, "INSERT INTO sale_lines (sale_id, line_no, item_id, quantity, unit_price, line_cost, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1500, ?, 1, ?, ?)",
+			id, i+1, l.itemID, l.quantity, l.cost, at, at)
+	}
+	return id
+}
+
+// mustBuy creates a purchase of lines and returns its ID.
+func mustBuy(t *testing.T, p *Purchases, lines ...NewLine) int64 {
+	t.Helper()
+	got, _, err := p.Create(t.Context(), actor, "", NewPurchase{Lines: lines})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.ID
+}
+
+// mustSell creates a sale of lines and returns it.
+func mustSell(t *testing.T, s *Sales, lines ...NewSaleLine) Sale {
+	t.Helper()
+	got, _, err := s.Create(t.Context(), actor, "", NewSale{Lines: lines})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// withUnitCost is a copy of rows with the purchase purchaseID's lines at
+// unitCost.
+func withUnitCost(rows []timelineRow, purchaseID, unitCost int64) []timelineRow {
+	out := slices.Clone(rows)
+	for i, r := range out {
+		if r.Kind == kindPurchase && r.DocumentID == purchaseID {
+			out[i].UnitCost = unitCost
+		}
+	}
+	return out
+}
+
+// withoutDocument is a copy of rows with no line of the document of kind and
+// id.
+func withoutDocument(rows []timelineRow, kind string, id int64) []timelineRow {
+	return slices.DeleteFunc(slices.Clone(rows), func(r timelineRow) bool { return r.Kind == kind && r.DocumentID == id })
+}
+
+// mustPlan loads the item's timeline, changes it with change and plans it.
+func mustPlan(t *testing.T, d *db.DB, itemID int64, change func([]timelineRow) []timelineRow) cascadePlan {
+	t.Helper()
+	rows, err := loadTimeline(t.Context(), d, itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planCascade(itemID, change(rows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+// applyAs writes plans for one action on the purchase purchaseID.
+// purchase.create stands in for the edit no route records yet.
+func applyAs(t *testing.T, d *db.DB, purchaseID int64, plans ...cascadePlan) {
+	t.Helper()
+	err := db.InTx(t.Context(), d, func(tx *sql.Tx) error {
+		rec, err := audit.Record(t.Context(), tx, actor, audit.Action{Name: "purchase.create", Resource: resource, ResourceID: purchaseID})
+		if err != nil {
+			return err
+		}
+		return applyCascade(t.Context(), tx, cascadeAction{Rec: rec, Now: 99}, plans)
+	})
+	if err != nil {
+		t.Fatalf("applyCascade = %v", err)
+	}
+}
+
+// storedLine is a sale line as stored now.
+type storedLine struct {
+	cost    int64
+	cause   string
+	version int64
+}
+
+func saleLine(t *testing.T, d *db.DB, saleID int64, lineNo int) storedLine {
+	t.Helper()
+	var l storedLine
+	var cause sql.NullString
+	err := d.QueryRowContext(t.Context(), "SELECT line_cost, cause, version FROM sale_lines WHERE sale_id = ? AND line_no = ?", saleID, lineNo).
+		Scan(&l.cost, &cause, &l.version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.cause = cause.String
+	return l
+}
+
+// keptCosts are the costs of the sale's kept line rows, in line and version
+// order.
+func keptCosts(t *testing.T, d *db.DB, saleID int64) []int64 {
+	t.Helper()
+	rows, err := d.QueryContext(t.Context(), "SELECT line_cost FROM sale_lines_history WHERE sale_id = ? AND version = 1 ORDER BY line_no", saleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	costs := []int64{}
+	for rows.Next() {
+		var c int64
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		costs = append(costs, c)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM sale_lines_history WHERE sale_id = ?", saleID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != len(costs) {
+		t.Errorf("sale %d keeps %d rows, %d of them at version 1", saleID, n, len(costs))
+	}
+	return costs
+}
+
+// effect is an effect as recorded.
+type effect struct {
+	name, resource      string
+	resourceID, version int64
+}
+
+func effects(t *testing.T, d *db.DB) []effect {
+	t.Helper()
+	rows, err := d.QueryContext(t.Context(), "SELECT effect, resource, resource_id, version FROM system_audit ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := []effect{}
+	for rows.Next() {
+		var e effect
+		if err := rows.Scan(&e.name, &e.resource, &e.resourceID, &e.version); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestLoadTimelineOrdersByKindAtOneTimeAndSkipsRemovedLines(t *testing.T) {
+	d, _, _ := openStore(t)
+	// The sale is stored first, so it has the lower ID, at the same time as
+	// the purchase.
+	saleID := soldAt(t, d, 50, soldLine{itemID: 1, quantity: 2, cost: 2000}, soldLine{itemID: 2, quantity: 1, cost: 300})
+	purchaseID := boughtAt(t, d, 50, 1, 5, 1000)
+	earlier := boughtAt(t, d, 10, 1, 1, 700)
+	removed := boughtAt(t, d, 20, 1, 9, 900)
+	exec(t, d, "UPDATE purchase_lines SET removed_at = 30, cause = 'edit', version = 2, updated_at = 30 WHERE purchase_id = ?", removed)
+
+	got, err := loadTimeline(t.Context(), d, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []timelineRow{
+		{Kind: kindPurchase, DocumentID: earlier, LineNo: 1, At: 10, Quantity: 1, UnitCost: 700},
+		{Kind: kindPurchase, DocumentID: purchaseID, LineNo: 1, At: 50, Quantity: 5, UnitCost: 1000},
+		{Kind: kindSale, DocumentID: saleID, LineNo: 1, At: 50, Quantity: 2, LineCost: 2000},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("timeline = %+v, want %+v", got, want)
+	}
+
+	none, err := loadTimeline(t.Context(), d, 3)
+	if err != nil || none == nil || len(none) != 0 {
+		t.Errorf("timeline of an item with no lines = %v, %v; want an empty one", none, err)
+	}
+}
+
+func TestCascadeRecostsTheLaterSalesOfTheWorkedExample(t *testing.T) {
+	d, p, s := openStore(t)
+	mustBuy(t, p, buy(1, 3, "10.00"))
+	p2 := mustBuy(t, p, buy(1, 4, "11.00"))
+	sales := []Sale{mustSell(t, s, sell(1, 2, "15.00")), mustSell(t, s, sell(1, 3, "15.00")), mustSell(t, s, sell(1, 2, "15.00"))}
+
+	plan := mustPlan(t, d, 1, func(rows []timelineRow) []timelineRow { return withUnitCost(rows, p2, 1200) })
+	want := cascadePlan{
+		ItemID: 1,
+		Recosts: []recost{
+			{SaleID: sales[0].ID, LineNo: 1, Old: 2114, New: 2229},
+			{SaleID: sales[1].ID, LineNo: 1, Old: 3172, New: 3343},
+			{SaleID: sales[2].ID, LineNo: 1, Old: 2114, New: 2228},
+		},
+		After: costing.Stock{},
+	}
+	if !reflect.DeepEqual(plan, want) {
+		t.Fatalf("plan = %+v, want %+v", plan, want)
+	}
+
+	applyAs(t, d, p2, plan)
+	for i, sale := range sales {
+		r := want.Recosts[i]
+		if got := saleLine(t, d, sale.ID, 1); got != (storedLine{cost: r.New, cause: "recost", version: 2}) {
+			t.Errorf("sale %d line = %+v, want %d by a recost at version 2", sale.ID, got, r.New)
+		}
+		got, err := loadSale(t.Context(), d, sale.ID)
+		if err != nil || got.Version != 2 {
+			t.Errorf("sale %d version = %d, %v; want 2", sale.ID, got.Version, err)
+		}
+		if kept := keptCosts(t, d, sale.ID); !slices.Equal(kept, []int64{r.Old}) {
+			t.Errorf("sale %d keeps costs %v, want [%d]", sale.ID, kept, r.Old)
+		}
+	}
+	wantEffects := []effect{}
+	for _, sale := range sales {
+		wantEffects = append(wantEffects, effect{name: "cost.recosted", resource: "sales", resourceID: sale.ID, version: 2})
+	}
+	if got := effects(t, d); !slices.Equal(got, wantEffects) {
+		t.Errorf("effects = %+v, want %+v", got, wantEffects)
+	}
+	if got := stockOf(t, d, 1); got != (costing.Stock{}) {
+		t.Errorf("stock = %+v, want none", got)
+	}
+}
+
+func TestCascadeGivesASaleOfTwoRecostedItemsOneVersion(t *testing.T) {
+	d, p, s := openStore(t)
+	pa := mustBuy(t, p, buy(1, 2, "10.00"))
+	pb := mustBuy(t, p, buy(2, 2, "5.00"))
+	sale := mustSell(t, s, sell(1, 1, "15.00"), sell(2, 1, "15.00"))
+
+	planA := mustPlan(t, d, 1, func(rows []timelineRow) []timelineRow { return withUnitCost(rows, pa, 1100) })
+	planB := mustPlan(t, d, 2, func(rows []timelineRow) []timelineRow { return withUnitCost(rows, pb, 600) })
+	applyAs(t, d, pa, planA, planB)
+
+	for lineNo, cost := range map[int]int64{1: 1100, 2: 600} {
+		if got := saleLine(t, d, sale.ID, lineNo); got != (storedLine{cost: cost, cause: "recost", version: 2}) {
+			t.Errorf("line %d = %+v, want %d by a recost at version 2", lineNo, got, cost)
+		}
+	}
+	if kept := keptCosts(t, d, sale.ID); !slices.Equal(kept, []int64{1000, 500}) {
+		t.Errorf("kept costs = %v, want [1000 500]", kept)
+	}
+	want := []effect{{name: "cost.recosted", resource: "sales", resourceID: sale.ID, version: 2}}
+	if got := effects(t, d); !slices.Equal(got, want) {
+		t.Errorf("effects = %+v, want %+v", got, want)
+	}
+	if got := stockOf(t, d, 1); got != (costing.Stock{Quantity: 1, Value: 1100}) {
+		t.Errorf("stock of item 1 = %+v, want 1 worth 1100", got)
+	}
+	if got := stockOf(t, d, 2); got != (costing.Stock{Quantity: 1, Value: 600}) {
+		t.Errorf("stock of item 2 = %+v, want 1 worth 600", got)
+	}
+}
+
+func TestCascadeLeavesASaleWhoseCostStaysAlone(t *testing.T) {
+	d, _, _ := openStore(t)
+	boughtAt(t, d, 10, 1, 3, 1000)
+	before := soldAt(t, d, 20, soldLine{itemID: 1, quantity: 3, cost: 3000})
+	p2 := boughtAt(t, d, 30, 1, 4, 1100)
+	after := soldAt(t, d, 40, soldLine{itemID: 1, quantity: 4, cost: 4400})
+
+	plan := mustPlan(t, d, 1, func(rows []timelineRow) []timelineRow { return withUnitCost(rows, p2, 1200) })
+	applyAs(t, d, p2, plan)
+
+	if got := saleLine(t, d, before, 1); got != (storedLine{cost: 3000, version: 1}) {
+		t.Errorf("earlier sale's line = %+v, want 3000 at version 1, unchanged", got)
+	}
+	if kept := keptCosts(t, d, before); len(kept) != 0 {
+		t.Errorf("earlier sale keeps %v, want nothing", kept)
+	}
+	if got := saleLine(t, d, after, 1); got != (storedLine{cost: 4800, cause: "recost", version: 2}) {
+		t.Errorf("later sale's line = %+v, want 4800 by a recost at version 2", got)
+	}
+	want := []effect{{name: "cost.recosted", resource: "sales", resourceID: after, version: 2}}
+	if got := effects(t, d); !slices.Equal(got, want) {
+		t.Errorf("effects = %+v, want %+v", got, want)
+	}
+}
+
+func TestPlanCascadeNamesTheSaleThatRunsShort(t *testing.T) {
+	d, p, s := openStore(t)
+	mustBuy(t, p, buy(1, 3, "10.00"))
+	p2 := mustBuy(t, p, buy(1, 4, "11.00"))
+	mustSell(t, s, sell(1, 2, "15.00"))
+	second := mustSell(t, s, sell(1, 3, "15.00"))
+	mustSell(t, s, sell(1, 2, "15.00"))
+	before := saleWrites(t, d)
+
+	rows, err := loadTimeline(t.Context(), d, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = planCascade(1, withoutDocument(rows, kindPurchase, p2))
+	se, ok := errors.AsType[*ShortfallError](err)
+	if !ok || !errors.Is(err, ErrNotEnoughStock) {
+		t.Fatalf("planCascade = %v, want a *ShortfallError", err)
+	}
+	want := ShortfallError{ItemID: 1, At: second.CreatedAt, Stock: -2, DocumentKind: kindSale, DocumentID: second.ID, LineNo: 1}
+	if *se != want {
+		t.Errorf("shortfall = %+v, want %+v", *se, want)
+	}
+	if got := saleWrites(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: nothing", got, before)
+	}
+}
+
+func TestPlanCascadeNamesTheRowThatPassesALimit(t *testing.T) {
+	tests := []struct {
+		name  string
+		rows  []timelineRow
+		limit string
+		cause error
+		at    int
+	}{
+		{
+			name: "a purchase past the quantity limit",
+			rows: []timelineRow{
+				{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 1, Quantity: 5, UnitCost: 1},
+				{Kind: kindSale, DocumentID: 1, LineNo: 1, At: 2, Quantity: 5},
+				{Kind: kindPurchase, DocumentID: 2, LineNo: 1, At: 3, Quantity: costing.MaxQuantity},
+				{Kind: kindPurchase, DocumentID: 3, LineNo: 2, At: 4, Quantity: 1},
+			},
+			limit: LimitQuantity, cause: costing.ErrQuantityLimit, at: 3,
+		},
+		{
+			name: "a purchase past the value limit",
+			rows: func() []timelineRow {
+				rows := []timelineRow{}
+				for i := range int64(9008) {
+					rows = append(rows, timelineRow{Kind: kindPurchase, DocumentID: i + 1, LineNo: 1, At: i, Quantity: 1, UnitCost: costing.MaxUnitCost})
+				}
+				return rows
+			}(),
+			limit: LimitValue, cause: costing.ErrValueLimit, at: 9007,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := planCascade(7, tt.rows)
+			le, ok := errors.AsType[*TimelineLimitError](err)
+			if !ok || !errors.Is(err, ErrStockLimit) || !errors.Is(err, tt.cause) {
+				t.Fatalf("planCascade = %v, want a *TimelineLimitError", err)
+			}
+			r := tt.rows[tt.at]
+			isRow := le.DocumentKind == r.Kind && le.DocumentID == r.DocumentID && le.LineNo == r.LineNo && le.At.Equal(time.UnixMilli(r.At))
+			if le.ItemID != 7 || le.Limit != tt.limit || !isRow {
+				t.Errorf("limit error = %+v, want item 7, %s, at row %d %+v", le, tt.limit, tt.at, r)
+			}
+		})
+	}
+}
+
+func TestPlanCascadeLeavesTheCallersRowsAlone(t *testing.T) {
+	rows := []timelineRow{
+		{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 1, Quantity: 3, UnitCost: 1000},
+		{Kind: kindSale, DocumentID: 1, LineNo: 1, At: 2, Quantity: 2, LineCost: 1},
+	}
+	want := slices.Clone(rows)
+	plan, err := planCascade(1, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows = %+v after planning, want %+v", rows, want)
+	}
+	if len(plan.Recosts) != 1 || plan.Recosts[0].New != 2000 {
+		t.Errorf("plan = %+v, want the sale re-costed to 2000", plan)
+	}
+}

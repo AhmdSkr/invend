@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/ledger"
@@ -264,5 +265,100 @@ func TestTheItemLedgerShowsASaleWithItsPriceAndNoCost(t *testing.T) {
 	}
 	if strings.Contains(body, "21.14") {
 		t.Error("the item page shows what the sold goods cost")
+	}
+}
+
+// ledgerSwitch is the switch's link to view, marked when it is the one shown.
+func ledgerSwitch(itemID int64, view string, shown bool) string {
+	href, label := itemPath(itemID), "Recorded"
+	if view == "corrected" {
+		href, label = href+"?view=corrected", "Corrected"
+	}
+	if shown {
+		return `<a href="` + href + `" class="btn btn-sm join-item btn-primary" aria-current="page">` + label + `</a>`
+	}
+	return `<a href="` + href + `" class="btn btn-sm join-item">` + label + `</a>`
+}
+
+func TestTheItemLedgerSwitchesBetweenRecordedAndCorrected(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	p1 := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 3, "10.00")}})
+	p2 := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 4, "11.00")}})
+	// Both purchases are dated in the past, P1 first, so the edit of P1 is
+	// the newest event whatever the clock reads.
+	s.moveTo(t, p1.ID, time.Now().Add(-2*time.Hour))
+	s.moveTo(t, p2.ID, time.Now().Add(-time.Hour))
+	s.editPurchase(t, p1.ID, s.mustGetPurchase(t, p1.ID).Version, ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 5, "10.00")}})
+	path := itemPath(item.ID)
+	tests := []struct {
+		name      string
+		target    string
+		corrected bool
+		docs      string
+		want      []string
+		absent    []string
+		// newest is what the newest row holds: on the recorded ledger, the
+		// correction of P1 from 3 to 5, and the balance after it.
+		newest []string
+	}{
+		{
+			name: "recorded by default", target: path, docs: "1,2,1", want: []string{"&#43;3", "&#43;4"},
+			newest: []string{`<span class="font-medium text-info">&#43;2</span>`, `<td class="text-right tabular-nums">9&nbsp;`},
+		},
+		{name: "corrected", target: path + "?view=corrected", corrected: true, docs: "2,1", want: []string{"&#43;5", "&#43;4"}, absent: []string{"&#43;3"}},
+		{name: "an unknown view is recorded", target: path + "?view=bogus", docs: "1,2,1", want: []string{"&#43;3"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := s.do(t, http.MethodGet, tt.target, nil, root).Body.String()
+			if got := strings.Join(movementDocs(body), ","); got != tt.docs {
+				t.Errorf("the ledger lists purchases %s, want %s", got, tt.docs)
+			}
+			want := append(tt.want, ledgerSwitch(item.ID, "recorded", !tt.corrected), ledgerSwitch(item.ID, "corrected", tt.corrected),
+				"every change as it was entered", "each document's current lines at its date")
+			for _, w := range want {
+				if !strings.Contains(body, w) {
+					t.Errorf("the item page is missing %q", w)
+				}
+			}
+			for _, a := range tt.absent {
+				if strings.Contains(body, a) {
+					t.Errorf("the item page shows %q", a)
+				}
+			}
+			_, after, _ := strings.Cut(body, `<tr class="row-hover">`)
+			row, _, _ := strings.Cut(after, "</tr>")
+			for _, w := range tt.newest {
+				if !strings.Contains(row, w) {
+					t.Errorf("the newest row is %q, want it to hold %q", row, w)
+				}
+			}
+		})
+	}
+}
+
+func TestTheItemLedgerKeepsItsViewAcrossPages(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	for range 22 {
+		s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 1, "2.00")}})
+	}
+	path := itemPath(item.ID)
+
+	body := s.do(t, http.MethodGet, path+"?view=corrected", nil, root).Body.String()
+	if want := `href="` + path + `?ledger.page=2&amp;view=corrected"`; !strings.Contains(body, want) {
+		t.Errorf("the pager does not keep the view: missing %q", want)
+	}
+	rec := s.getLedgerHTMX(t, path+"?ledger.page=2&view=corrected", root)
+	fragment := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(fragment, "Showing 21–22 of 22") {
+		t.Fatalf("htmx page 2 = %d, not the second page", rec.Code)
+	}
+	// Page 1 is the default, so its link carries the view alone.
+	if want := `href="` + path + `?view=corrected"`; !strings.Contains(fragment, want) {
+		t.Errorf("page 2's pager does not keep the view: missing %q", want)
 	}
 }
