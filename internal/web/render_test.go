@@ -260,6 +260,21 @@ var samplePages = []struct {
 		viewer: viewer{Username: "root"}, Is58: true,
 		Sale: ledger.Sale{ID: 8, CreatedAt: signedIn, VoidedAt: signedIn},
 	}, want: []string{"Voided", `href="/static/receipt-print-58.`}},
+	{name: "sale with a refusal", page: salePage{
+		viewer: viewer{Username: "root"},
+		Sale:   ledger.Sale{ID: 9, CreatedAt: signedIn},
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{toastStack, `href="/sales/9/edit"`, `action="/sales/9/void"`}},
+	{name: "sale void to confirm", page: purchaseConfirmPage{
+		viewer: viewer{Username: "root"},
+		SaleID: 7, IsVoid: true, Action: "/sales/7/void",
+		Sent:     []sentField{{Name: "version", Value: "3"}},
+		Sales:    []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2000}},
+		AllSales: 1, Page: 1, Pages: 1,
+	}, want: []string{
+		"Void sale #0007 · Invend", `action="/sales/7/void"`, "<li>Void</li>", "Voiding this sale re-costs 1 later sale.",
+		`href="/sales/7" class="btn btn-ghost">Cancel</a>`, `<li><a href="/sales">Sales</a></li>`,
+	}},
 	{name: "purchase history", page: documentHistoryPage{
 		viewer: viewer{Username: hostile},
 		Doc:    document{documentKind: purchaseDocs, ID: 7},
@@ -395,6 +410,46 @@ var samplePages = []struct {
 		`name="line_item[]" value="4"`, `name="line_quantity[]" value="3"`, `data-stock-quantity="2"`, `data-line-stock`, `data-line-reason`,
 		`Unknown item <bdi dir="auto">&#34;&gt;&lt;script&gt;`, `<template id="cart-line-template">`, `<dialog id="scan-dialog"`, `data-zxing-src="/static/zxing.min.`, `command="close" commandfor="scan-dialog"`,
 		"<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", toastStack,
+	}},
+	{name: "edit sale", page: saleFormPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		SaleID: 7, Version: 3,
+		Fields: saleFields{Client: hostile, Reference: hostile, Note: hostile},
+		Lines: []cartLine{
+			{ItemText: "4", Quantity: "3", Cost: "10.00", SKU: hostile, Name: hostile, Unit: hostile, OnHand: 7, IsKnown: true, IsUpTo: true, Reason: []messagePart{{Text: hostile}}},
+		},
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"Edit sale #0007 · Invend", `action="/sales/7/edit"`, `data-sale-form`, `name="version" value="3"`, `href="/sales/7">Sale #0007</a>`,
+		`data-submit>Save changes`, `href="/sales/7" class="btn btn-ghost w-full">Cancel`, `data-up-to`, `data-lookup-url="/sales/7/edit/lookup"`, `Up to 7 <bdi dir="auto">`, toastStack,
+	}},
+	{name: "edit sale short of stock", page: saleFormPage{
+		viewer: viewer{Username: "root"},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		SaleID: 7, Version: 3,
+		Lines: []cartLine{
+			{ItemText: "4", Quantity: "3", Cost: "10.00", SKU: "LMP", Name: "Desk lamp", IsKnown: true, Reason: []messagePart{{Text: "Stock would fall to −1 pcs on "}, {At: signedIn}, {Text: "."}}},
+		},
+		Toasts: []toast{{Text: saleNotSaved, Parts: []messagePart{{Text: " " + hostile + ": stock would fall to −2 pcs on "}, {At: signedIn}, {Text: "."}}, IsError: true}},
+	}, want: []string{
+		`data-line-reason>Stock would fall to −1 pcs on <time datetime="2026-03-01T09:30:00Z">1 Mar 2026, 09:30 UTC</time>.</p>`,
+		`: stock would fall to −2 pcs on <time datetime="2026-03-01T09:30:00Z">1 Mar 2026, 09:30 UTC</time>.</span>`, toastStack,
+	}},
+	{name: "sale edit to confirm", page: purchaseConfirmPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		SaleID: 7, Action: "/sales/7/edit",
+		Sent:  []sentField{{Name: "client", Value: hostile}, {Name: "version", Value: "3"}},
+		Sales: []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2229}},
+		Items: []ledger.PreviewItem{
+			{ItemID: 4, SKU: hostile, Name: hostile, Now: costing.Stock{Quantity: 2, Value: 2229}, After: costing.Stock{}},
+		},
+		AllSales: 1, Page: 1, Pages: 1,
+	}, want: []string{
+		"Edit sale #0007 · Invend", `action="/sales/7/edit"`, `<input type="hidden" name="client" value="&#34;&gt;&lt;script&gt;`,
+		`<li><a href="/sales/7">Sale #0007</a></li>`, "<li>Edit</li>", `href="/sales/3" class="link">Sale #0003</a>`,
+		"<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;22.29", `name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
 	}},
 	{name: "new sale, no currency", page: saleFormPage{
 		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Key: "0123456789abcdef0123456789abcdef",
@@ -575,7 +630,7 @@ var pageScripts = map[string][]string{
 	"purchases":        {"htmx.min.js", "local-time.js"},
 	"purchase":         {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
 	"sales":            {"htmx.min.js", "local-time.js"},
-	"sale":             {"htmx.min.js", "local-time.js", "receipt-print.js"},
+	"sale":             {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
 	"purchase-form":    {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
 	"purchase-confirm": {"htmx.min.js", "local-time.js"},
 	"sale-form":        {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
@@ -604,7 +659,11 @@ var sampleScripts = map[string][]string{
 	"edit purchase short of stock": {"htmx.min.js", "local-time.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
 	"purchase with a refusal":      {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
 	"purchase voided":              {"htmx.min.js", "local-time.js", "receipt-print.js"},
+	"sale voided":                  {"htmx.min.js", "local-time.js", "receipt-print.js"},
+	"sale with a refusal":          {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
 	"new sale":                     {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit sale":                    {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit sale short of stock":     {"htmx.min.js", "local-time.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
 }
 
 // eventHandler finds an on*= attribute, such as onclick, inside a tag.

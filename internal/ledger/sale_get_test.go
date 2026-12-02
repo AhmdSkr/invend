@@ -93,3 +93,38 @@ func TestASaleCarriesNoCost(t *testing.T) {
 		t.Error("sale.sql reads line_cost")
 	}
 }
+
+// A sale's updated_at is the latest of its header's and its lines', as a line
+// edit or a re-cost writes only lines.
+func TestGetReportsTheSalesNewestUpdateAcrossHeaderAndLines(t *testing.T) {
+	d, _, s := openStore(t)
+	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
+	stock(t, d, 2, costing.Stock{Quantity: 10, Value: 1000})
+	made, _, err := s.Create(t.Context(), actor, "", NewSale{Lines: []NewSaleLine{sell(1, 1, "1"), sell(2, 1, "1")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := made.UpdatedAt.UnixMilli()
+
+	// Each step changes only the rows it names, at a time after the last.
+	tests := []struct {
+		name  string
+		query string
+		at    int64
+	}{
+		{"a line-only edit", "UPDATE sale_lines SET quantity = 2, version = 2, updated_at = ?1 WHERE sale_id = ?2 AND line_no = 1", 1000},
+		{"a re-cost", "UPDATE sale_lines SET version = 3, updated_at = ?1 WHERE sale_id = ?2 AND line_no = 2", 2000},
+		{"a header edit", "UPDATE sales SET version = 4, updated_at = ?1 WHERE id = ?2", 3000},
+		{"a removed line", "UPDATE sale_lines SET removed_at = ?1, cause = 'edit', version = 5, updated_at = ?1 WHERE sale_id = ?2 AND line_no = 2", 4000},
+	}
+	for _, tc := range tests {
+		exec(t, d, tc.query, base+tc.at, made.ID)
+		got, err := s.Get(t.Context(), made.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.UpdatedAt.UnixMilli() != base+tc.at {
+			t.Errorf("after %s updated_at = %d, want %d", tc.name, got.UpdatedAt.UnixMilli(), base+tc.at)
+		}
+	}
+}

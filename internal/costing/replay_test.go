@@ -90,6 +90,45 @@ func TestReplay(t *testing.T) {
 	}
 }
 
+func TestReplayLeftIsTheUnitsOnHandAfterEachRow(t *testing.T) {
+	p1 := Row{Incoming: true, Quantity: 3, UnitCost: 1000}
+	p2 := Row{Incoming: true, Quantity: 4, UnitCost: 1100}
+	sale := func(quantity int64) Row { return Row{Quantity: quantity} }
+
+	tests := []struct {
+		name     string
+		rows     []Row
+		wantLeft []int64
+	}{
+		{
+			name:     "the base timeline",
+			rows:     []Row{p1, p2, sale(2), sale(3), sale(2)},
+			wantLeft: []int64{3, 7, 5, 2, 0},
+		},
+		{
+			name:     "the first sale edited to one unit",
+			rows:     []Row{p1, p2, sale(1), sale(3), sale(2)},
+			wantLeft: []int64{3, 7, 6, 3, 1},
+		},
+		{
+			name:     "no rows",
+			rows:     []Row{},
+			wantLeft: []int64{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Replay(tt.rows)
+			if err != nil {
+				t.Fatalf("Replay error = %v; want none", err)
+			}
+			if got.Left == nil || !slices.Equal(got.Left, tt.wantLeft) {
+				t.Errorf("Replay left = %v; want %v", got.Left, tt.wantLeft)
+			}
+		})
+	}
+}
+
 func TestReplaySaleCostsSumToValue(t *testing.T) {
 	got, err := Replay([]Row{
 		{Incoming: true, Quantity: 3, UnitCost: 1000},

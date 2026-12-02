@@ -42,14 +42,16 @@ type sentField struct {
 }
 
 // purchaseConfirmPage asks to confirm a change to the purchase PurchaseID
-// that re-costs later sales: an edit, or a void when IsVoid. Sent is the form
-// the change was asked with, which Confirm sends again to Action. Sales are
-// the page Page of the AllSales sales it re-costs, Pages in all; Items are
-// the items whose stock it changes.
+// that re-costs later sales: an edit, or a void when IsVoid. When SaleID is
+// set the change is to that sale instead. Sent is the form the change was
+// asked with, which Confirm sends again to Action. Sales are the page Page of
+// the AllSales sales it re-costs, Pages in all; Items are the items whose
+// stock it changes.
 type purchaseConfirmPage struct {
 	viewer
 	prices
 	PurchaseID int64
+	SaleID     int64
 	IsVoid     bool
 	Action     string
 	Sent       []sentField
@@ -61,13 +63,61 @@ type purchaseConfirmPage struct {
 }
 
 func (purchaseConfirmPage) templateName() string { return "purchase-confirm" }
-func (purchaseConfirmPage) Section() string      { return "purchases" }
+
+func (p purchaseConfirmPage) Section() string {
+	if p.SaleID != 0 {
+		return "sales"
+	}
+	return "purchases"
+}
+
+// Noun names what the change is to, as the pages word it.
+func (p purchaseConfirmPage) Noun() string {
+	if p.SaleID != 0 {
+		return "sale"
+	}
+	return "purchase"
+}
+
+// ListPath and ListLabel are the list of what the change is to, DocPath its
+// receipt, and Crumb the receipt's name in the breadcrumbs.
+func (p purchaseConfirmPage) ListPath() string {
+	if p.SaleID != 0 {
+		return salesPath
+	}
+	return purchasesPath
+}
+
+func (p purchaseConfirmPage) ListLabel() string {
+	if p.SaleID != 0 {
+		return "Sales"
+	}
+	return "Purchases"
+}
+
+func (p purchaseConfirmPage) DocPath() string {
+	if p.SaleID != 0 {
+		return salePath(p.SaleID)
+	}
+	return purchasePath(p.PurchaseID)
+}
+
+func (p purchaseConfirmPage) Crumb() string {
+	if p.SaleID != 0 {
+		return "Sale " + saleNumber(p.SaleID)
+	}
+	return purchaseNumber(p.PurchaseID)
+}
 
 func (p purchaseConfirmPage) Title() string {
-	if p.IsVoid {
-		return "Void purchase " + purchaseNumber(p.PurchaseID)
+	number := purchaseNumber(p.PurchaseID)
+	if p.SaleID != 0 {
+		number = saleNumber(p.SaleID)
 	}
-	return "Edit purchase " + purchaseNumber(p.PurchaseID)
+	if p.IsVoid {
+		return "Void " + p.Noun() + " " + number
+	}
+	return "Edit " + p.Noun() + " " + number
 }
 
 // From and To are the places in AllSales, 1-based, of the first and last
@@ -194,7 +244,7 @@ func (s *site) updatePurchase(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(preview.Sales) > 0 {
-			c := purchaseConfirmPage{PurchaseID: id, Action: purchaseEditPath(id), Sent: sentEdit(r)}
+			c := purchaseConfirmPage{PurchaseID: id, Action: purchaseEditPath(id), Sent: sentEdit(r, "version", fieldSupplier, fieldReference, fieldNote, fieldLineItem, fieldLineQty, fieldLineCost)}
 			s.confirmPurchaseChange(w, r, c, preview)
 			return
 		}
@@ -210,11 +260,11 @@ func (s *site) updatePurchase(w http.ResponseWriter, r *http.Request) {
 func isConfirmed(r *http.Request) bool { return r.PostFormValue(fieldConfirm) == "1" }
 
 // sentEdit is the edit form r sent, field by field, for the confirmation
-// step to send again. Only the fields the form has are kept, so the step
-// never echoes what the request made up.
-func sentEdit(r *http.Request) []sentField {
+// step to send again. Only the fields named are kept, which are the ones the
+// form has, so the step never echoes what the request made up.
+func sentEdit(r *http.Request, names ...string) []sentField {
 	sent := []sentField{}
-	for _, name := range []string{"version", fieldSupplier, fieldReference, fieldNote, fieldLineItem, fieldLineQty, fieldLineCost} {
+	for _, name := range names {
 		for _, v := range r.PostForm[name] {
 			sent = append(sent, sentField{Name: name, Value: v})
 		}

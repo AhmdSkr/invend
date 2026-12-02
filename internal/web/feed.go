@@ -660,6 +660,18 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
 		}
 	},
+	"sale.edit": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " edited sale "},
+			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
+		}
+	},
+	"sale.void": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " voided sale "},
+			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
+		}
+	},
 	"currency.update": func(sentenceCtx) []sentencePart {
 		return []sentencePart{{Text: " changed the "}, {Text: "currency", Href: "/currency"}}
 	},

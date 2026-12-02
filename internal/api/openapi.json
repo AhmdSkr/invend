@@ -1556,6 +1556,133 @@
             "$ref": "#/components/responses/Problem"
           }
         }
+      },
+      "put": {
+        "operationId": "putSale",
+        "summary": "Edit a sale",
+        "description": "Replaces the sale with the body, whole, and takes the goods out of stock or back in, re-costs the later sales of each item whose quantities change, in one step, or changes nothing. Lines are matched by item: an item the sale does not hold is added, one the body leaves out is removed, and a kept line changes only when its quantity or unit price does. A body that changes nothing answers the sale with its version unchanged. Needs a `read-write` token and `If-Match` with the sale's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided sale, 422, and 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/saleID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The sale as it should be, as a new sale is sent.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSale"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The sale, edited, or as it was when nothing changed.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sale"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/SaleChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sales/{id}/void": {
+      "post": {
+        "operationId": "voidSale",
+        "summary": "Void a sale",
+        "description": "Voids the sale, putting every line's goods back into stock, and re-costs the later sales of their items, in one step, or changes nothing. Takes no body. Needs a `read-write` token and `If-Match` with the sale's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a sale already voided, then 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/saleID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sale, voided.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sale"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/SaleChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
       }
     },
     "/sales/{id}/versions": {
@@ -1954,6 +2081,16 @@
       },
       "PurchaseChangeConflict": {
         "description": "The purchase is voided, or items on it are archived, or the change would take items' stock over a limit or below zero. A refusal by line has `errors` naming every refused line, one entry for each reason, lines of the body first, in line order: an archived item at `/lines/0/item_id`, a limit or a shortfall at `/lines/0/quantity`. A line not in the body, such as one an edit removes or any line of a void, is named at `/lines`, its detail naming the item. A shortfall says the stock it would reach and the date and time, in UTC, as `Item 3 (A-1): stock would fall to -2 pcs on 2026-11-28T14:05:09Z.`; a limit says the date and time.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "SaleChangeConflict": {
+        "description": "The sale is voided, or items on it are archived, or the change would take items' stock over a limit or below zero. A refusal by line has `errors` naming every refused line, one entry for each reason, lines of the body first, in line order: an archived item at `/lines/0/item_id`, a limit or a shortfall at `/lines/0/quantity`. A line not in the body, such as one an edit removes or any line of a void, is named at `/lines`, its detail naming the item. A shortfall says the stock it would reach and the date and time, in UTC, as `Item 3 (A-1): stock would fall to -2 pcs on 2026-11-28T14:05:09Z.`; a limit says the date and time.",
         "content": {
           "application/problem+json": {
             "schema": {

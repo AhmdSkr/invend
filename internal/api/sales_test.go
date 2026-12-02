@@ -83,6 +83,8 @@ func TestSaleRoutesNeedAToken(t *testing.T) {
 		"GET /api/v1/sales",
 		"POST /api/v1/sales",
 		"GET " + salePath(sale.ID),
+		"PUT " + salePath(sale.ID),
+		"POST " + salePath(sale.ID) + "/void",
 	} {
 		method, target, _ := strings.Cut(route, " ")
 		t.Run("no token "+route, func(t *testing.T) {
@@ -101,6 +103,15 @@ func TestSaleRoutesNeedAToken(t *testing.T) {
 		if _, err := s.sales.Get(t.Context(), sale.ID+1); err == nil {
 			t.Error("a sale was stored")
 		}
+		for _, rec := range []*httptest.ResponseRecorder{
+			s.sendJSON(http.MethodPut, salePath(sale.ID), readOnly, oneSaleLine(s.a, 2, "2.00"), `"1"`),
+			s.sendJSON(http.MethodPost, salePath(sale.ID)+"/void", readOnly, "", `"1"`),
+		} {
+			readProblem(t, rec, http.StatusForbidden)
+		}
+		if got, err := s.sales.Get(t.Context(), sale.ID); err != nil || got.Version != 1 {
+			t.Errorf("sale = version %d (%v), want it unchanged", got.Version, err)
+		}
 	})
 	t.Run("a read token reads", func(t *testing.T) {
 		for _, target := range []string{"/api/v1/sales", salePath(sale.ID)} {
@@ -109,8 +120,8 @@ func TestSaleRoutesNeedAToken(t *testing.T) {
 			}
 		}
 	})
-	t.Run("no route changes or removes a sale", func(t *testing.T) {
-		for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodPost} {
+	t.Run("no route patches, removes or posts to a sale", func(t *testing.T) {
+		for _, method := range []string{http.MethodPatch, http.MethodDelete, http.MethodPost} {
 			rec := s.sendJSON(method, salePath(sale.ID), s.secret, `{}`, `"1"`)
 			readProblem(t, rec, http.StatusMethodNotAllowed)
 		}
@@ -691,5 +702,269 @@ func TestSaleCursor(t *testing.T) {
 	got, ok := decodeDocumentCursor(saleCursor(row))
 	if !ok || got.ID != 17 || got.CreatedAt.UnixMilli() != 1_700_000_123_456 {
 		t.Errorf("decode = %+v, %v; want the row's position", got, ok)
+	}
+}
+
+// soldOut is item A bought 5, then sold 2 and 3: its stock is none, so the
+// first sale can't take more.
+type soldOut struct {
+	shop
+	made []ledger.Sale
+}
+
+func newSoldOut(t *testing.T) soldOut {
+	t.Helper()
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	w := soldOut{shop: s}
+	for _, quantity := range []int64{2, 3} {
+		w.made = append(w.made, s.sell(s.a, quantity, "20.00"))
+	}
+	return w
+}
+
+func TestPutSaleAnswers200WithTheEditedSale(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 10, "10.00")
+	sale := s.sell(s.a, 2, "20.00")
+
+	rec := s.sendJSON(http.MethodPut, salePath(sale.ID), s.secret, oneSaleLine(s.a, 3, "21.00"), `"1"`)
+	raw := rec.Body.String()
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"2"` {
+		t.Errorf("ETag = %q, want %q", got, `"2"`)
+	}
+	if got := slices.Sorted(maps.Keys(body)); !slices.Equal(got, saleFields) {
+		t.Errorf("fields = %v, want %v", got, saleFields)
+	}
+	lines, _ := body["lines"].([]any)
+	wantLine := map[string]any{
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_price": "21.00", "line_total": "63.00",
+	}
+	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
+		t.Errorf("lines = %v, want %v", lines, wantLine)
+	}
+	if body["total"] != "63.00" || body["version"] != 2.0 || body["voided_at"] != nil {
+		t.Errorf("sale = %v", body)
+	}
+	if strings.Contains(raw, "cost") {
+		t.Errorf("the answer %s speaks of a cost", raw)
+	}
+	read := readJSON(t, s.get(salePath(sale.ID), s.secret))
+	if fmt.Sprint(read) != fmt.Sprint(body) {
+		t.Errorf("GET = %v, want what the edit answered, %v", read, body)
+	}
+}
+
+func TestPutSaleLeavesOutALineTheEditRemoved(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 10, "10.00")
+	s.buy(s.b, 10, "10.00")
+	sale := s.sell(s.a, 2, "20.00")
+
+	rec := s.sendJSON(http.MethodPut, salePath(sale.ID), s.secret, oneSaleLine(s.b, 1, "30.00"), `"1"`)
+	body := readJSON(t, rec)
+	lines, _ := body["lines"].([]any)
+	if len(lines) != 1 || body["total"] != "30.00" {
+		t.Fatalf("sale = %v, want only the new line and its total", body)
+	}
+	if line, _ := lines[0].(map[string]any); line["item_id"] != float64(s.b.ID) {
+		t.Errorf("line = %v, want the line of item %d", lines[0], s.b.ID)
+	}
+	if read := readJSON(t, s.get(salePath(sale.ID), s.secret)); fmt.Sprint(read) != fmt.Sprint(body) {
+		t.Errorf("GET = %v, want what the edit answered, %v", read, body)
+	}
+}
+
+func TestPutSaleThatChangesNothingKeepsItsVersion(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 10, "10.00")
+	sale := s.sell(s.a, 2, "20.00")
+
+	rec := s.sendJSON(http.MethodPut, salePath(sale.ID), s.secret, oneSaleLine(s.a, 2, "20.00"), `"1"`)
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"1"` {
+		t.Errorf("ETag = %q, want %q", got, `"1"`)
+	}
+	if body["version"] != 1.0 || body["total"] != "40.00" {
+		t.Errorf("sale = %v, want it as it was", body)
+	}
+}
+
+func TestPutSaleAnswersTheFirstCheckThatFails(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 10, "10.00")
+	sale := s.sell(s.a, 2, "20.00")
+	voided, err := s.sales.Void(t.Context(), s.actor(), s.sell(s.a, 1, "20.00").ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := oneSaleLine(s.a, 3, "21.00")
+	bad := oneSaleLine(s.a, 0, "21.00")
+
+	tests := []struct {
+		name    string
+		target  string
+		body    string
+		ifMatch string
+		want    int
+	}{
+		{"no If-Match before a bad body", salePath(99), "{", "", http.StatusPreconditionRequired},
+		{"If-Match * before a bad body", salePath(99), "{", "*", http.StatusPreconditionRequired},
+		{"a list in If-Match", salePath(sale.ID), good, `"1", "2"`, http.StatusPreconditionRequired},
+		{"a bad body before an unknown sale", salePath(99), "{", `"1"`, http.StatusBadRequest},
+		{"an unknown field", salePath(sale.ID), `{"lines":[],"x":1}`, `"1"`, http.StatusBadRequest},
+		{"an unknown sale before a stale ETag", salePath(99), bad, `"9"`, http.StatusNotFound},
+		{"a malformed ID", "/api/v1/sales/01", good, `"1"`, http.StatusNotFound},
+		{"a stale ETag before a voided sale", salePath(voided.ID), bad, `"1"`, http.StatusPreconditionFailed},
+		{"a weak ETag", salePath(sale.ID), good, `W/"1"`, http.StatusPreconditionFailed},
+		{"a voided sale before bad values", salePath(voided.ID), bad, `"2"`, http.StatusConflict},
+		{"bad values", salePath(sale.ID), bad, `"1"`, http.StatusUnprocessableEntity},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readProblem(t, s.sendJSON(http.MethodPut, tt.target, s.secret, tt.body, tt.ifMatch), tt.want)
+		})
+	}
+
+	got := readFieldErrors(t, s.sendJSON(http.MethodPut, salePath(sale.ID), s.secret, bad, `"1"`))
+	if len(got) != 1 || got["/lines/0/quantity"] == "" {
+		t.Errorf("errors = %v, want one at /lines/0/quantity, as a create names it", got)
+	}
+	if got, err := s.sales.Get(t.Context(), sale.ID); err != nil || got.Version != 1 {
+		t.Errorf("sale = version %d (%v), want it unchanged", got.Version, err)
+	}
+}
+
+func TestPutSaleNamesEveryArchivedLine(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "1.00")
+	s.buy(s.b, 5, "1.00")
+	sale, _, err := s.sales.Create(t.Context(), s.actor(), "", ledger.NewSale{
+		Lines: []ledger.NewSaleLine{
+			{ItemID: s.a.ID, Quantity: 1, UnitPrice: "2.00"},
+			{ItemID: s.b.ID, Quantity: 1, UnitPrice: "2.00"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []catalog.Item{s.a, s.b} {
+		if _, err := s.items.Archive(t.Context(), s.actor(), it.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A is changed, at its line of the request; B is removed, so it is named
+	// by its item.
+	rec := s.sendJSON(http.MethodPut, salePath(sale.ID), s.secret, oneSaleLine(s.a, 2, "2.00"), `"1"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{
+		fmt.Sprintf("/lines/0/item_id: Item %d (A-1) is archived; unarchive it first.", s.a.ID),
+		fmt.Sprintf("/lines: Item %d (B-2) is archived; unarchive it first.", s.b.ID),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+func TestPutSaleNamesAShortfallAtItsLine(t *testing.T) {
+	w := newSoldOut(t)
+	// 5 bought, then 2 and 3 sold: taking 3 in the first leaves the second
+	// short by 1.
+	day := w.made[1].CreatedAt.UTC().Format(time.RFC3339)
+
+	rec := w.sendJSON(http.MethodPut, salePath(w.made[0].ID), w.secret, oneSaleLine(w.a, 3, "20.00"), `"1"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{fmt.Sprintf("/lines/0/quantity: Item %d (A-1): stock would fall to -1 pcs on %s.", w.a.ID, day)}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if got, err := w.sales.Get(t.Context(), w.made[0].ID); err != nil || got.Version != 1 {
+		t.Errorf("sale = version %d (%v), want it unchanged", got.Version, err)
+	}
+}
+
+func TestVoidSaleAnswers200WithTheVoidedSale(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	sale := s.sell(s.a, 3, "20.00")
+
+	rec := s.sendJSON(http.MethodPost, salePath(sale.ID)+"/void", s.secret, "", `"1"`)
+	raw := rec.Body.String()
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"2"` {
+		t.Errorf("ETag = %q, want %q", got, `"2"`)
+	}
+	if got, _ := body["voided_at"].(string); !utcSecond.MatchString(got) {
+		t.Errorf("voided_at = %v, want an RFC 3339 UTC time", body["voided_at"])
+	}
+	lines, _ := body["lines"].([]any)
+	wantLine := map[string]any{
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_price": "20.00", "line_total": "60.00",
+	}
+	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
+		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
+	}
+	if body["total"] != "60.00" || body["version"] != 2.0 {
+		t.Errorf("sale = %v, want the total it held and version 2", body)
+	}
+	if strings.Contains(raw, "cost") {
+		t.Errorf("the answer %s speaks of a cost", raw)
+	}
+	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 5.0 {
+		t.Errorf("stock = %v, want the 5 bought, the sale's goods back", stock)
+	}
+	if got := readJSON(t, s.get(salePath(sale.ID), s.secret)); got["voided_at"] != body["voided_at"] {
+		t.Errorf("GET voided_at = %v, want %v", got["voided_at"], body["voided_at"])
+	}
+}
+
+func TestVoidSaleAnswersTheFirstCheckThatFails(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	sale := s.sell(s.a, 1, "20.00")
+	voided, err := s.sales.Void(t.Context(), s.actor(), s.sell(s.a, 1, "20.00").ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		target  string
+		ifMatch string
+		want    int
+	}{
+		{"no If-Match before an unknown sale", salePath(99) + "/void", "", http.StatusPreconditionRequired},
+		{"an unknown sale", salePath(99) + "/void", `"1"`, http.StatusNotFound},
+		{"a stale ETag before a voided sale", salePath(voided.ID) + "/void", `"1"`, http.StatusPreconditionFailed},
+		{"a voided sale", salePath(voided.ID) + "/void", `"2"`, http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readProblem(t, s.sendJSON(http.MethodPost, tt.target, s.secret, "", tt.ifMatch), tt.want)
+		})
+	}
+	if got, err := s.sales.Get(t.Context(), sale.ID); err != nil || got.Version != 1 {
+		t.Errorf("sale = version %d (%v), want it unchanged", got.Version, err)
+	}
+}
+
+func TestVoidSaleNamesAnArchivedItem(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	sale := s.sell(s.a, 1, "20.00")
+	if _, err := s.items.Archive(t.Context(), s.actor(), s.a.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := s.sendJSON(http.MethodPost, salePath(sale.ID)+"/void", s.secret, "", `"1"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{fmt.Sprintf("/lines: Item %d (A-1) is archived; unarchive it first.", s.a.ID)}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if got, err := s.sales.Get(t.Context(), sale.ID); err != nil || got.Version != 1 || !got.VoidedAt.IsZero() {
+		t.Errorf("sale = %+v (%v), want it live and unchanged", got, err)
 	}
 }

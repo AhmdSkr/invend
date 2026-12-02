@@ -7,8 +7,10 @@
 -- mk is the action of version 1 and lc the action of the sale's current
 -- version, the highest across its header and its lines. Either is NULL where
 -- the audit has no such action. The user's name and each item's SKU, name and unit
--- are as they are now.
-SELECT s.id, s.client, s.reference, s.note, s.voided_at, s.version, s.created_at, s.updated_at,
+-- are as they are now. The sale's updated_at is the latest of its header's and
+-- its lines', removed ones too, as a line edit or a re-cost writes only lines.
+SELECT s.id, s.client, s.reference, s.note, s.voided_at, s.version, s.created_at,
+	max(s.updated_at, coalesce((SELECT max(x.updated_at) FROM sale_lines AS x WHERE x.sale_id = s.id), 0)),
 	mk.user_id, u.name, lc.user_id,
 	l.id, l.line_no, l.item_id, l.quantity, l.refunded, l.unit_price, l.cause, l.version, l.removed_at,
 	l.created_at, l.updated_at, i.sku, i.name, i.unit

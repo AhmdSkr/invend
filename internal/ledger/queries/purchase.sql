@@ -7,8 +7,10 @@
 -- mk is the action of version 1 and lc the action of the purchase's current
 -- version, the highest across its header and its lines. Either is NULL where
 -- the audit has no such action. The user's name and each item's SKU, name and unit
--- are as they are now.
-SELECT p.id, p.supplier, p.reference, p.note, p.voided_at, p.version, p.created_at, p.updated_at,
+-- are as they are now. The purchase's updated_at is the latest of its header's and
+-- its lines', removed ones too, as a line edit or a re-cost writes only lines.
+SELECT p.id, p.supplier, p.reference, p.note, p.voided_at, p.version, p.created_at,
+	max(p.updated_at, coalesce((SELECT max(x.updated_at) FROM purchase_lines AS x WHERE x.purchase_id = p.id), 0)),
 	mk.user_id, u.name, lc.user_id,
 	l.id, l.line_no, l.item_id, l.quantity, l.returned, l.unit_cost, l.cause, l.version, l.removed_at,
 	l.created_at, l.updated_at, i.sku, i.name, i.unit

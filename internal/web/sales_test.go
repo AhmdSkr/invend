@@ -330,6 +330,43 @@ func TestAVoidedSaleReceiptSaysSo(t *testing.T) {
 	}
 }
 
+func TestTheSaleReceiptOffersEditAndVoidOnlyWhileLive(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	bulb := s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb", Unit: "box"})
+	s.stock(t, item, 10)
+	s.stock(t, bulb, 10)
+	made := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 3, "10.00"), saleLine(bulb, 5, "0.50")}})
+
+	body := s.do(t, http.MethodGet, salePath(made.ID), nil, root).Body.String()
+	wantConfirmDialog(t, body, confirmDialog{
+		id: "confirm-void", trigger: "Void", title: "Void sale #0001", says: "recalculated",
+		action: "/sales/1/void", confirm: "btn-error",
+	})
+	for _, want := range []string{`<a href="/sales/1/edit" class="btn btn-sm">Edit</a>`, `<input type="hidden" name="version" value="1">`, `<script src="/static/dialog-commands.`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the live receipt is missing %q", want)
+		}
+	}
+
+	if _, err := s.sales.Void(t.Context(), s.actor(t), made.ID, made.Version); err != nil {
+		t.Fatal(err)
+	}
+	voided := s.do(t, http.MethodGet, salePath(made.ID), nil, root).Body.String()
+	for _, unwanted := range []string{"confirm-void", "/void", "/edit", "dialog-commands."} {
+		if strings.Contains(voided, unwanted) {
+			t.Errorf("the voided receipt still has %q", unwanted)
+		}
+	}
+	// The voided receipt keeps the lines and total it held.
+	for _, want := range []string{"Voided", "LMP", "Desk lamp", "BLB", "Bulb", "<bdi>$</bdi>&nbsp;30.00", "<bdi>$</bdi>&nbsp;2.50", "<bdi>$</bdi>&nbsp;32.50"} {
+		if !strings.Contains(voided, want) {
+			t.Errorf("the voided receipt is missing %q", want)
+		}
+	}
+}
+
 func TestSaleReceiptsThatDoNotExistAreNotFound(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)

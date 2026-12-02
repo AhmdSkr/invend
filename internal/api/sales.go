@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -70,6 +71,17 @@ type saleRowBody struct {
 	CreatedAt string  `json:"created_at"`
 }
 
+var (
+	errSaleStale = &problem.Problem{
+		Status: http.StatusPreconditionFailed,
+		Detail: "The sale changed since that ETag was read; read it again for its current ETag.",
+	}
+	errSaleVoided = &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "The sale is voided and can't be changed.",
+	}
+)
+
 // createSale stores a new sale and answers 201 with it. A replay of an
 // Idempotency-Key answers as the original did, and says so.
 func (a *api) createSale(w http.ResponseWriter, r *http.Request) error {
@@ -81,16 +93,7 @@ func (a *api) createSale(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	lines := make([]ledger.NewSaleLine, 0, len(in.Lines))
-	for _, l := range in.Lines {
-		lines = append(lines, ledger.NewSaleLine{ItemID: l.ItemID, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
-	}
-	sale, replayed, err := a.o.Sales.Create(r.Context(), a.actorOf(r), key, ledger.NewSale{
-		Client:    in.Client,
-		Reference: in.Reference,
-		Note:      in.Note,
-		Lines:     lines,
-	})
+	sale, replayed, err := a.o.Sales.Create(r.Context(), a.actorOf(r), key, in.newSale())
 	if err != nil {
 		return saleProblem(err)
 	}
@@ -104,6 +107,63 @@ func (a *api) createSale(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Idempotent-Replayed", "true")
 	}
 	return writeJSONStatus(w, http.StatusCreated, body)
+}
+
+// putSale replaces a sale with the body, which is read as a new sale's is,
+// and answers 200 with the sale and its ETag. The checks run in the order a
+// client is answered: If-Match first, then the body, then the store's own
+// refusals in its order. An edit that changes nothing answers the sale as it
+// is.
+func (a *api) putSale(w http.ResponseWriter, r *http.Request) error {
+	version, err := matchedVersion(r)
+	if err != nil {
+		return err
+	}
+	var in newSaleRequest
+	if err := decodeJSON(r, &in); err != nil {
+		return err
+	}
+	id, ok := itemID(r)
+	if !ok {
+		return errNotFound
+	}
+	sale, err := a.o.Sales.Edit(r.Context(), a.actorOf(r), id, ledger.SaleEdit{
+		Version: version,
+		Sale:    in.newSale(),
+	})
+	if err != nil {
+		return a.saleChangeProblem(r.Context(), err, in.Lines)
+	}
+	return a.writeSale(w, r, sale)
+}
+
+// voidSale voids a sale and answers 200 with it and its ETag. The checks run
+// in the order a client is answered: If-Match first, then the store's own
+// refusals in its order.
+func (a *api) voidSale(w http.ResponseWriter, r *http.Request) error {
+	version, err := matchedVersion(r)
+	if err != nil {
+		return err
+	}
+	id, ok := itemID(r)
+	if !ok {
+		return errNotFound
+	}
+	sale, err := a.o.Sales.Void(r.Context(), a.actorOf(r), id, version)
+	if err != nil {
+		return a.saleChangeProblem(r.Context(), err, []newSaleLine{})
+	}
+	return a.writeSale(w, r, sale)
+}
+
+// writeSale answers sale as a 200 with its ETag.
+func (a *api) writeSale(w http.ResponseWriter, r *http.Request, sale ledger.Sale) error {
+	body, err := a.saleBody(r, sale)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("ETag", etag(sale.Version))
+	return writeJSON(w, body)
 }
 
 // getSale answers one sale with its ETag.
@@ -173,6 +233,20 @@ func (a *api) listSales(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, page[saleRowBody]{Items: bodies, Next: kept.Next})
 }
 
+// newSale is the sale in asks for, as the store takes it.
+func (in newSaleRequest) newSale() ledger.NewSale {
+	lines := make([]ledger.NewSaleLine, 0, len(in.Lines))
+	for _, l := range in.Lines {
+		lines = append(lines, ledger.NewSaleLine{ItemID: l.ItemID, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
+	}
+	return ledger.NewSale{
+		Client:    in.Client,
+		Reference: in.Reference,
+		Note:      in.Note,
+		Lines:     lines,
+	}
+}
+
 // saleCursor is the cursor that continues after row: its creation time in
 // milliseconds and its ID.
 func saleCursor(row ledger.SaleRow) string {
@@ -191,27 +265,30 @@ func (a *api) saleBody(r *http.Request, sale ledger.Sale) (saleBody, error) {
 // newSaleBody shows sale, its money formatted in cur, which is nil before a
 // currency is set.
 func newSaleBody(s ledger.Sale, cur *currency.Currency) (saleBody, error) {
-	total, err := formatMoney(cur, s.Total)
-	if err != nil {
-		return saleBody{}, err
-	}
 	body := saleBody{
 		ID:        s.ID,
 		Client:    optionalText(s.Client),
 		Reference: optionalText(s.Reference),
 		Note:      optionalText(s.Note),
 		Lines:     make([]saleLineBody, 0, len(s.Lines)),
-		Total:     total,
 		VoidedAt:  optionalTimestamp(s.VoidedAt),
 		MadeBy:    optionalID(s.MadeByID),
 		Version:   s.Version,
 		CreatedAt: timestamp(s.CreatedAt),
 		UpdatedAt: timestamp(s.UpdatedAt),
 	}
+	isVoided := !s.VoidedAt.IsZero()
+	var total int64
 	for _, l := range s.Lines {
-		// A removed line is no longer part of the sale. None can be removed
-		// yet, but the total already leaves them out.
-		if !l.RemovedAt.IsZero() {
+		// A live sale leaves out its removed lines, which an edit removed. A
+		// voided sale shows the lines its void removed, which are the ones it
+		// held just before, and its total. A void removes them at its own
+		// version.
+		isShown := l.RemovedAt.IsZero()
+		if isVoided {
+			isShown = !l.RemovedAt.IsZero() && l.Version == s.Version
+		}
+		if !isShown {
 			continue
 		}
 		// A line's total has the limits of a line's cost.
@@ -227,6 +304,11 @@ func newSaleBody(s ledger.Sale, cur *currency.Currency) (saleBody, error) {
 			return saleBody{}, err
 		}
 		body.Lines = append(body.Lines, line)
+		total += lineTotal
+	}
+	var err error
+	if body.Total, err = formatMoney(cur, total); err != nil {
+		return saleBody{}, err
 	}
 	return body, nil
 }
@@ -248,6 +330,10 @@ func saleProblem(err error) error {
 	switch {
 	case errors.Is(err, ledger.ErrNoSale):
 		return errNotFound
+	case errors.Is(err, ledger.ErrStale):
+		return errSaleStale
+	case errors.Is(err, ledger.ErrSaleVoided):
+		return errSaleVoided
 	case errors.Is(err, ledger.ErrSearchTooLong):
 		return errSearch
 	case errors.Is(err, idempotency.ErrBadKey):
@@ -260,4 +346,30 @@ func saleProblem(err error) error {
 		return &problem.Problem{Status: http.StatusConflict, Detail: "An item on the sale has less in stock than the sale takes."}
 	}
 	return err
+}
+
+// saleChangeProblem answers a refused edit or void of a sale. Archived items,
+// limits and stock that would fall below zero are a 409 naming every refused
+// line, with lines the line items of the request, none for a void; anything
+// else is answered as saleProblem does.
+func (a *api) saleChangeProblem(ctx context.Context, err error, lines []newSaleLine) error {
+	refusals := changeRefusals(err)
+	if len(refusals) == 0 {
+		return saleProblem(err)
+	}
+	indexOf := map[int64]int{}
+	for i, l := range lines {
+		if _, ok := indexOf[l.ItemID]; !ok {
+			indexOf[l.ItemID] = i
+		}
+	}
+	fields, err := a.changeFields(ctx, refusals, indexOf)
+	if err != nil {
+		return err
+	}
+	return &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "Some lines can't be changed; errors says which and why.",
+		Fields: fields,
+	}
 }

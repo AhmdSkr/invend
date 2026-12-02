@@ -94,7 +94,9 @@
 {{end}}
 {{end}}
 
-{{/* sale-receipt is a sale's receipt. It never shows what the goods
+{{/* sale-receipt is a sale's receipt, with the purchase receipt's Edit and
+     Void while it is live; a voided sale shows the lines and total it held
+     just before the void. It never shows what the goods
      cost. */}}
 {{define "sale-receipt"}}
 {{with .Sale}}
@@ -108,7 +110,24 @@
         {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="badge badge-error badge-soft">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
       </div>
       <div class="flex flex-wrap justify-end gap-2 no-print">
-        {{if $.IsLive}}<a href="/sales/{{.ID}}/history" class="btn btn-sm gap-1.5"><span class="block size-4">{{template "icon" "clock"}}</span>History</a>{{end}}
+        {{if $.IsLive}}
+        <a href="/sales/{{.ID}}/history" class="btn btn-sm gap-1.5"><span class="block size-4">{{template "icon" "clock"}}</span>History</a>
+        {{if .VoidedAt.IsZero}}
+        <a href="/sales/{{.ID}}/edit" class="btn btn-sm">Edit</a>
+        <button type="button" command="show-modal" commandfor="confirm-void" class="btn btn-sm">Void</button>
+        <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
+          <div class="modal-box whitespace-normal text-left">
+            <h3 id="confirm-void-title" class="text-lg font-bold">Void sale {{saleNumber .ID}}</h3>
+            <p class="py-4 break-words">Its goods go back in stock, and later sales of those items are recalculated. A voided sale can't be edited.</p>
+            <div class="modal-action">
+              <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
+              <form method="post" action="/sales/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+            </div>
+          </div>
+          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+        </dialog>
+        {{end}}
+        {{end}}
         <button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4">{{template "icon" "print"}}</span>Print</button>
       </div>
     </header>
@@ -135,7 +154,7 @@
           </tr>
         </thead>
         <tbody role="rowgroup">
-          {{range $.LiveLines}}
+          {{range $.Lines}}
           <tr role="row">
             <td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemSKU}}</bdi></td>
             <td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemName}}</bdi></td>
@@ -148,7 +167,7 @@
         <tfoot role="rowgroup">
           <tr role="row" class="receipt-total font-semibold">
             <th role="rowheader" colspan="4" class="text-right">Total{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-            <td role="cell" class="text-right tabular-nums">{{template "price" ($.Money .Total)}}</td>
+            <td role="cell" class="text-right tabular-nums">{{template "price" $.Total}}</td>
           </tr>
         </tfoot>
       </table>

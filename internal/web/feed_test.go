@@ -138,6 +138,14 @@ func TestFeedSentencesPerViewer(t *testing.T) {
 			rows: func() []feedRow {
 				return auditRows([]audit.Entry{bySession(feedMona, "sale.create", "sales", 7)}, feedLookups(true))
 			}},
+		{name: "an edited sale is named by its number", want: "mona edited sale #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "sale.edit", "sales", 7)}, feedLookups(true))
+			}},
+		{name: "a voided sale is named by its number", want: "mona voided sale #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "sale.void", "sales", 7)}, feedLookups(true))
+			}},
 		{name: "the actor sees You on their account", want: "You edited item Claw hammer",
 			rows: func() []feedRow {
 				return accountRows([]audit.Entry{bySession(feedMona, "item.edit", "items", feedItem)}, feedMona,

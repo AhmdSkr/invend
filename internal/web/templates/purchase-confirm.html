@@ -1,7 +1,7 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}
 {{define "content"}}
-{{/* The confirmation step of a change to a purchase that re-costs later
+{{/* The confirmation step of a change to a purchase or a sale that re-costs later
      sales, an edit or a void: the sales it re-costs, each linked to its receipt with its cost
      now and after, a page at a time, and the average cost of each item whose
      stock it changes, now and after ("none" with no stock). This is the only
@@ -16,17 +16,17 @@
 <div class="mx-auto w-full max-w-3xl">
 <div class="breadcrumbs text-sm mb-5">
   <ul>
-    <li><a href="/purchases">Purchases</a></li>
-    <li><a href="/purchases/{{.PurchaseID}}">{{purchaseNumber .PurchaseID}}</a></li>
+    <li><a href="{{.ListPath}}">{{.ListLabel}}</a></li>
+    <li><a href="{{.DocPath}}">{{.Crumb}}</a></li>
     <li>{{if .IsVoid}}Void{{else}}Edit{{end}}</li>
   </ul>
 </div>
 
 <form method="post" action="{{.Action}}" class="flex flex-col gap-4">
   {{range .Sent}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-  <div role="alert" class="alert alert-warning alert-soft">
+  <div role="alert" class="alert alert-warning">
     <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
-    <span>{{if .IsVoid}}Voiding this purchase{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.</span>
+    <span>{{if .IsVoid}}Voiding this {{.Noun}}{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.</span>
   </div>
 
   <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-sales-title">
@@ -37,17 +37,17 @@
       <table class="table">
         <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
           <tr>
-            <th>Sale</th>
-            <th>Date</th>
-            <th class="text-right">Cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+            <th class="max-sm:px-3">Sale</th>
+            <th class="max-sm:px-3">Date</th>
+            <th class="max-sm:px-3 text-right">Cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
           </tr>
         </thead>
         <tbody>
           {{range .Sales}}
           <tr data-confirm-sale>
-            <td><a href="{{$.SalePath .SaleID}}" class="link">Sale {{$.SaleNumber .SaleID}}</a></td>
-            <td><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
-            <td class="text-right tabular-nums">{{template "price" ($.Money .Old)}} → {{template "price" ($.Money .New)}}</td>
+            <td class="max-sm:px-3"><a href="{{$.SalePath .SaleID}}" class="link">Sale {{$.SaleNumber .SaleID}}</a></td>
+            <td class="max-sm:px-3 whitespace-normal"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
+            <td class="max-sm:px-3 whitespace-normal text-right tabular-nums">{{template "price" ($.Money .Old)}} → {{template "price" ($.Money .New)}}</td>
           </tr>
           {{end}}
         </tbody>
@@ -74,7 +74,7 @@
           <tr>
             <th>SKU</th>
             <th>Name</th>
-            <th class="text-right">Average{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+            <th class="whitespace-normal text-right">Average now → after{{with $.CurrencyCode}} ({{.}}){{end}}</th>
           </tr>
         </thead>
         <tbody>
@@ -92,7 +92,7 @@
 
   <div class="flex flex-wrap justify-end gap-2">
     {{if .IsVoid}}
-    <a href="/purchases/{{.PurchaseID}}" class="btn btn-ghost">Cancel</a>
+    <a href="{{.DocPath}}" class="btn btn-ghost">Cancel</a>
     <button type="submit" name="confirm" value="1" class="btn btn-error">Confirm</button>
     {{else}}
     <button type="submit" name="cancel" value="1" class="btn btn-ghost">Cancel</button>

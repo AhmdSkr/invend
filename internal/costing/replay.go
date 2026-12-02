@@ -14,10 +14,13 @@ type Row struct {
 	UnitCost int64
 }
 
-// Result is what a replay gives back: Costs holds one line cost per row, in
-// the rows' order, and Stock is what is on hand after the last row.
+// Result is what a replay gives back: Costs holds one line cost per row and
+// Left the units on hand after each row, both in the rows' order, and Stock
+// is what is on hand after the last row. Both slices are new, never the
+// input's.
 type Result struct {
 	Costs []int64
+	Left  []int64
 	Stock Stock
 }
 
@@ -54,8 +57,8 @@ func (e *RowError) Unwrap() error {
 }
 
 // Replay runs an item's whole timeline from no stock, row by row, and returns
-// each row's line cost and the stock at the end. The steps, in order, for each
-// row:
+// each row's line cost, the units left after it and the stock at the end.
+// The steps, in order, for each row:
 //
 //  1. An incoming row is taken in with AddIncoming; its cost is quantity x
 //     unit cost (LineCost).
@@ -69,6 +72,7 @@ func (e *RowError) Unwrap() error {
 // rows is only read: it is neither changed nor kept.
 func Replay(rows []Row) (Result, error) {
 	costs := make([]int64, 0, len(rows))
+	left := make([]int64, 0, len(rows))
 	var s Stock
 
 	for i, row := range rows {
@@ -76,14 +80,15 @@ func Replay(rows []Row) (Result, error) {
 		if row.Incoming {
 			cost, err := LineCost(row.Quantity, row.UnitCost)
 			if err != nil {
-				return Result{Costs: []int64{}}, &RowError{Row: i, Err: err}
+				return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: err}
 			}
 			next, err := AddIncoming(s, row.Quantity, row.UnitCost)
 			if err != nil {
-				return Result{Costs: []int64{}}, &RowError{Row: i, Err: err}
+				return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: err}
 			}
 			s = next
 			costs = append(costs, cost)
+			left = append(left, s.Quantity)
 			continue
 		}
 
@@ -95,16 +100,17 @@ func Replay(rows []Row) (Result, error) {
 		// MaxQuantity: Q - quantity cannot pass int64, and a plain subtraction
 		// is safe.
 		if errors.Is(err, ErrNotEnoughStock) {
-			return Result{Costs: []int64{}}, &ShortError{Row: i, Stock: s.Quantity - row.Quantity}
+			return Result{Costs: []int64{}, Left: []int64{}}, &ShortError{Row: i, Stock: s.Quantity - row.Quantity}
 		}
 
 		// Step 4: any other refusal.
 		if err != nil {
-			return Result{Costs: []int64{}}, &RowError{Row: i, Err: err}
+			return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: err}
 		}
 		s = next
 		costs = append(costs, cost)
+		left = append(left, s.Quantity)
 	}
 
-	return Result{Costs: costs, Stock: s}, nil
+	return Result{Costs: costs, Left: left, Stock: s}, nil
 }

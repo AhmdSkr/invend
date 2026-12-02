@@ -781,6 +781,76 @@ func TestCartBlocksALineOverStockOnlyInASale(t *testing.T) {
 	}
 }
 
+// On a sale's edit form a line's stock is the most it could take: a quantity
+// over it blocks the form with the edit page's wording, one at it does not,
+// and a line of an archived item is not checked. The new sale's cart keeps its
+// own wording.
+func TestCartBlocksALineOverItsLimitOnTheSaleEditForm(t *testing.T) {
+	js := string(embeddedFile(t, "cart.js"))
+	if !strings.Contains(js, "data-up-to") {
+		t.Fatal("cart.js never names data-up-to")
+	}
+	upTo := func(quantity string, isArchived bool) []map[string]any {
+		l := formLine("1", quantity, "2.00", 8, "pcs")
+		l["isUpTo"], l["isArchived"] = true, isArchived
+		return []map[string]any{l}
+	}
+
+	over := checkForm(t, "sale", map[string]string{}, upTo("9", false))
+	if over.IsOk || !over.IsStale {
+		t.Fatalf("a quantity of 9 over a limit of 8: ok %v, stale %v, want blocked and stale", over.IsOk, over.IsStale)
+	}
+	if got, want := failureReasons(over.Lines[0]), []string{"Up to 8 pcs, and the stock may have changed."}; !slices.Equal(got, want) {
+		t.Errorf("the over-limit line says %v, want %v", got, want)
+	}
+	if got := over.Lines[0][0]; !got.IsStock || !slices.Equal(got.Marks, []string{"quantity"}) {
+		t.Errorf("the over-limit rule is %+v, want a stock rule marking the quantity", got)
+	}
+	if atLimit := checkForm(t, "sale", map[string]string{}, upTo("8", false)); !atLimit.IsOk {
+		t.Errorf("a quantity at the limit is blocked: %+v", atLimit)
+	}
+	if archived := checkForm(t, "sale", map[string]string{}, upTo("9", true)); !archived.IsOk {
+		t.Errorf("a line of an archived item is blocked: %+v", archived)
+	}
+	plain := checkForm(t, "sale", map[string]string{}, []map[string]any{formLine("1", "9", "2.00", 8, "pcs")})
+	if got, want := failureReasons(plain.Lines[0]), []string{"Only 8 pcs in stock."}; plain.IsOk || !slices.Equal(got, want) {
+		t.Errorf("the new sale's cart says %v, want %v", got, want)
+	}
+}
+
+// A sale's edit line says its limit once: the grey label gives way to the red
+// reason when the quantity is over it, and stays otherwise.
+func TestCartHidesTheLimitLabelWhileTheLineSaysItIsOver(t *testing.T) {
+	line := func(quantity string, isUpTo bool) map[string]any {
+		l := typedLine(quantity, "2.00", 2, "USD", true, true)
+		l["stockQuantity"], l["unit"], l["isUpTo"] = big(2), "pcs", isUpTo
+		return l
+	}
+	cases := []struct {
+		name     string
+		quantity string
+		isUpTo   bool
+		hides    bool
+	}{
+		{"over its limit", "3", true, true},
+		{"at its limit", "2", true, false},
+		{"over the stock of a new sale", "3", false, false},
+	}
+	for _, c := range cases {
+		var broken []cartFailure
+		if err := json.Unmarshal(runCart(t, []cartJob{{"checkLine", []any{"sale", line(c.quantity, c.isUpTo)}}})[0], &broken); err != nil {
+			t.Fatal(err)
+		}
+		var hides bool
+		if err := json.Unmarshal(runCart(t, []cartJob{{"saysLimit", []any{broken, c.isUpTo}}})[0], &hides); err != nil {
+			t.Fatal(err)
+		}
+		if hides != c.hides {
+			t.Errorf("%s: the limit label is hidden %v, want %v", c.name, hides, c.hides)
+		}
+	}
+}
+
 // A form with several bad lines and fields gives every reason of every one,
 // and a good form gives none.
 func TestCartChecksAWholeForm(t *testing.T) {

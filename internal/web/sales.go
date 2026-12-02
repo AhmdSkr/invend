@@ -106,12 +106,13 @@ func (s *site) listSales(w http.ResponseWriter, r *http.Request) {
 }
 
 // salePage is the receipt of one sale. Is58 says it is laid out for 58 mm
-// paper rather than 80 mm.
+// paper rather than 80 mm. Toasts say why a change to it was refused.
 type salePage struct {
 	viewer
 	prices
-	Sale ledger.Sale
-	Is58 bool
+	Sale   ledger.Sale
+	Is58   bool
+	Toasts []toast
 }
 
 func (salePage) templateName() string { return "sale" }
@@ -136,15 +137,31 @@ type saleReceipt struct {
 // IsLive says this is the live receipt rather than a past version's.
 func (p saleReceipt) IsLive() bool { return p.Version == 0 }
 
-// LiveLines are the lines not removed, in line order.
-func (p saleReceipt) LiveLines() []ledger.SaleLine {
+// Lines are the lines the receipt shows, in line order: the lines not
+// removed, or for a voided sale the lines the void removed, which are the
+// ones it held just before. A void removes them at its own version.
+func (p saleReceipt) Lines() []ledger.SaleLine {
 	lines := make([]ledger.SaleLine, 0, len(p.Sale.Lines))
+	isVoided := !p.Sale.VoidedAt.IsZero()
 	for _, l := range p.Sale.Lines {
-		if l.RemovedAt.IsZero() {
+		isShown := l.RemovedAt.IsZero()
+		if isVoided {
+			isShown = !l.RemovedAt.IsZero() && l.Version == p.Sale.Version
+		}
+		if isShown {
 			lines = append(lines, l)
 		}
 	}
 	return lines
+}
+
+// Total is what the lines the receipt shows come to, as shown.
+func (p saleReceipt) Total() *shownPrice {
+	var total int64
+	for _, l := range p.Lines() {
+		total += l.Quantity * l.UnitPrice
+	}
+	return p.Money(total)
 }
 
 // LineAmount is a line's quantity times its unit price, as shown.
@@ -153,7 +170,8 @@ func (p saleReceipt) LineAmount(l ledger.SaleLine) *shownPrice {
 }
 
 // showSale shows the receipt of the sale in the path, laid out for 58 mm
-// paper when the address says paper=58.
+// paper when the address says paper=58, with why a change to it was refused
+// in a toast when one waits to be shown.
 func (s *site) showSale(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.saleID(w, r)
 	if !ok {
@@ -172,6 +190,10 @@ func (s *site) showSale(w http.ResponseWriter, r *http.Request) {
 	if p.prices, _, err = s.readPrices(r.Context()); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	who, _ := userFrom(r.Context())
+	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(salePath(id))); ok {
+		p.Toasts = []toast{{Text: re.message, Parts: re.parts, IsError: true}}
 	}
 	s.show(w, r, http.StatusOK, p)
 }

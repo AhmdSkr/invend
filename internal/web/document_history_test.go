@@ -300,3 +300,59 @@ func TestASaleRecostedByAnEditSaysSoWithoutItsCost(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyAReCostVersionSaysACostWasRecalculated(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp, p2, sales := s.workedExample(t)
+	if _, err := s.sales.Edit(t.Context(), s.actor(t), sales[0].ID, ledger.SaleEdit{
+		Version: sales[0].Version, Sale: ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 1, "15.00")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("an edit's own version shows the change and no re-cost", func(t *testing.T) {
+		history := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d/history", sales[0].ID), nil, root).Body.String()
+		row := documentRowOf(t, history, 2)
+		if !strings.Contains(row, "Quantity") {
+			t.Error("the edit row does not show the quantity change")
+		}
+		if strings.Contains(row, "Cost re-calculated") {
+			t.Error("the edit row says a cost was re-calculated")
+		}
+		version := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d/history/2", sales[0].ID), nil, root).Body.String()
+		if strings.Contains(version, "Cost re-calculated") {
+			t.Error("the edit's version page says a cost was re-calculated")
+		}
+	})
+	t.Run("a sale re-costed by a purchase edit says so", func(t *testing.T) {
+		s.editPurchase(t, p2.ID, p2.Version, ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 4, "12.00")}})
+		history := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d/history", sales[1].ID), nil, root).Body.String()
+		if row := documentRowOf(t, history, 2); !strings.Contains(row, "Cost re-calculated") {
+			t.Error("the re-cost row does not say a cost was re-calculated")
+		}
+	})
+}
+
+func TestTheWordsForASaleEditAndVoid(t *testing.T) {
+	for name, want := range map[string]string{"sale.edit": "Edited", "sale.void": "Voided"} {
+		if got := causeOf(name); got != want {
+			t.Errorf("causeOf(%q) = %q, want %q", name, got, want)
+		}
+	}
+	tests := []struct {
+		name, action, want string
+	}{
+		{"an edited sale", "sale.edit", "Re-cost by the edit of "},
+		{"a voided sale", "sale.void", "Re-cost by the void of "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			by := ledger.RecostBy{Resource: "sales", ResourceID: 7, Version: 2, Action: catalog.VersionAction{Name: tt.action}}
+			parts := recostSentence(by)
+			if len(parts) != 2 || parts[0].Text != tt.want || parts[1].Text != "Sale #0007" || parts[1].Href != "/sales/7/history/2" {
+				t.Errorf("recostSentence = %+v, want %q then a link to Sale #0007 at version 2", parts, tt.want)
+			}
+		})
+	}
+}

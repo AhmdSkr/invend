@@ -694,8 +694,15 @@ func TestVoidPurchaseAnswers200WithTheVoidedPurchase(t *testing.T) {
 	if got, _ := body["voided_at"].(string); !utcSecond.MatchString(got) {
 		t.Errorf("voided_at = %v, want an RFC 3339 UTC time", body["voided_at"])
 	}
-	if lines, _ := body["lines"].([]any); len(lines) != 0 || body["total"] != "0.00" || body["version"] != 2.0 {
-		t.Errorf("purchase = %v, want no lines, a zero total and version 2", body)
+	lines, _ := body["lines"].([]any)
+	wantLine := map[string]any{
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_cost": "10.00", "line_cost": "30.00",
+	}
+	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
+		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
+	}
+	if body["total"] != "30.00" || body["version"] != 2.0 {
+		t.Errorf("purchase = %v, want the total it held and version 2", body)
 	}
 	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 0.0 {
 		t.Errorf("stock = %v, want none", stock)

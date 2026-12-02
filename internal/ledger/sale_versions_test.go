@@ -103,3 +103,133 @@ func TestASaleVersionCarriesNoCost(t *testing.T) {
 		t.Error("sale_versions.sql reads line_cost out")
 	}
 }
+
+func TestSaleVersionsShowASaleEditAsAnEditWithNoCost(t *testing.T) {
+	d, p, s := openStore(t)
+	_, sales := workedExample(t, p, s)
+	bob := addUser(t, d, 3, "bob")
+	if _, err := s.Edit(t.Context(), bob, sales[0].ID, editSale(1, sell(1, 1, "16.00"))); err != nil {
+		t.Fatal(err)
+	}
+
+	got, total, err := s.Versions(t.Context(), sales[0].ID, 0, 10)
+	if err != nil || total != 2 || !slices.Equal(saleVersionNumbers(got), []int64{2, 1}) {
+		t.Fatalf("Versions = %v of %d, %v; want versions 2, 1 of 2", saleVersionNumbers(got), total, err)
+	}
+	edited := got[0]
+	if edited.Action == nil || edited.Action.UserID != 3 || edited.Action.Name != "sale.edit" || edited.RecostBy != nil {
+		t.Errorf("version 2 action %+v, re-costed by %+v; want sale.edit by 3, none", edited.Action, edited.RecostBy)
+	}
+	if edited.Sale.LastChangedByID != 3 || len(edited.Header) != 0 {
+		t.Errorf("version 2 last changed by %d, header changes %+v; want 3 and none", edited.Sale.LastChangedByID, edited.Header)
+	}
+	if len(edited.Lines) != 1 {
+		t.Fatalf("version 2 line changes = %+v, want one", edited.Lines)
+	}
+	wantFields := []FieldChange{{Field: "quantity", Old: "2", New: "1"}, {Field: "unit_price", Old: "15.00", New: "16.00"}}
+	if l := edited.Lines[0]; l.LineNo != 1 || l.ItemSKU != "A" || l.Kind != LineChanged || !reflect.DeepEqual(l.Fields, wantFields) {
+		t.Errorf("version 2 line change = %+v, want line 1 of A changed in %+v", l, wantFields)
+	}
+	for _, v := range got {
+		for _, c := range v.Lines {
+			for _, f := range c.Fields {
+				if strings.Contains(f.Field, "cost") {
+					t.Errorf("version %d shows the field %+v", v.Sale.Version, f)
+				}
+			}
+		}
+	}
+}
+
+func TestARecostedSaleNamesTheSaleEditBehindIt(t *testing.T) {
+	d, _, s := openStore(t)
+	a, b := recostedSales(t, d)
+	bob := addUser(t, d, 3, "bob")
+	if _, err := s.Edit(t.Context(), bob, a, editSale(1, sell(1, 2, "15.00"))); err != nil {
+		t.Fatal(err)
+	}
+
+	got, total, err := s.Versions(t.Context(), b, 0, 10)
+	if err != nil || total != 2 || !slices.Equal(saleVersionNumbers(got), []int64{2, 1}) {
+		t.Fatalf("Versions = %v of %d, %v; want versions 2, 1 of 2", saleVersionNumbers(got), total, err)
+	}
+	recosted := got[0]
+	wantBy := &RecostBy{Resource: "sales", ResourceID: a, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "sale.edit"}}
+	if recosted.RecostBy != nil {
+		recosted.RecostBy.Action.At = wantBy.Action.At
+	}
+	if recosted.Action != nil || !reflect.DeepEqual(recosted.RecostBy, wantBy) {
+		t.Errorf("version 2 action %+v, re-costed by %+v; want none, %+v", recosted.Action, recosted.RecostBy, wantBy)
+	}
+	wantChanges := []LineChange{{LineNo: 1, ItemID: 1, ItemSKU: "A", ItemName: "Item A", Kind: LineChanged, Fields: []FieldChange{}, CostChanged: true}}
+	if !reflect.DeepEqual(recosted.Lines, wantChanges) {
+		t.Errorf("version 2 line changes = %+v, want %+v", recosted.Lines, wantChanges)
+	}
+
+	own, _, err := s.Versions(t.Context(), a, 0, 10)
+	if err != nil || len(own) != 2 || own[0].RecostBy != nil || own[0].Action == nil || own[0].Action.Name != "sale.edit" {
+		t.Errorf("the edited sale's versions = %+v, %v; want version 2 made by its own sale.edit and not re-costed", own, err)
+	}
+}
+
+func TestSaleVersionsShowAVoidAsALastVersionWithNoCost(t *testing.T) {
+	d, p, s := openStore(t)
+	_, sales := workedExample(t, p, s)
+	bob := addUser(t, d, 3, "bob")
+	if _, err := s.Void(t.Context(), bob, sales[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	got, total, err := s.Versions(t.Context(), sales[0].ID, 0, 10)
+	if err != nil || total != 2 || !slices.Equal(saleVersionNumbers(got), []int64{2, 1}) {
+		t.Fatalf("Versions = %v of %d, %v; want versions 2, 1 of 2", saleVersionNumbers(got), total, err)
+	}
+	voided := got[0]
+	if voided.Action == nil || voided.Action.UserID != 3 || voided.Action.Name != "sale.void" || voided.RecostBy != nil {
+		t.Errorf("version 2 action %+v, re-costed by %+v; want sale.void by 3, none", voided.Action, voided.RecostBy)
+	}
+	if voided.Sale.VoidedAt.IsZero() || voided.Sale.LastChangedByID != 3 || len(voided.Sale.Lines) != 0 || voided.Sale.Total != 0 {
+		t.Errorf("version 2 sale = %+v, want it voided by 3 with no live line and no total", voided.Sale)
+	}
+	if len(voided.Header) != 1 || voided.Header[0].Field != "voided_at" || voided.Header[0].Old != "" || voided.Header[0].New == "" {
+		t.Errorf("version 2 header changes = %+v, want voided_at set", voided.Header)
+	}
+	wantLines := []LineChange{{LineNo: 1, ItemID: 1, ItemSKU: "A", ItemName: "Item A", Kind: LineRemoved, Fields: []FieldChange{}}}
+	if !reflect.DeepEqual(voided.Lines, wantLines) {
+		t.Errorf("version 2 line changes = %+v, want %+v: the line removed and its cost not shown", voided.Lines, wantLines)
+	}
+
+	made := got[1]
+	if !made.Sale.VoidedAt.IsZero() || len(made.Sale.Lines) != 1 || made.Sale.Total != 3000 {
+		t.Errorf("version 1 sale = %+v, want it live with its one line, 2 at 1500", made.Sale)
+	}
+}
+
+func TestASaleRecostedByAVoidNamesTheSaleVoidBehindIt(t *testing.T) {
+	d, p, s := openStore(t)
+	_, sales := workedExample(t, p, s)
+	bob := addUser(t, d, 3, "bob")
+	if _, err := s.Void(t.Context(), bob, sales[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	got, total, err := s.Versions(t.Context(), sales[1].ID, 0, 10)
+	if err != nil || total != 2 || !slices.Equal(saleVersionNumbers(got), []int64{2, 1}) {
+		t.Fatalf("Versions = %v of %d, %v; want versions 2, 1 of 2", saleVersionNumbers(got), total, err)
+	}
+	recosted := got[0]
+	wantBy := &RecostBy{Resource: "sales", ResourceID: sales[0].ID, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "sale.void"}}
+	if recosted.RecostBy != nil {
+		recosted.RecostBy.Action.At = wantBy.Action.At
+	}
+	if recosted.Action != nil || !reflect.DeepEqual(recosted.RecostBy, wantBy) {
+		t.Errorf("version 2 action %+v, re-costed by %+v; want none, %+v", recosted.Action, recosted.RecostBy, wantBy)
+	}
+	wantChanges := []LineChange{{LineNo: 1, ItemID: 1, ItemSKU: "A", ItemName: "Item A", Kind: LineChanged, Fields: []FieldChange{}, CostChanged: true}}
+	if !reflect.DeepEqual(recosted.Lines, wantChanges) {
+		t.Errorf("version 2 line changes = %+v, want %+v", recosted.Lines, wantChanges)
+	}
+	if !recosted.Sale.VoidedAt.IsZero() || len(recosted.Header) != 0 {
+		t.Errorf("version 2 sale = %+v, header changes %+v; want it live with no header change", recosted.Sale, recosted.Header)
+	}
+}

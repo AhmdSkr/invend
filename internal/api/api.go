@@ -118,6 +118,8 @@ func newAPI(o Options) *api {
 	a.handle("POST /api/v1/sales", route{}, a.createSale)
 	a.handle("GET /api/v1/sales", route{}, a.listSales)
 	a.handle("GET /api/v1/sales/{id}", route{}, a.getSale)
+	a.handle("PUT /api/v1/sales/{id}", route{}, a.putSale)
+	a.handle("POST /api/v1/sales/{id}/void", route{}, a.voidSale)
 	a.handle("GET /api/v1/sales/{id}/versions", route{}, a.listSaleVersions)
 	a.handle("GET /api/v1/sales/{id}/versions/{n}", route{}, a.getSaleVersion)
 	a.handle("GET /api/v1/items/{id}/stock", route{}, a.getItemStock)

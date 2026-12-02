@@ -1,10 +1,11 @@
 {{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
 {{/* This block sits in the head: besides the scripts it links the print
      stylesheet, for 80 mm paper, and for 58 mm paper the override that goes
      after it. Both apply to printing only. The Print button is hidden until
      its script shows it, as without script there is nothing for it to do;
      the browser's own menu still prints the page. */}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script><link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script>{{if not .IsVoided}}<script src="{{asset "dialog-commands.js"}}" defer></script>{{end}}<link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* The receipt is shell/receipt.html's, shared with the pages of past versions. */}}
 <div class="receipt-page">

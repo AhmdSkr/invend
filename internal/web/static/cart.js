@@ -3,7 +3,10 @@
 // lines, or scan a code with the camera. A purchase line shows what it costs,
 // and what the item's average cost is now and would be after the line (only
 // now, on a purchase's edit form, [data-average-now]); a sale
-// line shows what it sells for, and flags a quantity over the units on hand.
+// line shows what it sells for, and flags a quantity over the units on hand
+// (over the most the line could take, on a sale's edit form, [data-up-to],
+// whose rows hold that most in data-stock-quantity; a row of an archived item
+// is not checked there).
 // The cart shows the total. The form sends the lines as the three lists
 // line_item[], line_quantity[] and line_cost[] (a purchase) or line_price[] (a
 // sale) in the rows' own inputs, so nothing here is a second copy of what is
@@ -215,8 +218,11 @@
         reason: function () { return "This line takes the item's stock over its limit."; },
       }, {
         name: "stock-quantity", scope: "line", modes: ["sale"], marks: ["quantity"], isStock: true,
-        fails: function (c) { return c.q.state === "ok" && c.q.value > c.stockQuantity; },
-        reason: function (c) { return sentence("only " + c.stockQuantity.toString() + (c.unit ? " " + c.unit : "") + " in stock"); },
+        fails: function (c) { return !c.isArchived && c.q.state === "ok" && c.q.value > c.stockQuantity; },
+        reason: function (c) {
+          var units = c.stockQuantity.toString() + (c.unit ? " " + c.unit : "");
+          return sentence(c.isUpTo ? "up to " + units + ", and the stock may have changed" : "only " + units + " in stock");
+        },
       },
     ]
   );
@@ -312,12 +318,15 @@
   }
 
   // lineContext is what the line rules read about one line: what is typed in
-  // it, and the item's stock and unit as the page was drawn. total is the
+  // it, and the item's stock and unit as the page was drawn. On a sale's edit
+  // form (isUpTo) the stock is the most the line could take, and a line of an
+  // archived item is left alone. total is the
   // line's amount in minor units, null unless both values are good.
   function lineContext(mode, line) {
     var c = {
       mode: mode, exponent: line.exponent, code: line.code || "", unit: line.unit || "",
       stockQuantity: line.stockQuantity, stockValue: line.stockValue,
+      isUpTo: line.isUpTo === true, isArchived: line.isUpTo === true && line.isArchived === true,
       isQuantityTouched: line.isQuantityTouched === true, isMoneyTouched: line.isMoneyTouched === true,
       isRepeat: line.isRepeat === true, q: readQuantity(line.quantity), m: readAmount(line.money, line.exponent, mode), total: null,
     };
@@ -355,10 +364,12 @@
   // saleFigures works out one sale line from what is typed in it and the
   // units on hand. amount is null unless both values are good and the line is
   // within its limit; lineReason says it is not; stockReason says the quantity
-  // is over the units on hand.
-  function saleFigures(quantityText, priceText, stockQuantity, unit, exponent, code) {
+  // is over the units on hand. edit, when given, is { isUpTo, isArchived } of
+  // a sale's edit form and the line.
+  function saleFigures(quantityText, priceText, stockQuantity, unit, exponent, code, edit) {
     var c = lineContext("sale", {
       quantity: quantityText, money: priceText, stockQuantity: stockQuantity, stockValue: 0n, unit: unit, exponent: exponent, code: code,
+      isUpTo: edit ? edit.isUpTo : false, isArchived: edit ? edit.isArchived : false,
     });
     var f = { quantity: reading(c.q, c), price: reading(c.m, c), amount: null, lineReason: "", stockReason: "" };
     var broken = failures("line", c).map(function (r) { return r.rule; });
@@ -391,6 +402,13 @@
   // isMoneyTouched and isRepeat (the item is on an earlier line).
   function checkLine(mode, line) {
     return failures("line", lineContext(mode, line));
+  }
+
+  // saysLimit is whether a line's broken rules already say the most it could
+  // take, on a sale's edit form, so the label that shows the same figure is
+  // not shown beside it.
+  function saysLimit(broken, isUpTo) {
+    return isUpTo && broken.some(function (r) { return r.rule === "stock-quantity"; });
   }
 
   // checkForm runs every rule over a whole form, as when it is sent: every
@@ -435,7 +453,7 @@
     module.exports = {
       format: format, average: average, parseQuantity: parseQuantity, parseCost: parseCost, figures: figures,
       parsePrice: parsePrice, saleFigures: saleFigures, money: money, reopened: reopened, firstActive: firstActive,
-      checkCart: checkCart, checkHeader: checkHeader, checkLine: checkLine, checkForm: checkForm,
+      checkCart: checkCart, checkHeader: checkHeader, checkLine: checkLine, checkForm: checkForm, saysLimit: saysLimit,
     };
     return;
   }
@@ -470,6 +488,9 @@
     // alone: that stock already holds the purchase, so an average after the
     // line would count it twice.
     var isNowOnly = form.hasAttribute("data-average-now");
+    // A sale being edited holds the sale's own units already, so a line says
+    // the most it could take rather than the stock.
+    var isUpTo = form.hasAttribute("data-up-to");
     var moneyName = isSale ? "line_price[]" : "line_cost[]";
     var amountSelector = isSale ? "[data-line-amount]" : "[data-line-cost]";
     var editable = 'input[name="line_quantity[]"], input[name="' + moneyName + '"]';
@@ -658,6 +679,7 @@
         item: item ? item.value : "", quantity: quantity ? quantity.value : "", money: money ? money.value : "",
         stockQuantity: stockOf(row, "data-stock-quantity"), stockValue: stockOf(row, "data-stock-value"),
         unit: row.getAttribute("data-unit") || "", exponent: exponent, code: currencyCode,
+        isUpTo: isUpTo, isArchived: row.hasAttribute("data-archived"),
         isQuantityTouched: touched.has(quantity), isMoneyTouched: touched.has(money), isRepeat: isRepeat(row),
       };
     }
@@ -672,7 +694,9 @@
       var f;
       var amount;
       if (isSale) {
-        f = saleFigures(quantity.value, money.value, stockOf(row, "data-stock-quantity"), row.getAttribute("data-unit") || "", exponent, currencyCode);
+        f = saleFigures(quantity.value, money.value, stockOf(row, "data-stock-quantity"), row.getAttribute("data-unit") || "", exponent, currencyCode, {
+          isUpTo: isUpTo, isArchived: row.hasAttribute("data-archived"),
+        });
         amount = f.amount;
       } else {
         f = figures(quantity.value, money.value, stockOf(row, "data-stock-quantity"), stockOf(row, "data-stock-value"), exponent, currencyCode);
@@ -697,6 +721,8 @@
       var note = noteOf(row);
       note.textContent = broken.map(function (r) { return r.reason; }).join(" ");
       note.hidden = broken.length === 0;
+      var stock = row.querySelector("[data-line-stock]");
+      if (stock) stock.hidden = saysLimit(broken, isUpTo);
       mark(quantity, note.id, isMarked(broken, "quantity"));
       mark(money, note.id, isMarked(broken, "money"));
     }
@@ -750,12 +776,12 @@
         row.setAttribute("data-unit", item.unit);
         var stock = row.querySelector("[data-line-stock]");
         if (stock) {
-          stock.textContent = item.quantity + " ";
+          stock.textContent = (isUpTo ? "Up to " : "") + item.quantity;
           if (item.unit) {
-            stock.appendChild(bdi(item.unit));
             stock.append(" ");
+            stock.appendChild(bdi(item.unit));
           }
-          stock.append("in stock");
+          if (!isUpTo) stock.append(" in stock");
         }
       }
       inputOf(row, "line_item[]").value = String(item.id);

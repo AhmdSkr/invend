@@ -394,7 +394,8 @@ func (r documentRow) HasChanges() bool {
 // lineChangeRow is one line a version added, removed or changed. An added or
 // a removed line shows its quantity in Unit and its unit cost or price as
 // held, when IsShown; a changed one shows its Fields old to new. CostChanged
-// says a sale line was re-costed, and the cost itself is never shown.
+// says a sale line was re-costed by a version that is a re-cost, and the cost
+// itself is never shown.
 type lineChangeRow struct {
 	Title       string
 	SKU         string
@@ -420,12 +421,16 @@ var causes = map[string]string{
 	"purchase.edit":   "Edited",
 	"purchase.void":   "Voided",
 	"sale.create":     "Created",
+	"sale.edit":       "Edited",
+	"sale.void":       "Voided",
 }
 
-// recostCauses say which change of a purchase re-costed a sale.
+// recostCauses say which change of a purchase or a sale re-costed a sale.
 var recostCauses = map[string]string{
 	"purchase.edit": "the edit of",
 	"purchase.void": "the void of",
+	"sale.edit":     "the edit of",
+	"sale.void":     "the void of",
 }
 
 // headerLabels name the header fields a version changed.
@@ -568,6 +573,10 @@ func recostSentence(by ledger.RecostBy) []sentencePart {
 // held it; quantities carry the item's unit and money the stored currency.
 func lineChangeRows(v documentVersion, prev *documentVersion, money prices) []lineChangeRow {
 	out := []lineChangeRow{}
+	// A version with an action of its own was an edit or a void, whose line
+	// changes are what it did; only a version a re-cost made says a cost
+	// was re-calculated.
+	isRecost := v.recostBy != nil
 	for _, c := range v.lines {
 		title, ok := lineTitles[c.Kind]
 		if !ok {
@@ -582,7 +591,7 @@ func lineChangeRows(v documentVersion, prev *documentVersion, money prices) []li
 		}
 		row := lineChangeRow{
 			Title: title, SKU: c.ItemSKU, Name: c.ItemName, Unit: held.unit,
-			Fields: []fieldChange{}, CostChanged: c.CostChanged,
+			Fields: []fieldChange{}, CostChanged: c.CostChanged && isRecost,
 		}
 		if isHeld && c.Kind != ledger.LineChanged {
 			row.IsShown = true

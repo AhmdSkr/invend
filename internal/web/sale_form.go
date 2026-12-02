@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/AhmdSkr/invend/internal/idempotency"
@@ -46,15 +47,18 @@ type saleFields struct {
 	Note      string
 }
 
-// saleFormPage is the new sale form. Fields and Lines fill it: empty on a new
-// form, or what a refused one sent, a line's Cost being its unit price.
-// Reasons say why each refused header field was refused, by its name, and why
-// the cart as a whole was. Clients are those of earlier sales. Key is the
-// idempotency key the form sends. NeedsCurrency and Toasts are as on
-// itemsPage.
+// saleFormPage is the new sale form, or the edit form of the sale SaleID,
+// which carries the Version it was read at. Fields and Lines fill it: empty
+// on a new form, the sale as it is on an edit form, or what a refused one
+// sent, a line's Cost being its unit price. Reasons say why each refused
+// header field was refused, by its name, and why the cart as a whole was.
+// Clients are those of earlier sales. Key is the idempotency key a new form
+// sends. NeedsCurrency and Toasts are as on itemsPage.
 type saleFormPage struct {
 	viewer
 	prices
+	SaleID        int64
+	Version       int64
 	Fields        saleFields
 	Lines         []cartLine
 	Reasons       map[string]string
@@ -65,8 +69,41 @@ type saleFormPage struct {
 }
 
 func (saleFormPage) templateName() string { return "sale-form" }
-func (saleFormPage) Title() string        { return "New sale" }
 func (saleFormPage) Section() string      { return "sales" }
+
+func (p saleFormPage) Title() string {
+	if p.IsNew() {
+		return "New sale"
+	}
+	return "Edit sale " + saleNumber(p.SaleID)
+}
+
+// IsNew says the form makes a new sale rather than editing one.
+func (p saleFormPage) IsNew() bool { return p.SaleID == 0 }
+
+// NamesTime says a toast or a line's reason names a time, for local-time.js
+// to show in the viewer's own zone.
+func (p saleFormPage) NamesTime() bool {
+	inToast := slices.ContainsFunc(p.Toasts, func(t toast) bool { return namesTime(t.Parts) })
+	return inToast || slices.ContainsFunc(p.Lines, func(l cartLine) bool { return namesTime(l.Reason) })
+}
+
+// Action is where the form is sent.
+func (p saleFormPage) Action() string {
+	if p.IsNew() {
+		return newSalePath
+	}
+	return saleEditPath(p.SaleID)
+}
+
+// CancelPath is where Cancel leads: the sales list from a new form, the
+// receipt from an edit form.
+func (p saleFormPage) CancelPath() string {
+	if p.IsNew() {
+		return salesPath
+	}
+	return salePath(p.SaleID)
+}
 
 // Reason is why field was refused, or "" when it was not.
 func (p saleFormPage) Reason(field string) string { return p.Reasons[field] }
@@ -77,8 +114,14 @@ func (p saleFormPage) Autofocus(field string) bool {
 	return autofocusOn(p.Reasons, []string{fieldClient, fieldReference, fieldNote}, field)
 }
 
-// LookupPath is where the form's script finds items.
-func (saleFormPage) LookupPath() string { return saleLookupPath }
+// LookupPath is where the form's script finds items: on an edit form, the
+// lookup that answers with what each item could add to that sale.
+func (p saleFormPage) LookupPath() string {
+	if p.IsNew() {
+		return saleLookupPath
+	}
+	return saleLookupPathOf(p.SaleID)
+}
 
 // BlankLine is a line with nothing in it, which the form's template row is
 // drawn from.
@@ -107,11 +150,7 @@ func (s *site) createSale(w http.ResponseWriter, r *http.Request) {
 		s.refuseUnreadForm(w, r, err, newSalePath, saleTooLarge)
 		return
 	}
-	f := saleFields{
-		Client:    r.PostFormValue(fieldClient),
-		Reference: r.PostFormValue(fieldReference),
-		Note:      r.PostFormValue(fieldNote),
-	}
+	f := saleFieldsFrom(r)
 	key := r.PostFormValue(fieldKey)
 	lines, ok := cartFrom(r, fieldLinePrice)
 	if !ok {
@@ -123,18 +162,31 @@ func (s *site) createSale(w http.ResponseWriter, r *http.Request) {
 	case idempotency.CheckKey(key) != nil:
 		err = idempotency.ErrBadKey
 	default:
-		sent := make([]ledger.NewSaleLine, len(lines))
-		for i, l := range lines {
-			sent[i] = ledger.NewSaleLine{ItemID: l.itemID, Quantity: l.quantity, UnitPrice: l.Cost}
-		}
-		in := ledger.NewSale{Client: f.Client, Reference: f.Reference, Note: f.Note, Lines: sent}
 		var made ledger.Sale
-		if made, _, err = s.sales.Create(r.Context(), s.actorOf(r), key, in); err == nil {
+		if made, _, err = s.sales.Create(r.Context(), s.actorOf(r), key, newSaleOf(f, lines)); err == nil {
 			http.Redirect(w, r, salePath(made.ID), http.StatusSeeOther)
 			return
 		}
 	}
 	s.refuseSale(w, r, saleFormPage{Fields: f, Lines: lines, Key: key}, err)
+}
+
+// saleFieldsFrom reads the header a sale form sent.
+func saleFieldsFrom(r *http.Request) saleFields {
+	return saleFields{
+		Client:    r.PostFormValue(fieldClient),
+		Reference: r.PostFormValue(fieldReference),
+		Note:      r.PostFormValue(fieldNote),
+	}
+}
+
+// newSaleOf is the sale a form's header f and cart lines make.
+func newSaleOf(f saleFields, lines []cartLine) ledger.NewSale {
+	sent := make([]ledger.NewSaleLine, len(lines))
+	for i, l := range lines {
+		sent[i] = ledger.NewSaleLine{ItemID: l.itemID, Quantity: l.quantity, UnitPrice: l.Cost}
+	}
+	return ledger.NewSale{Client: f.Client, Reference: f.Reference, Note: f.Note, Lines: sent}
 }
 
 // refuseSale shows the form p again with what was sent, each refused field's
@@ -194,7 +246,8 @@ func addStockReasons(lines []cartLine, refused []ledger.LineError) {
 
 // fillSaleForm reads what a sale form offers besides its fields: the currency
 // prices are in, the clients of earlier sales, and for each line of the cart
-// its item and the stock it has now.
+// its item and the stock it has now. An edit form's lines instead say the most
+// units each could take, worked out now, never from what was sent.
 func (s *site) fillSaleForm(ctx context.Context, p *saleFormPage) error {
 	var err error
 	if p.prices, p.NeedsCurrency, err = s.readPrices(ctx); err != nil {
@@ -203,5 +256,41 @@ func (s *site) fillSaleForm(ctx context.Context, p *saleFormPage) error {
 	if p.Clients, err = s.sales.Clients(ctx); err != nil {
 		return err
 	}
-	return s.fillCartLines(ctx, p.Lines)
+	if err := s.fillCartLines(ctx, p.Lines); err != nil {
+		return err
+	}
+	if p.IsNew() {
+		return nil
+	}
+	return s.fillLineLimits(ctx, p)
+}
+
+// fillLineLimits sets each known line of the edit form p to the most units it
+// could take: its own limit when it is a live line of the sale, otherwise
+// that of a new line. A line of an archived item is left as it is. A sale that
+// is gone or voided has no limits; the save is refused as it is anyway, so
+// the lines keep the stock they were read with.
+func (s *site) fillLineLimits(ctx context.Context, p *saleFormPage) error {
+	ids := make([]int64, 0, len(p.Lines))
+	for _, l := range p.Lines {
+		if l.IsKnown && !l.IsArchived {
+			ids = append(ids, l.itemID)
+		}
+	}
+	limits, err := s.sales.Limits(ctx, p.SaleID, ids)
+	if errors.Is(err, ledger.ErrNoSale) || errors.Is(err, ledger.ErrSaleVoided) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	units := saleLimitsByItem(limits)
+	for i := range p.Lines {
+		l := &p.Lines[i]
+		l.IsUpTo = true
+		if l.IsKnown && !l.IsArchived {
+			l.OnHand = units[l.itemID]
+		}
+	}
+	return nil
 }

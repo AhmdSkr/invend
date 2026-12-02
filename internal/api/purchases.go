@@ -396,27 +396,30 @@ func (a *api) purchaseBody(r *http.Request, purchase ledger.Purchase) (purchaseB
 // newPurchaseBody shows purchase, its money formatted in cur, which is nil
 // before a currency is set.
 func newPurchaseBody(p ledger.Purchase, cur *currency.Currency) (purchaseBody, error) {
-	total, err := formatMoney(cur, p.Total)
-	if err != nil {
-		return purchaseBody{}, err
-	}
 	body := purchaseBody{
 		ID:        p.ID,
 		Supplier:  optionalText(p.Supplier),
 		Reference: optionalText(p.Reference),
 		Note:      optionalText(p.Note),
 		Lines:     make([]purchaseLineBody, 0, len(p.Lines)),
-		Total:     total,
 		VoidedAt:  optionalTimestamp(p.VoidedAt),
 		MadeBy:    optionalID(p.MadeByID),
 		Version:   p.Version,
 		CreatedAt: timestamp(p.CreatedAt),
 		UpdatedAt: timestamp(p.UpdatedAt),
 	}
+	isVoided := !p.VoidedAt.IsZero()
+	var total int64
 	for _, l := range p.Lines {
-		// A removed line is no longer part of the purchase. None can be
-		// removed yet, but the total already leaves them out.
-		if !l.RemovedAt.IsZero() {
+		// A live purchase leaves out its removed lines, which an edit
+		// removed. A voided purchase shows the lines its void removed, which
+		// are the ones it held just before, and their cost as its total. A
+		// void removes them at its own version.
+		isShown := l.RemovedAt.IsZero()
+		if isVoided {
+			isShown = !l.RemovedAt.IsZero() && l.Version == p.Version
+		}
+		if !isShown {
 			continue
 		}
 		cost, err := costing.LineCost(l.Quantity, l.UnitCost)
@@ -431,6 +434,11 @@ func newPurchaseBody(p ledger.Purchase, cur *currency.Currency) (purchaseBody, e
 			return purchaseBody{}, err
 		}
 		body.Lines = append(body.Lines, line)
+		total += cost
+	}
+	var err error
+	if body.Total, err = formatMoney(cur, total); err != nil {
+		return purchaseBody{}, err
 	}
 	return body, nil
 }

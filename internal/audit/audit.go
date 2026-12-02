@@ -70,6 +70,8 @@ var actionResources = map[string]string{
 	"purchase.edit":      "purchases",
 	"purchase.void":      "purchases",
 	"sale.create":        "sales",
+	"sale.edit":          "sales",
+	"sale.void":          "sales",
 	"item.edit":          "items",
 	"item.archive":       "items",
 	"item.unarchive":     "items",

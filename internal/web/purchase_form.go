@@ -80,7 +80,9 @@ type purchaseFields struct {
 // from the item, OnHand and Value from the stock it has now (Value in minor
 // units). IsKnown says the item exists; Reason says why the line was refused.
 // Average is the item's average cost on hand now as a purchase's edit form
-// draws it; empty on a new form, whose script works it out.
+// draws it; empty on a new form, whose script works it out. IsUpTo says a sale
+// edit form drew the line, whose OnHand is then the most units the line could
+// take.
 type cartLine struct {
 	ItemText   string
 	Quantity   string
@@ -92,6 +94,7 @@ type cartLine struct {
 	Value      int64
 	IsKnown    bool
 	IsArchived bool
+	IsUpTo     bool
 	Reason     []messagePart
 	Average    string
 
@@ -516,6 +519,14 @@ func jsonOf(it ledger.CartItem) cartItemJSON {
 // that SKU, ignoring ASCII case, or a 404 problem. Each item has the stock it
 // has now. Either over 200 characters, or both given, is a 400.
 func (s *site) lookupCartItems(w http.ResponseWriter, r *http.Request) {
+	s.answerLookup(w, r, nil)
+}
+
+// answerLookup answers a lookup as lookupCartItems does. When restock is not
+// nil it is given the items found, even none, and sets the quantity each is
+// answered with in place of the stock it has now; its error is answered as any
+// other failure of the lookup.
+func (s *site) answerLookup(w http.ResponseWriter, r *http.Request, restock func(context.Context, []ledger.CartItem) error) {
 	w.Header().Set("Cache-Control", "no-store")
 	query := r.URL.Query()
 	if query.Has("q") && query.Has("sku") {
@@ -527,11 +538,18 @@ func (s *site) lookupCartItems(w http.ResponseWriter, r *http.Request) {
 	if query.Has("sku") {
 		var item ledger.CartItem
 		if item, err = s.purchases.ItemBySKU(r.Context(), query.Get("sku")); err == nil {
-			answer = jsonOf(item)
+			one := []ledger.CartItem{item}
+			if restock != nil {
+				err = restock(r.Context(), one)
+			}
+			answer = jsonOf(one[0])
 		}
 	} else {
 		var items []ledger.CartItem
-		if items, err = s.purchases.SearchItems(r.Context(), query.Get("q"), lookupLimit); err == nil {
+		if items, err = s.purchases.SearchItems(r.Context(), query.Get("q"), lookupLimit); err == nil && restock != nil {
+			err = restock(r.Context(), items)
+		}
+		if err == nil {
 			found := make([]cartItemJSON, len(items))
 			for i, it := range items {
 				found[i] = jsonOf(it)
@@ -546,6 +564,10 @@ func (s *site) lookupCartItems(w http.ResponseWriter, r *http.Request) {
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusBadRequest, Detail: lookupTooLong})
 	case errors.Is(err, ledger.ErrNoItem):
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusNotFound, Detail: lookupNoSKU})
+	case errors.Is(err, ledger.ErrNoSale):
+		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusNotFound, Detail: noSuchPage})
+	case errors.Is(err, ledger.ErrSaleVoided):
+		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusConflict, Detail: saleVoidedEdit})
 	case err != nil:
 		s.log.ErrorContext(r.Context(), "look up items for the cart", "error", err)
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusInternalServerError, Detail: lookupFailed})

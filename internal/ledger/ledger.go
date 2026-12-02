@@ -29,6 +29,8 @@ var (
 	ErrStale = errors.New("the document has changed since it was read")
 	// ErrVoided means a voided purchase cannot be edited or voided again.
 	ErrVoided = errors.New("a voided purchase cannot be changed")
+	// ErrSaleVoided means a voided sale cannot be changed.
+	ErrSaleVoided = errors.New("a voided sale cannot be changed")
 	// ErrNoVersion means a document has no such version: below 1 or above
 	// its current one.
 	ErrNoVersion = errors.New("no such version")
