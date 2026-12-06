@@ -42,17 +42,18 @@ type sentField struct {
 }
 
 // purchaseConfirmPage asks to confirm a change to the purchase PurchaseID
-// that re-costs later sales: an edit, or a void when IsVoid. When SaleID is
-// set the change is to that sale instead. Sent is the form the change was
-// asked with, which Confirm sends again to Action. Sales are the page Page of
-// the AllSales sales it re-costs, Pages in all; Items are the items whose
-// stock it changes.
+// that re-costs later sales: an edit, a void when IsVoid, or a restore when
+// IsRestore. When SaleID is set the change is to that sale instead. Sent is
+// the form the change was asked with, which Confirm sends again to Action.
+// Sales are the page Page of the AllSales sales it re-costs, Pages in all;
+// Items are the items whose stock it changes.
 type purchaseConfirmPage struct {
 	viewer
 	prices
 	PurchaseID int64
 	SaleID     int64
 	IsVoid     bool
+	IsRestore  bool
 	Action     string
 	Sent       []sentField
 	Sales      []ledger.PreviewSale
@@ -113,6 +114,9 @@ func (p purchaseConfirmPage) Title() string {
 	number := purchaseNumber(p.PurchaseID)
 	if p.SaleID != 0 {
 		number = saleNumber(p.SaleID)
+	}
+	if p.IsRestore {
+		return "Restore " + p.Noun() + " " + number
 	}
 	if p.IsVoid {
 		return "Void " + p.Noun() + " " + number

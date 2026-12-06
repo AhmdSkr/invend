@@ -110,6 +110,10 @@ var (
 		Status: http.StatusConflict,
 		Detail: "The purchase is voided and can't be changed.",
 	}
+	errPurchaseNotVoided = &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "The purchase is not voided, so it can't be restored.",
+	}
 )
 
 // createPurchase stores a new purchase and answers 201 with it. A replay of
@@ -180,6 +184,25 @@ func (a *api) voidPurchase(w http.ResponseWriter, r *http.Request) error {
 		return errNotFound
 	}
 	purchase, err := a.o.Purchases.Void(r.Context(), a.actorOf(r), id, version)
+	if err != nil {
+		return a.changeProblem(r.Context(), err, []newPurchaseLine{})
+	}
+	return a.writePurchase(w, r, purchase)
+}
+
+// restorePurchase restores a voided purchase and answers 200 with it and its
+// ETag. The checks run in the order a client is answered: If-Match first,
+// then the store's own refusals in its order.
+func (a *api) restorePurchase(w http.ResponseWriter, r *http.Request) error {
+	version, err := matchedVersion(r)
+	if err != nil {
+		return err
+	}
+	id, ok := itemID(r)
+	if !ok {
+		return errNotFound
+	}
+	purchase, err := a.o.Purchases.Restore(r.Context(), a.actorOf(r), id, version)
 	if err != nil {
 		return a.changeProblem(r.Context(), err, []newPurchaseLine{})
 	}
@@ -472,6 +495,8 @@ func purchaseProblem(err error) error {
 		return errPurchaseStale
 	case errors.Is(err, ledger.ErrVoided):
 		return errPurchaseVoided
+	case errors.Is(err, ledger.ErrPurchaseNotVoided):
+		return errPurchaseNotVoided
 	case errors.Is(err, ledger.ErrSearchTooLong):
 		return errSearch
 	case errors.Is(err, ledger.ErrBadView):
@@ -520,9 +545,10 @@ func lineFields(refusals []ledger.LineError) []problem.Field {
 	return fields
 }
 
-// changeProblem answers a refused edit or void of a purchase. Archived items,
-// limits and stock that would fall below zero are a 409 naming every refused
-// line, with lines the line items of the request, none for a void; anything
+// changeProblem answers a refused edit, void or restore of a purchase.
+// Archived items, limits and stock that would fall below zero are a 409 naming
+// every refused line, with lines the line items of the request, none for a
+// void or restore; anything
 // else is answered as purchaseProblem does.
 func (a *api) changeProblem(ctx context.Context, err error, lines []newPurchaseLine) error {
 	refusals := changeRefusals(err)

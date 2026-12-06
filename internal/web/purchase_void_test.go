@@ -37,7 +37,7 @@ func TestTheReceiptOffersVoidOnlyWhileLive(t *testing.T) {
 
 	s.void(t, p.ID)
 	voided := s.do(t, http.MethodGet, purchasePath(p.ID), nil, root).Body.String()
-	for _, unwanted := range []string{"confirm-void", "/void", "/edit", "dialog-commands."} {
+	for _, unwanted := range []string{"confirm-void", "/void", "/edit"} {
 		if strings.Contains(voided, unwanted) {
 			t.Errorf("the voided receipt still has %q", unwanted)
 		}

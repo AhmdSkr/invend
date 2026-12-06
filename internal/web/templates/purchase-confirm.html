@@ -2,7 +2,7 @@
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}
 {{define "content"}}
 {{/* The confirmation step of a change to a purchase or a sale that re-costs later
-     sales, an edit or a void: the sales it re-costs, each linked to its receipt with its cost
+     sales, an edit, a void or a restore: the sales it re-costs, each linked to its receipt with its cost
      now and after, a page at a time, and the average cost of each item whose
      stock it changes, now and after ("none" with no stock). This is the only
      page that shows a sale's cost.
@@ -10,7 +10,7 @@
      Everything is one form holding, hidden, the form the change was asked
      with. Its buttons send that form again, each adding its own name: page
      turns the sales, cancel goes back to the edit form with what was sent,
-     and confirm makes the change. A void's Cancel is a link back to the
+     and confirm makes the change. A void's or restore's Cancel is a link back to the
      receipt, as it has no form to go back to. Nothing here is a field, so
      Enter sends nothing. */}}
 <div class="mx-auto w-full max-w-3xl">
@@ -18,7 +18,7 @@
   <ul>
     <li><a href="{{.ListPath}}">{{.ListLabel}}</a></li>
     <li><a href="{{.DocPath}}">{{.Crumb}}</a></li>
-    <li>{{if .IsVoid}}Void{{else}}Edit{{end}}</li>
+    <li>{{if .IsRestore}}Restore{{else if .IsVoid}}Void{{else}}Edit{{end}}</li>
   </ul>
 </div>
 
@@ -26,7 +26,7 @@
   {{range .Sent}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
   <div role="alert" class="alert alert-warning">
     <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
-    <span>{{if .IsVoid}}Voiding this {{.Noun}}{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.</span>
+    <span>{{if .IsRestore}}Restoring this {{.Noun}}{{else if .IsVoid}}Voiding this {{.Noun}}{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.</span>
   </div>
 
   <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-sales-title">
@@ -91,7 +91,10 @@
   </section>
 
   <div class="flex flex-wrap justify-end gap-2">
-    {{if .IsVoid}}
+    {{if .IsRestore}}
+    <a href="{{.DocPath}}" class="btn btn-ghost">Cancel</a>
+    <button type="submit" name="confirm" value="1" class="btn btn-primary">Confirm</button>
+    {{else if .IsVoid}}
     <a href="{{.DocPath}}" class="btn btn-ghost">Cancel</a>
     <button type="submit" name="confirm" value="1" class="btn btn-error">Confirm</button>
     {{else}}

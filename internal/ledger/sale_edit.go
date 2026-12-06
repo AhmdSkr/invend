@@ -247,6 +247,13 @@ func planSaleItems(ctx context.Context, tx *sql.Tx, sale Sale, firstNew int, cha
 			saleChange{Op: addLine, DocumentID: sale.ID, LineNo: firstNew + i, At: sale.CreatedAt.UnixMilli(), Quantity: e.line.quantity})
 	}
 
+	return planSaleChanges(ctx, tx, sale.ID, byItem)
+}
+
+// planSaleChanges plans the cascade of each item in byItem, in item order,
+// from its timeline with the changes made, as planSaleItems describes: the
+// plans without the sale's own lines, and what each of those lines would cost.
+func planSaleChanges(ctx context.Context, tx *sql.Tx, saleID int64, byItem map[int64][]saleChange) ([]cascadePlan, map[int]int64, error) {
 	none := []cascadePlan{}
 	refusals := []error{}
 	plans := []cascadePlan{}
@@ -278,16 +285,16 @@ func planSaleItems(ctx context.Context, tx *sql.Tx, sale Sale, firstNew int, cha
 				continue
 			}
 			i := slices.IndexFunc(patched, func(r timelineRow) bool {
-				return r.Kind == kindSale && r.DocumentID == sale.ID && r.LineNo == c.LineNo
+				return r.Kind == kindSale && r.DocumentID == saleID && r.LineNo == c.LineNo
 			})
 			if i < 0 {
-				return none, map[int]int64{}, fmt.Errorf("line %d of sale %d: %w", c.LineNo, sale.ID, errNoTimelineRow)
+				return none, map[int]int64{}, fmt.Errorf("line %d of sale %d: %w", c.LineNo, saleID, errNoTimelineRow)
 			}
 			costs[c.LineNo] = patched[i].LineCost
 		}
 		others := []recost{}
 		for _, r := range p.Recosts {
-			if r.SaleID == sale.ID {
+			if r.SaleID == saleID {
 				costs[r.LineNo] = r.New
 				continue
 			}

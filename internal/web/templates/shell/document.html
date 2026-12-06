@@ -55,6 +55,7 @@
 {{- else}}
 {{- with .Changes}}{{template "feed-changes" .}}{{end}}
 {{- if not .VoidedAt.IsZero}}<ul class="mt-2 text-sm space-y-3"><li><span class="font-medium">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}" title="{{fullWhen .VoidedAt}}" class="tabular-nums">{{when .VoidedAt}}</time></li></ul>{{end}}
+{{- if .Restored}}<ul class="mt-2 text-sm space-y-3"><li><span class="font-medium">Restored</span></li></ul>{{end}}
 {{- with .Lines}}<ul class="mt-2 text-sm space-y-3">
   {{range .}}<li class="wrap-anywhere">
     <p><span class="font-medium">{{.Title}}</span> <span class="font-mono"><bdi dir="auto">{{.SKU}}</bdi></span> <bdi dir="auto">{{.Name}}</bdi></p>

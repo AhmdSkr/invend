@@ -158,7 +158,8 @@ func TestEveryKnownActionRecords(t *testing.T) {
 		"item.create": "items", "item.edit": "items", "item.archive": "items", "item.unarchive": "items",
 		"item.set_image": "items", "item.remove_image": "items",
 		"purchase.create": "purchases", "purchase.edit": "purchases", "purchase.void": "purchases",
-		"sale.create": "sales", "sale.edit": "sales", "sale.void": "sales",
+		"purchase.restore": "purchases", "sale.create": "sales", "sale.edit": "sales", "sale.void": "sales",
+		"sale.restore":    "sales",
 		"currency.update": "currency",
 	}
 	d := openAudit(t)

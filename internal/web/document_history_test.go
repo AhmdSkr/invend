@@ -335,7 +335,7 @@ func TestOnlyAReCostVersionSaysACostWasRecalculated(t *testing.T) {
 }
 
 func TestTheWordsForASaleEditAndVoid(t *testing.T) {
-	for name, want := range map[string]string{"sale.edit": "Edited", "sale.void": "Voided"} {
+	for name, want := range map[string]string{"sale.edit": "Edited", "sale.void": "Voided", "sale.restore": "Restored", "purchase.restore": "Restored"} {
 		if got := causeOf(name); got != want {
 			t.Errorf("causeOf(%q) = %q, want %q", name, got, want)
 		}
@@ -345,6 +345,7 @@ func TestTheWordsForASaleEditAndVoid(t *testing.T) {
 	}{
 		{"an edited sale", "sale.edit", "Re-cost by the edit of "},
 		{"a voided sale", "sale.void", "Re-cost by the void of "},
+		{"a restored sale", "sale.restore", "Re-cost by the restore of "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -352,6 +353,114 @@ func TestTheWordsForASaleEditAndVoid(t *testing.T) {
 			parts := recostSentence(by)
 			if len(parts) != 2 || parts[0].Text != tt.want || parts[1].Text != "Sale #0007" || parts[1].Href != "/sales/7/history/2" {
 				t.Errorf("recostSentence = %+v, want %q then a link to Sale #0007 at version 2", parts, tt.want)
+			}
+		})
+	}
+}
+
+func TestAVoidedThenRestoredDocumentSaysSoInItsHistory(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00")}})
+	voidedPurchase := s.mustVoidPurchase(t, p.ID, p.Version)
+	if _, err := s.purchases.Restore(t.Context(), s.actor(t), p.ID, voidedPurchase.Version); err != nil {
+		t.Fatal(err)
+	}
+	sale := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 1, "15.00")}})
+	voidedSale := s.mustVoidSale(t, sale.ID, sale.Version)
+	if _, err := s.sales.Restore(t.Context(), s.actor(t), sale.ID, voidedSale.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name, path string
+	}{
+		{"a purchase", fmt.Sprintf("/purchases/%d/history", p.ID)},
+		{"a sale", fmt.Sprintf("/sales/%d/history", sale.ID)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			history := s.do(t, http.MethodGet, tt.path, nil, root).Body.String()
+			if got := strings.Join(versionAnchors(history), ","); got != "3,2,1" {
+				t.Fatalf("history lists versions %s, want 3,2,1", got)
+			}
+			for n, want := range map[int64][]string{
+				2: {"Voided by ", `<span class="font-medium">Voided</span> <time datetime="`, "Removed"},
+				3: {"Restored by ", `title="admin"`, `<span class="font-medium">Restored</span>`, "Restored</span> <span class=\"font-mono\"><bdi dir=\"auto\">LMP</bdi>", "1 line"},
+			} {
+				row := documentRowOf(t, history, n)
+				for _, w := range append(want, tt.path+"/"+strconv.FormatInt(n, 10)) {
+					if !strings.Contains(row, w) {
+						t.Errorf("version %d's row is missing %q", n, w)
+					}
+				}
+			}
+			if row := documentRowOf(t, history, 3); strings.Contains(row, "Changed") || strings.Contains(row, "Voided") {
+				t.Error("the restore row says Changed or Voided")
+			}
+			version := s.do(t, http.MethodGet, tt.path+"/3", nil, root).Body.String()
+			for _, want := range []string{"Restored by ", `<span class="font-medium">Restored</span>`} {
+				if !strings.Contains(version, want) {
+					t.Errorf("the version page is missing %q", want)
+				}
+			}
+		})
+	}
+}
+
+func TestASaleRecostedByARestoreSaysSoWithoutItsCost(t *testing.T) {
+	// Each case voids a document and restores it, and returns the sale that
+	// both re-cost, version 3 of it, and the words that name the restore.
+	tests := []struct {
+		name  string
+		set   func(t *testing.T, s *testSite) (saleID int64, by string)
+		costs []string
+	}{
+		{"by a purchase restore", func(t *testing.T, s *testSite) (int64, string) {
+			lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+			s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00")}})
+			p2 := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 4, "11.00")}})
+			sale := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 2, "15.00")}})
+			voided := s.mustVoidPurchase(t, p2.ID, p2.Version)
+			if _, err := s.purchases.Restore(t.Context(), s.actor(t), p2.ID, voided.Version); err != nil {
+				t.Fatal(err)
+			}
+			return sale.ID, fmt.Sprintf(`Re-cost by the restore of <a href="/purchases/%d/history/%d" class="link link-hover font-medium">Purchase %s</a>`,
+				p2.ID, voided.Version+1, purchaseNumber(p2.ID))
+		}, []string{"20.00", "21.14"}},
+		{"by a sale restore", func(t *testing.T, s *testSite) (int64, string) {
+			_, _, sales := s.workedExample(t)
+			voided := s.mustVoidSale(t, sales[0].ID, sales[0].Version)
+			if _, err := s.sales.Restore(t.Context(), s.actor(t), sales[0].ID, voided.Version); err != nil {
+				t.Fatal(err)
+			}
+			return sales[2].ID, fmt.Sprintf(`Re-cost by the restore of <a href="/sales/%d/history/%d" class="link link-hover font-medium">Sale %s</a>`,
+				sales[0].ID, voided.Version+1, saleNumber(sales[0].ID))
+		}, []string{"31.71", "31.72", "21.15", "21.14"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t)
+			_, root := s.setUp(t)
+			id, by := tt.set(t, s)
+			history := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d/history", id), nil, root).Body.String()
+			version := s.do(t, http.MethodGet, fmt.Sprintf("/sales/%d/history/3", id), nil, root).Body.String()
+			if row := documentRowOf(t, history, 3); !strings.Contains(row, by) || !strings.Contains(row, "Cost re-calculated") {
+				t.Errorf("the re-cost row is missing %q or the re-cost", by)
+			}
+			if !strings.Contains(version, by) {
+				t.Errorf("the version page is missing %q", by)
+			}
+			for page, body := range map[string]string{"history": history, "version": version} {
+				for _, cost := range tt.costs {
+					if strings.Contains(body, cost) {
+						t.Errorf("the %s page shows the cost %s", page, cost)
+					}
+				}
+				if strings.Contains(body, "a change to") {
+					t.Errorf("the %s page says a change to", page)
+				}
 			}
 		})
 	}

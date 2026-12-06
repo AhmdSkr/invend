@@ -100,6 +100,7 @@ func TestPurchaseRoutesNeedAToken(t *testing.T) {
 		"GET " + purchasePath(p.ID),
 		"PUT " + purchasePath(p.ID),
 		"POST " + purchasePath(p.ID) + "/void",
+		"POST " + purchasePath(p.ID) + "/restore",
 		"GET " + itemPath(s.a.ID) + "/stock",
 		"GET " + itemPath(s.a.ID) + "/ledger",
 	} {
@@ -123,6 +124,7 @@ func TestPurchaseRoutesNeedAToken(t *testing.T) {
 		for _, rec := range []*httptest.ResponseRecorder{
 			s.sendJSON(http.MethodPut, purchasePath(p.ID), readOnly, oneLine(s.a, 2, "1.00"), `"1"`),
 			s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/void", readOnly, "", `"1"`),
+			s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/restore", readOnly, "", `"1"`),
 		} {
 			readProblem(t, rec, http.StatusForbidden)
 		}
@@ -750,6 +752,101 @@ func TestVoidPurchaseNamesAShortfallByItemAndDate(t *testing.T) {
 	}
 	if p, err := w.purchases.Get(t.Context(), w.p2.ID); err != nil || p.Version != 1 || !p.VoidedAt.IsZero() {
 		t.Errorf("purchase = %+v (%v), want it live and unchanged", p, err)
+	}
+}
+
+func TestRestorePurchaseAnswers200WithTheLivePurchase(t *testing.T) {
+	s := newShop(t)
+	p := s.buy(s.a, 3, "10.00")
+	if _, err := s.purchases.Void(t.Context(), s.actor(), p.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/restore", s.secret, "", `"2"`)
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"3"` {
+		t.Errorf("ETag = %q, want %q", got, `"3"`)
+	}
+	if body["voided_at"] != nil || body["total"] != "30.00" || body["version"] != 3.0 {
+		t.Errorf("purchase = %v, want it live with its total at version 3", body)
+	}
+	lines, _ := body["lines"].([]any)
+	wantLine := map[string]any{
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_cost": "10.00", "line_cost": "30.00",
+	}
+	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
+		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
+	}
+	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 3.0 {
+		t.Errorf("stock = %v, want the 3 bought, back in stock", stock)
+	}
+	if got := readJSON(t, s.get(purchasePath(p.ID), s.secret)); fmt.Sprint(got) != fmt.Sprint(body) {
+		t.Errorf("GET = %v, want what the restore answered, %v", got, body)
+	}
+}
+
+func TestRestorePurchaseAnswersTheFirstCheckThatFails(t *testing.T) {
+	s := newShop(t)
+	live := s.buy(s.a, 1, "1.00")
+	voided, err := s.purchases.Void(t.Context(), s.actor(), s.buy(s.b, 1, "1.00").ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		target  string
+		ifMatch string
+		want    int
+	}{
+		{"no If-Match before an unknown purchase", purchasePath(99) + "/restore", "", http.StatusPreconditionRequired},
+		{"an unknown purchase", purchasePath(99) + "/restore", `"1"`, http.StatusNotFound},
+		{"a stale ETag before a live purchase", purchasePath(voided.ID) + "/restore", `"1"`, http.StatusPreconditionFailed},
+		{"a purchase that is not voided", purchasePath(live.ID) + "/restore", `"1"`, http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readProblem(t, s.sendJSON(http.MethodPost, tt.target, s.secret, "", tt.ifMatch), tt.want)
+		})
+	}
+	if got, err := s.purchases.Get(t.Context(), live.ID); err != nil || got.Version != 1 {
+		t.Errorf("purchase = version %d (%v), want it unchanged", got.Version, err)
+	}
+	if got, err := s.purchases.Get(t.Context(), voided.ID); err != nil || got.Version != 2 || got.VoidedAt.IsZero() {
+		t.Errorf("voided purchase = %+v (%v), want it still voided at version 2", got, err)
+	}
+}
+
+func TestRestorePurchaseTwiceIsRefused(t *testing.T) {
+	s := newShop(t)
+	p := s.buy(s.a, 1, "1.00")
+	if _, err := s.purchases.Void(t.Context(), s.actor(), p.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	readJSON(t, s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/restore", s.secret, "", `"2"`))
+	readProblem(t, s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/restore", s.secret, "", `"2"`), http.StatusPreconditionFailed)
+	readProblem(t, s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/restore", s.secret, "", `"3"`), http.StatusConflict)
+}
+
+func TestRestorePurchaseNamesAnArchivedItem(t *testing.T) {
+	s := newShop(t)
+	p := s.buy(s.a, 1, "1.00")
+	if _, err := s.purchases.Void(t.Context(), s.actor(), p.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.items.Archive(t.Context(), s.actor(), s.a.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := s.sendJSON(http.MethodPost, purchasePath(p.ID)+"/restore", s.secret, "", `"2"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{fmt.Sprintf("/lines: Item %d (A-1) is archived; unarchive it first.", s.a.ID)}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if got, err := s.purchases.Get(t.Context(), p.ID); err != nil || got.Version != 2 || got.VoidedAt.IsZero() {
+		t.Errorf("purchase = %+v (%v), want it still voided and unchanged", got, err)
 	}
 }
 

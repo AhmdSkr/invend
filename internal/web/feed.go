@@ -654,6 +654,12 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 			{Text: purchaseNumber(c.entry.ResourceID), Href: purchasePath(c.entry.ResourceID), Mono: true},
 		}
 	},
+	"purchase.restore": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " restored purchase "},
+			{Text: purchaseNumber(c.entry.ResourceID), Href: purchasePath(c.entry.ResourceID), Mono: true},
+		}
+	},
 	"sale.create": func(c sentenceCtx) []sentencePart {
 		return []sentencePart{
 			{Text: " created sale "},
@@ -669,6 +675,12 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 	"sale.void": func(c sentenceCtx) []sentencePart {
 		return []sentencePart{
 			{Text: " voided sale "},
+			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
+		}
+	},
+	"sale.restore": func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: " restored sale "},
 			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
 		}
 	},

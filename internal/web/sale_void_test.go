@@ -36,7 +36,7 @@ func TestAVoidOfTheLastSaleVoidsDirectly(t *testing.T) {
 	if !strings.Contains(body, want) {
 		t.Errorf("the receipt does not say it was voided, and when: want %q", want)
 	}
-	for _, unwanted := range []string{">Edit</a>", ">Void</button>", "confirm-void", "dialog-commands."} {
+	for _, unwanted := range []string{">Edit</a>", ">Void</button>", "confirm-void"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("the voided receipt still has %q", unwanted)
 		}

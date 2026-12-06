@@ -85,6 +85,7 @@ func TestSaleRoutesNeedAToken(t *testing.T) {
 		"GET " + salePath(sale.ID),
 		"PUT " + salePath(sale.ID),
 		"POST " + salePath(sale.ID) + "/void",
+		"POST " + salePath(sale.ID) + "/restore",
 	} {
 		method, target, _ := strings.Cut(route, " ")
 		t.Run("no token "+route, func(t *testing.T) {
@@ -106,6 +107,7 @@ func TestSaleRoutesNeedAToken(t *testing.T) {
 		for _, rec := range []*httptest.ResponseRecorder{
 			s.sendJSON(http.MethodPut, salePath(sale.ID), readOnly, oneSaleLine(s.a, 2, "2.00"), `"1"`),
 			s.sendJSON(http.MethodPost, salePath(sale.ID)+"/void", readOnly, "", `"1"`),
+			s.sendJSON(http.MethodPost, salePath(sale.ID)+"/restore", readOnly, "", `"1"`),
 		} {
 			readProblem(t, rec, http.StatusForbidden)
 		}
@@ -966,5 +968,131 @@ func TestVoidSaleNamesAnArchivedItem(t *testing.T) {
 	}
 	if got, err := s.sales.Get(t.Context(), sale.ID); err != nil || got.Version != 1 || !got.VoidedAt.IsZero() {
 		t.Errorf("sale = %+v (%v), want it live and unchanged", got, err)
+	}
+}
+
+func TestRestoreSaleAnswers200WithTheLiveSale(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	sale := s.sell(s.a, 3, "20.00")
+	if _, err := s.sales.Void(t.Context(), s.actor(), sale.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := s.sendJSON(http.MethodPost, salePath(sale.ID)+"/restore", s.secret, "", `"2"`)
+	raw := rec.Body.String()
+	body := readJSON(t, rec)
+	if got := rec.Header().Get("ETag"); got != `"3"` {
+		t.Errorf("ETag = %q, want %q", got, `"3"`)
+	}
+	if body["voided_at"] != nil || body["total"] != "60.00" || body["version"] != 3.0 {
+		t.Errorf("sale = %v, want it live with its total at version 3", body)
+	}
+	lines, _ := body["lines"].([]any)
+	wantLine := map[string]any{
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_price": "20.00", "line_total": "60.00",
+	}
+	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
+		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
+	}
+	if strings.Contains(raw, "cost") {
+		t.Errorf("the answer %s speaks of a cost", raw)
+	}
+	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 2.0 {
+		t.Errorf("stock = %v, want the 2 left, the sale's goods out again", stock)
+	}
+	if got := readJSON(t, s.get(salePath(sale.ID), s.secret)); fmt.Sprint(got) != fmt.Sprint(body) {
+		t.Errorf("GET = %v, want what the restore answered, %v", got, body)
+	}
+}
+
+func TestRestoreSaleAnswersTheFirstCheckThatFails(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	live := s.sell(s.a, 1, "20.00")
+	voided, err := s.sales.Void(t.Context(), s.actor(), s.sell(s.a, 1, "20.00").ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		target  string
+		ifMatch string
+		want    int
+	}{
+		{"no If-Match before an unknown sale", salePath(99) + "/restore", "", http.StatusPreconditionRequired},
+		{"an unknown sale", salePath(99) + "/restore", `"1"`, http.StatusNotFound},
+		{"a stale ETag before a live sale", salePath(voided.ID) + "/restore", `"1"`, http.StatusPreconditionFailed},
+		{"a sale that is not voided", salePath(live.ID) + "/restore", `"1"`, http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readProblem(t, s.sendJSON(http.MethodPost, tt.target, s.secret, "", tt.ifMatch), tt.want)
+		})
+	}
+	if got, err := s.sales.Get(t.Context(), live.ID); err != nil || got.Version != 1 {
+		t.Errorf("sale = version %d (%v), want it unchanged", got.Version, err)
+	}
+	if got, err := s.sales.Get(t.Context(), voided.ID); err != nil || got.Version != 2 || got.VoidedAt.IsZero() {
+		t.Errorf("voided sale = %+v (%v), want it still voided at version 2", got, err)
+	}
+}
+
+func TestRestoreSaleTwiceIsRefused(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	sale := s.sell(s.a, 1, "20.00")
+	if _, err := s.sales.Void(t.Context(), s.actor(), sale.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	readJSON(t, s.sendJSON(http.MethodPost, salePath(sale.ID)+"/restore", s.secret, "", `"2"`))
+	readProblem(t, s.sendJSON(http.MethodPost, salePath(sale.ID)+"/restore", s.secret, "", `"2"`), http.StatusPreconditionFailed)
+	readProblem(t, s.sendJSON(http.MethodPost, salePath(sale.ID)+"/restore", s.secret, "", `"3"`), http.StatusConflict)
+}
+
+func TestRestoreSaleNamesAShortfallByItemAndDate(t *testing.T) {
+	s := newShop(t)
+	purchase := s.buy(s.a, 5, "10.00")
+	sale := s.sell(s.a, 3, "20.00")
+	if _, err := s.sales.Void(t.Context(), s.actor(), sale.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.purchases.Void(t.Context(), s.actor(), purchase.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	day := sale.CreatedAt.UTC().Format(time.RFC3339)
+
+	rec := s.sendJSON(http.MethodPost, salePath(sale.ID)+"/restore", s.secret, "", `"2"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{fmt.Sprintf("/lines: Item %d (A-1): stock would fall to -3 pcs on %s.", s.a.ID, day)}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if got, err := s.sales.Get(t.Context(), sale.ID); err != nil || got.Version != 2 || got.VoidedAt.IsZero() {
+		t.Errorf("sale = %+v (%v), want it still voided and unchanged", got, err)
+	}
+}
+
+func TestRestoreSaleNamesAnArchivedItem(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "10.00")
+	sale := s.sell(s.a, 1, "20.00")
+	if _, err := s.sales.Void(t.Context(), s.actor(), sale.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.items.Archive(t.Context(), s.actor(), s.a.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := s.sendJSON(http.MethodPost, salePath(sale.ID)+"/restore", s.secret, "", `"2"`)
+	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
+	want := []string{fmt.Sprintf("/lines: Item %d (A-1) is archived; unarchive it first.", s.a.ID)}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if got, err := s.sales.Get(t.Context(), sale.ID); err != nil || got.Version != 2 || got.VoidedAt.IsZero() {
+		t.Errorf("sale = %+v (%v), want it still voided and unchanged", got, err)
 	}
 }

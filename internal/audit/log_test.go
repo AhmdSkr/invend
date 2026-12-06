@@ -618,8 +618,8 @@ func TestEveryActionHasAResource(t *testing.T) {
 	want := []string{
 		"currency.update",
 		"item.archive", "item.create", "item.edit", "item.remove_image", "item.set_image", "item.unarchive",
-		"purchase.create", "purchase.edit", "purchase.void",
-		"sale.create", "sale.edit", "sale.void",
+		"purchase.create", "purchase.edit", "purchase.restore", "purchase.void",
+		"sale.create", "sale.edit", "sale.restore", "sale.void",
 		"session.end", "session.end_others", "session.sign_in", "session.sign_out",
 		"setup",
 		"token.create", "token.revoke",

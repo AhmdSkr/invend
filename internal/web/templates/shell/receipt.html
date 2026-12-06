@@ -14,7 +14,8 @@
      invoker command (command/commandfor), or through dialog-commands.js
      where the browser lacks those, and only the Confirm there posts, with
      the version the receipt was read at. A voided purchase shows the lines
-     and total it held just before the void. */}}
+     and total it held just before the void, and offers Restore the same
+     way. */}}
 {{define "purchase-receipt"}}
 {{with .Purchase}}
 <article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Purchase {{purchaseNumber .ID}}">
@@ -39,6 +40,19 @@
             <div class="modal-action">
               <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
               <form method="post" action="/purchases/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+            </div>
+          </div>
+          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+        </dialog>
+        {{else}}
+        <button type="button" command="show-modal" commandfor="confirm-restore" class="btn btn-sm">Restore</button>
+        <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
+          <div class="modal-box whitespace-normal text-left">
+            <h3 id="confirm-restore-title" class="text-lg font-bold">Restore purchase {{purchaseNumber .ID}}</h3>
+            <p class="py-4 break-words">Its lines go back into stock, and the later sales of their items are re-costed.</p>
+            <div class="modal-action">
+              <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
+              <form method="post" action="/purchases/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
             </div>
           </div>
           <form method="dialog" class="modal-backdrop"><button>Close</button></form>
@@ -96,7 +110,7 @@
 
 {{/* sale-receipt is a sale's receipt, with the purchase receipt's Edit and
      Void while it is live; a voided sale shows the lines and total it held
-     just before the void. It never shows what the goods
+     just before the void, and offers Restore. It never shows what the goods
      cost. */}}
 {{define "sale-receipt"}}
 {{with .Sale}}
@@ -122,6 +136,19 @@
             <div class="modal-action">
               <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
               <form method="post" action="/sales/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+            </div>
+          </div>
+          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+        </dialog>
+        {{else}}
+        <button type="button" command="show-modal" commandfor="confirm-restore" class="btn btn-sm">Restore</button>
+        <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
+          <div class="modal-box whitespace-normal text-left">
+            <h3 id="confirm-restore-title" class="text-lg font-bold">Restore sale {{saleNumber .ID}}</h3>
+            <p class="py-4 break-words">Its goods leave stock again, and later sales of those items are recalculated.</p>
+            <div class="modal-action">
+              <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
+              <form method="post" action="/sales/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
             </div>
           </div>
           <form method="dialog" class="modal-backdrop"><button>Close</button></form>

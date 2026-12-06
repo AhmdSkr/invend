@@ -80,12 +80,13 @@ type documentLine struct {
 	unit     string
 	quantity int64
 	amount   int64
+	cause    string
 }
 
 func versionOfPurchase(v ledger.PurchaseVersion) documentVersion {
 	live := make(map[int64]documentLine, len(v.Purchase.Lines))
 	for _, l := range v.Purchase.Lines {
-		live[l.LineNo] = documentLine{unit: l.ItemUnit, quantity: l.Quantity, amount: l.UnitCost}
+		live[l.LineNo] = documentLine{unit: l.ItemUnit, quantity: l.Quantity, amount: l.UnitCost, cause: l.Cause}
 	}
 	return documentVersion{
 		number: v.Purchase.Version, at: v.Purchase.UpdatedAt, action: v.Action, recostBy: v.RecostBy,
@@ -96,7 +97,7 @@ func versionOfPurchase(v ledger.PurchaseVersion) documentVersion {
 func versionOfSale(v ledger.SaleVersion) documentVersion {
 	live := make(map[int64]documentLine, len(v.Sale.Lines))
 	for _, l := range v.Sale.Lines {
-		live[l.LineNo] = documentLine{unit: l.ItemUnit, quantity: l.Quantity, amount: l.UnitPrice}
+		live[l.LineNo] = documentLine{unit: l.ItemUnit, quantity: l.Quantity, amount: l.UnitPrice, cause: l.Cause}
 	}
 	return documentVersion{
 		number: v.Sale.Version, at: v.Sale.UpdatedAt, action: v.Action, recostBy: v.RecostBy,
@@ -383,12 +384,14 @@ func (p documentVersionPage) NextNumber() int64 { return p.Number + 1 }
 type documentRow struct {
 	feedRow
 	VoidedAt time.Time
+	// Restored says the version took the document out of the void.
+	Restored bool
 	Lines    []lineChangeRow
 }
 
 // HasChanges says the version changed anything.
 func (r documentRow) HasChanges() bool {
-	return len(r.Changes) > 0 || !r.VoidedAt.IsZero() || len(r.Lines) > 0
+	return len(r.Changes) > 0 || !r.VoidedAt.IsZero() || r.Restored || len(r.Lines) > 0
 }
 
 // lineChangeRow is one line a version added, removed or changed. An added or
@@ -417,20 +420,24 @@ var lineTitles = map[string]string{
 
 // causes are the words for the action that made a version.
 var causes = map[string]string{
-	"purchase.create": "Created",
-	"purchase.edit":   "Edited",
-	"purchase.void":   "Voided",
-	"sale.create":     "Created",
-	"sale.edit":       "Edited",
-	"sale.void":       "Voided",
+	"purchase.create":  "Created",
+	"purchase.edit":    "Edited",
+	"purchase.void":    "Voided",
+	"purchase.restore": "Restored",
+	"sale.create":      "Created",
+	"sale.edit":        "Edited",
+	"sale.void":        "Voided",
+	"sale.restore":     "Restored",
 }
 
 // recostCauses say which change of a purchase or a sale re-costed a sale.
 var recostCauses = map[string]string{
-	"purchase.edit": "the edit of",
-	"purchase.void": "the void of",
-	"sale.edit":     "the edit of",
-	"sale.void":     "the void of",
+	"purchase.edit":    "the edit of",
+	"purchase.void":    "the void of",
+	"purchase.restore": "the restore of",
+	"sale.edit":        "the edit of",
+	"sale.void":        "the void of",
+	"sale.restore":     "the restore of",
 }
 
 // headerLabels name the header fields a version changed.
@@ -530,6 +537,10 @@ func documentVersionRow(d document, v documentVersion, prev *documentVersion, da
 // time, shown as the pages show times, or the text as recorded when it is
 // not one.
 func (r *documentRow) addVoided(c ledger.FieldChange) {
+	if c.New == "" && c.Old != "" {
+		r.Restored = true
+		return
+	}
 	if c.New == "" {
 		r.Changes = append(r.Changes, fieldChange{Label: "Voided", Kind: changeInline, Old: c.Old, New: c.New})
 		return
@@ -589,11 +600,17 @@ func lineChangeRows(v documentVersion, prev *documentVersion, money prices) []li
 				held, isHeld = prev.live[c.LineNo]
 			}
 		}
+		// A line the restore brought back is shown as the void's lines are,
+		// with what it holds.
+		isRestored := c.Kind == ledger.LineChanged && isHeld && held.cause == "restore"
+		if isRestored {
+			title = "Restored"
+		}
 		row := lineChangeRow{
 			Title: title, SKU: c.ItemSKU, Name: c.ItemName, Unit: held.unit,
 			Fields: []fieldChange{}, CostChanged: c.CostChanged && isRecost,
 		}
-		if isHeld && c.Kind != ledger.LineChanged {
+		if isHeld && (c.Kind != ledger.LineChanged || isRestored) {
 			row.IsShown = true
 			row.Quantity = held.quantity
 			row.Amount = money.Money(held.amount)
@@ -650,6 +667,9 @@ func documentHint(row documentRow) string {
 	parts := changeLabels(row.Changes)
 	if !row.VoidedAt.IsZero() {
 		parts = append(parts, "Voided")
+	}
+	if row.Restored {
+		parts = append(parts, "Restored")
 	}
 	if n := len(row.Lines); n > 0 {
 		parts = append(parts, counted(n, "line", "lines"))

@@ -80,6 +80,10 @@ var (
 		Status: http.StatusConflict,
 		Detail: "The sale is voided and can't be changed.",
 	}
+	errSaleNotVoided = &problem.Problem{
+		Status: http.StatusConflict,
+		Detail: "The sale is not voided, so it can't be restored.",
+	}
 )
 
 // createSale stores a new sale and answers 201 with it. A replay of an
@@ -150,6 +154,25 @@ func (a *api) voidSale(w http.ResponseWriter, r *http.Request) error {
 		return errNotFound
 	}
 	sale, err := a.o.Sales.Void(r.Context(), a.actorOf(r), id, version)
+	if err != nil {
+		return a.saleChangeProblem(r.Context(), err, []newSaleLine{})
+	}
+	return a.writeSale(w, r, sale)
+}
+
+// restoreSale restores a voided sale and answers 200 with it and its ETag.
+// The checks run in the order a client is answered: If-Match first, then the
+// store's own refusals in its order.
+func (a *api) restoreSale(w http.ResponseWriter, r *http.Request) error {
+	version, err := matchedVersion(r)
+	if err != nil {
+		return err
+	}
+	id, ok := itemID(r)
+	if !ok {
+		return errNotFound
+	}
+	sale, err := a.o.Sales.Restore(r.Context(), a.actorOf(r), id, version)
 	if err != nil {
 		return a.saleChangeProblem(r.Context(), err, []newSaleLine{})
 	}
@@ -334,6 +357,8 @@ func saleProblem(err error) error {
 		return errSaleStale
 	case errors.Is(err, ledger.ErrSaleVoided):
 		return errSaleVoided
+	case errors.Is(err, ledger.ErrSaleNotVoided):
+		return errSaleNotVoided
 	case errors.Is(err, ledger.ErrSearchTooLong):
 		return errSearch
 	case errors.Is(err, idempotency.ErrBadKey):
@@ -348,9 +373,10 @@ func saleProblem(err error) error {
 	return err
 }
 
-// saleChangeProblem answers a refused edit or void of a sale. Archived items,
-// limits and stock that would fall below zero are a 409 naming every refused
-// line, with lines the line items of the request, none for a void; anything
+// saleChangeProblem answers a refused edit, void or restore of a sale. Archived
+// items, limits and stock that would fall below zero are a 409 naming every
+// refused line, with lines the line items of the request, none for a void or
+// restore; anything
 // else is answered as saleProblem does.
 func (a *api) saleChangeProblem(ctx context.Context, err error, lines []newSaleLine) error {
 	refusals := changeRefusals(err)
