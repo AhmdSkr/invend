@@ -350,7 +350,7 @@ func TestTheWordsForASaleEditAndVoid(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			by := ledger.RecostBy{Resource: "sales", ResourceID: 7, Version: 2, Action: catalog.VersionAction{Name: tt.action}}
-			parts := recostSentence(by)
+			parts := recostSentence(document{documentKind: purchaseDocs, ID: 9}, by)
 			if len(parts) != 2 || parts[0].Text != tt.want || parts[1].Text != "Sale #0007" || parts[1].Href != "/sales/7/history/2" {
 				t.Errorf("recostSentence = %+v, want %q then a link to Sale #0007 at version 2", parts, tt.want)
 			}

@@ -54,6 +54,13 @@ func salePath(id int64) string {
 	return "/api/v1/sales/" + itoa(id)
 }
 
+// withoutRefunds drops the refunds a read of a sale adds to the body, which
+// the answer of a write does not carry, so the two can be compared.
+func withoutRefunds(body map[string]any) map[string]any {
+	delete(body, "refunds")
+	return body
+}
+
 // costKeys returns every key in v, at any depth, that speaks of a cost.
 func costKeys(v any) []string {
 	found := []string{}
@@ -160,8 +167,8 @@ func TestCreateSaleAnswers201WithTheSale(t *testing.T) {
 		t.Errorf("Content-Type = %q, want application/json", ct)
 	}
 	wantLines := []any{
-		map[string]any{"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_price": "12.00", "line_total": "36.00"},
-		map[string]any{"line_no": 2.0, "item_id": float64(s.b.ID), "quantity": 4.0, "unit_price": "0.50", "line_total": "2.00"},
+		map[string]any{"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "refunded": 0.0, "unit_price": "12.00", "line_total": "36.00"},
+		map[string]any{"line_no": 2.0, "item_id": float64(s.b.ID), "quantity": 4.0, "refunded": 0.0, "unit_price": "0.50", "line_total": "2.00"},
 	}
 	lines, _ := body["lines"].([]any)
 	if len(lines) != 2 || fmt.Sprint(lines) != fmt.Sprint(wantLines) {
@@ -178,7 +185,7 @@ func TestCreateSaleAnswers201WithTheSale(t *testing.T) {
 		}
 	}
 
-	read := readJSON(t, s.get(salePath(id), s.secret))
+	read := withoutRefunds(readJSON(t, s.get(salePath(id), s.secret)))
 	if fmt.Sprint(read) != fmt.Sprint(body) {
 		t.Errorf("GET = %v, want what the create answered, %v", read, body)
 	}
@@ -741,7 +748,7 @@ func TestPutSaleAnswers200WithTheEditedSale(t *testing.T) {
 	}
 	lines, _ := body["lines"].([]any)
 	wantLine := map[string]any{
-		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_price": "21.00", "line_total": "63.00",
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "refunded": 0.0, "unit_price": "21.00", "line_total": "63.00",
 	}
 	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
 		t.Errorf("lines = %v, want %v", lines, wantLine)
@@ -752,7 +759,7 @@ func TestPutSaleAnswers200WithTheEditedSale(t *testing.T) {
 	if strings.Contains(raw, "cost") {
 		t.Errorf("the answer %s speaks of a cost", raw)
 	}
-	read := readJSON(t, s.get(salePath(sale.ID), s.secret))
+	read := withoutRefunds(readJSON(t, s.get(salePath(sale.ID), s.secret)))
 	if fmt.Sprint(read) != fmt.Sprint(body) {
 		t.Errorf("GET = %v, want what the edit answered, %v", read, body)
 	}
@@ -773,7 +780,7 @@ func TestPutSaleLeavesOutALineTheEditRemoved(t *testing.T) {
 	if line, _ := lines[0].(map[string]any); line["item_id"] != float64(s.b.ID) {
 		t.Errorf("line = %v, want the line of item %d", lines[0], s.b.ID)
 	}
-	if read := readJSON(t, s.get(salePath(sale.ID), s.secret)); fmt.Sprint(read) != fmt.Sprint(body) {
+	if read := withoutRefunds(readJSON(t, s.get(salePath(sale.ID), s.secret))); fmt.Sprint(read) != fmt.Sprint(body) {
 		t.Errorf("GET = %v, want what the edit answered, %v", read, body)
 	}
 }
@@ -903,7 +910,7 @@ func TestVoidSaleAnswers200WithTheVoidedSale(t *testing.T) {
 	}
 	lines, _ := body["lines"].([]any)
 	wantLine := map[string]any{
-		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_price": "20.00", "line_total": "60.00",
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "refunded": 0.0, "unit_price": "20.00", "line_total": "60.00",
 	}
 	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
 		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
@@ -990,7 +997,7 @@ func TestRestoreSaleAnswers200WithTheLiveSale(t *testing.T) {
 	}
 	lines, _ := body["lines"].([]any)
 	wantLine := map[string]any{
-		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_price": "20.00", "line_total": "60.00",
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "refunded": 0.0, "unit_price": "20.00", "line_total": "60.00",
 	}
 	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
 		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
@@ -1001,7 +1008,7 @@ func TestRestoreSaleAnswers200WithTheLiveSale(t *testing.T) {
 	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 2.0 {
 		t.Errorf("stock = %v, want the 2 left, the sale's goods out again", stock)
 	}
-	if got := readJSON(t, s.get(salePath(sale.ID), s.secret)); fmt.Sprint(got) != fmt.Sprint(body) {
+	if got := withoutRefunds(readJSON(t, s.get(salePath(sale.ID), s.secret))); fmt.Sprint(got) != fmt.Sprint(body) {
 		t.Errorf("GET = %v, want what the restore answered, %v", got, body)
 	}
 }

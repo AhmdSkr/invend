@@ -212,6 +212,91 @@ func roundHalfUpBig(q, v, n int64) int64 {
 	return quo.Int64()
 }
 
+func TestRefundShare(t *testing.T) {
+	// Refunding all but one of the largest sale at the largest cost: the
+	// product passes 64 bits, and the answer is checked with math/big.
+	bigShare := roundHalfUpBig(MaxQuantity-1, MaxValue, MaxQuantity)
+	tests := []struct {
+		name           string
+		soldQuantity   int64
+		cost           int64
+		refundedBefore int64
+		quantity       int64
+		want           int64
+		wantErr        error
+	}{
+		// A sale of 3 that cost 3172: 1 x 3172 / 3 is 1057.33, so 1057.
+		{name: "one of three", soldQuantity: 3, cost: 3172, refundedBefore: 0, quantity: 1, want: 1057},
+		// 3 x 3172 / 3 is 3172, less the 1057 already refunded.
+		{name: "the other two after one", soldQuantity: 3, cost: 3172, refundedBefore: 1, quantity: 2, want: 2115},
+		// 2 x 3172 / 3 is 2114.67, so 2115, less 1057.
+		{name: "the second of three one at a time", soldQuantity: 3, cost: 3172, refundedBefore: 1, quantity: 1, want: 1058},
+		// 3172 less the 2115 of the first two.
+		{name: "the last of three one at a time", soldQuantity: 3, cost: 3172, refundedBefore: 2, quantity: 1, want: 1057},
+		{name: "all at once costs exactly the sale", soldQuantity: 3, cost: 3172, refundedBefore: 0, quantity: 3, want: 3172},
+		{name: "exactly a half rounds up", soldQuantity: 2, cost: 3, refundedBefore: 0, quantity: 1, want: 2},
+		{name: "a sale that cost nothing", soldQuantity: 2, cost: 0, refundedBefore: 0, quantity: 1, want: 0},
+		{name: "a product past 64 bits is exact", soldQuantity: MaxQuantity, cost: MaxValue, refundedBefore: 0, quantity: MaxQuantity - 1, want: bigShare},
+		{name: "more than were sold", soldQuantity: 3, cost: 3172, refundedBefore: 0, quantity: 4, wantErr: ErrRefundTooMany},
+		{name: "more than were sold in total", soldQuantity: 3, cost: 3172, refundedBefore: 2, quantity: 2, wantErr: ErrRefundTooMany},
+		{name: "a quantity too big to add", soldQuantity: 3, cost: 3172, refundedBefore: 1, quantity: math.MaxInt64, wantErr: ErrRefundTooMany},
+		{name: "a quantity of 0", soldQuantity: 3, cost: 3172, refundedBefore: 0, quantity: 0, wantErr: ErrInvalidQuantity},
+		{name: "a sold quantity of 0", soldQuantity: 0, cost: 3172, refundedBefore: 0, quantity: 1, wantErr: ErrInvalidQuantity},
+		{name: "a negative quantity refunded before", soldQuantity: 3, cost: 3172, refundedBefore: -1, quantity: 1, wantErr: ErrInvalidQuantity},
+		{name: "a negative cost", soldQuantity: 3, cost: -1, refundedBefore: 0, quantity: 1, wantErr: ErrInvalidValue},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := RefundShare(tt.soldQuantity, tt.cost, tt.refundedBefore, tt.quantity)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("RefundShare(%d, %d, %d, %d) error = %v; want %v", tt.soldQuantity, tt.cost, tt.refundedBefore, tt.quantity, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("RefundShare(%d, %d, %d, %d) = %d; want %d", tt.soldQuantity, tt.cost, tt.refundedBefore, tt.quantity, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddRefunded(t *testing.T) {
+	tests := []struct {
+		name     string
+		stock    Stock
+		share    int64
+		quantity int64
+		want     Stock
+		wantErr  error
+	}{
+		{name: "into some stock", stock: Stock{Quantity: 4, Value: 4000}, share: 1000, quantity: 1, want: Stock{Quantity: 5, Value: 5000}},
+		{name: "into no stock", stock: Stock{}, share: 2115, quantity: 2, want: Stock{Quantity: 2, Value: 2115}},
+		{name: "a share of 0 adds nothing to the value", stock: Stock{Quantity: 4, Value: 4000}, share: 0, quantity: 2, want: Stock{Quantity: 6, Value: 4000}},
+		{name: "quantity exactly at the limit", stock: Stock{Quantity: MaxQuantity - 1, Value: 5}, share: 0, quantity: 1, want: Stock{Quantity: MaxQuantity, Value: 5}},
+		{name: "quantity one past the limit", stock: Stock{Quantity: MaxQuantity, Value: 5}, share: 0, quantity: 1, wantErr: ErrQuantityLimit},
+		{name: "a quantity too big to add", stock: Stock{Quantity: 1}, share: 0, quantity: math.MaxInt64, wantErr: ErrQuantityLimit},
+		{name: "value exactly at the limit", stock: Stock{Quantity: 9, Value: MaxValue - 1}, share: 1, quantity: 1, want: Stock{Quantity: 10, Value: MaxValue}},
+		{name: "value one past the limit", stock: Stock{Quantity: 9, Value: MaxValue}, share: 1, quantity: 1, wantErr: ErrValueLimit},
+		{name: "a share too big to add", stock: Stock{Quantity: 9, Value: 1}, share: math.MaxInt64, quantity: 1, wantErr: ErrValueLimit},
+		{name: "a quantity of 0", stock: Stock{Quantity: 1, Value: 1}, share: 5, quantity: 0, wantErr: ErrInvalidQuantity},
+		{name: "a negative share", stock: Stock{Quantity: 1, Value: 1}, share: -1, quantity: 1, wantErr: ErrInvalidValue},
+		{name: "the quantity is named before the value", stock: Stock{Quantity: MaxQuantity, Value: MaxValue}, share: 1, quantity: 1, wantErr: ErrQuantityLimit},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := AddRefunded(tt.stock, tt.share, tt.quantity)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("AddRefunded(%+v, %d, %d) error = %v; want %v", tt.stock, tt.share, tt.quantity, err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				// A refusal hands the stock back as it was.
+				tt.want = tt.stock
+			}
+			if got != tt.want {
+				t.Errorf("AddRefunded(%+v, %d, %d) = %+v; want %+v", tt.stock, tt.share, tt.quantity, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAverage(t *testing.T) {
 	tests := []struct {
 		name   string

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/AhmdSkr/invend/internal/ledger"
@@ -105,14 +106,18 @@ func (s *site) listSales(w http.ResponseWriter, r *http.Request) {
 	s.showTables(w, r, http.StatusOK, p, salesTable)
 }
 
-// salePage is the receipt of one sale. Is58 says it is laid out for 58 mm
-// paper rather than 80 mm. Toasts say why a change to it was refused.
+// salePage is the receipt of one sale. Refunds are the refunds made of it,
+// voided ones included. VoidedRefunds are the IDs of those its void voided
+// with it. Is58 says it is laid out for 58 mm paper rather than 80 mm. Toasts
+// say why a change to it was refused.
 type salePage struct {
 	viewer
 	prices
-	Sale   ledger.Sale
-	Is58   bool
-	Toasts []toast
+	Sale          ledger.Sale
+	Refunds       []ledger.RefundRow
+	VoidedRefunds []int64
+	Is58          bool
+	Toasts        []toast
 }
 
 func (salePage) templateName() string { return "sale" }
@@ -123,15 +128,20 @@ func (salePage) Section() string      { return "sales" }
 func (p salePage) IsVoided() bool { return !p.Sale.VoidedAt.IsZero() }
 
 // Receipt is the live receipt, as the receipt partial draws it.
-func (p salePage) Receipt() saleReceipt { return saleReceipt{prices: p.prices, Sale: p.Sale} }
+func (p salePage) Receipt() saleReceipt {
+	return saleReceipt{prices: p.prices, Sale: p.Sale, Refunds: p.Refunds, VoidedRefunds: p.VoidedRefunds}
+}
 
 // saleReceipt is a sale's receipt as the receipt partial draws it. Version
 // is the past version it shows, 0 for the live receipt, which alone leads to
-// the history.
+// the history. Refunds are the sale's refunds, listed on the live receipt, and
+// VoidedRefunds the IDs of those its void voided with it.
 type saleReceipt struct {
 	prices
-	Sale    ledger.Sale
-	Version int64
+	Sale          ledger.Sale
+	Refunds       []ledger.RefundRow
+	VoidedRefunds []int64
+	Version       int64
 }
 
 // IsLive says this is the live receipt rather than a past version's.
@@ -169,6 +179,53 @@ func (p saleReceipt) LineAmount(l ledger.SaleLine) *shownPrice {
 	return p.Money(l.Quantity * l.UnitPrice)
 }
 
+// refundedAmount is what the lines the receipt shows have had refunded: each
+// line's refunded units times its unit price, in minor units.
+func (p saleReceipt) refundedAmount() int64 {
+	var refunded int64
+	for _, l := range p.Lines() {
+		refunded += l.Refunded * l.UnitPrice
+	}
+	return refunded
+}
+
+// HasLiveRefunds says the sale has a refund that is not voided, which its void
+// voids with it.
+func (p saleReceipt) HasLiveRefunds() bool {
+	return slices.ContainsFunc(p.Refunds, func(r ledger.RefundRow) bool { return r.VoidedAt.IsZero() })
+}
+
+// HasRestorableRefunds says the voided sale has a refund its void voided with
+// it, which its restore restores.
+func (p saleReceipt) HasRestorableRefunds() bool { return len(p.VoidedRefunds) > 0 }
+
+// HasRefunds says some unit of the lines the receipt shows was refunded.
+func (p saleReceipt) HasRefunds() bool {
+	return slices.ContainsFunc(p.Lines(), func(l ledger.SaleLine) bool { return l.Refunded > 0 })
+}
+
+// Refunded is the money refunded of the sale, as shown.
+func (p saleReceipt) Refunded() *shownPrice { return p.Money(p.refundedAmount()) }
+
+// Net is the sale's total less what was refunded, as shown.
+func (p saleReceipt) Net() *shownPrice {
+	var total int64
+	for _, l := range p.Lines() {
+		total += l.Quantity * l.UnitPrice
+	}
+	return p.Money(total - p.refundedAmount())
+}
+
+// NetUnits is how many units of the line were sold and not refunded.
+func (saleReceipt) NetUnits(l ledger.SaleLine) int64 { return l.Quantity - l.Refunded }
+
+// RefundPath and RefundNumber are the page of a refund and its name, as the
+// refund's own page words them.
+func (saleReceipt) RefundPath(row ledger.RefundRow) string { return refundPath(row.SaleID, row.ID) }
+func (saleReceipt) RefundNumber(row ledger.RefundRow) string {
+	return "Refund " + refundNumber(row.ID)
+}
+
 // showSale shows the receipt of the sale in the path, laid out for 58 mm
 // paper when the address says paper=58, with why a change to it was refused
 // in a toast when one waits to be shown.
@@ -190,6 +247,16 @@ func (s *site) showSale(w http.ResponseWriter, r *http.Request) {
 	if p.prices, _, err = s.readPrices(r.Context()); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if p.Refunds, err = s.refunds.ListForSale(r.Context(), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !sale.VoidedAt.IsZero() {
+		if p.VoidedRefunds, err = s.sales.RefundsVoidedWithSale(r.Context(), id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	who, _ := userFrom(r.Context())
 	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(salePath(id))); ok {

@@ -89,6 +89,13 @@ func purchasePath(id int64) string {
 	return "/api/v1/purchases/" + itoa(id)
 }
 
+// withoutReturns drops the returns a read of a purchase adds to the body, which
+// the answer of a write does not carry, so the two can be compared.
+func withoutReturns(body map[string]any) map[string]any {
+	delete(body, "returns")
+	return body
+}
+
 func TestPurchaseRoutesNeedAToken(t *testing.T) {
 	s := newShop(t)
 	readOnly, _ := s.token(s.root(), auth.ScopeRead)
@@ -177,8 +184,8 @@ func TestCreatePurchaseAnswers201WithThePurchase(t *testing.T) {
 		t.Errorf("Content-Type = %q, want application/json", ct)
 	}
 	wantLines := []any{
-		map[string]any{"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_cost": "10.00", "line_cost": "30.00"},
-		map[string]any{"line_no": 2.0, "item_id": float64(s.b.ID), "quantity": 4.0, "unit_cost": "0.50", "line_cost": "2.00"},
+		map[string]any{"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "returned": 0.0, "unit_cost": "10.00", "line_cost": "30.00"},
+		map[string]any{"line_no": 2.0, "item_id": float64(s.b.ID), "quantity": 4.0, "returned": 0.0, "unit_cost": "0.50", "line_cost": "2.00"},
 	}
 	lines, _ := body["lines"].([]any)
 	if len(lines) != 2 || fmt.Sprint(lines) != fmt.Sprint(wantLines) {
@@ -195,7 +202,7 @@ func TestCreatePurchaseAnswers201WithThePurchase(t *testing.T) {
 		}
 	}
 
-	read := readJSON(t, s.get(purchasePath(id), s.secret))
+	read := withoutReturns(readJSON(t, s.get(purchasePath(id), s.secret)))
 	if fmt.Sprint(read) != fmt.Sprint(body) {
 		t.Errorf("GET = %v, want what the create answered, %v", read, body)
 	}
@@ -571,7 +578,7 @@ func TestPutPurchaseAnswers200WithTheEditedPurchase(t *testing.T) {
 	}
 	lines, _ := body["lines"].([]any)
 	wantLine := map[string]any{
-		"line_no": 1.0, "item_id": float64(w.a.ID), "quantity": 4.0, "unit_cost": "12.00", "line_cost": "48.00",
+		"line_no": 1.0, "item_id": float64(w.a.ID), "quantity": 4.0, "returned": 0.0, "unit_cost": "12.00", "line_cost": "48.00",
 	}
 	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
 		t.Errorf("lines = %v, want %v", lines, wantLine)
@@ -579,7 +586,7 @@ func TestPutPurchaseAnswers200WithTheEditedPurchase(t *testing.T) {
 	if body["total"] != "48.00" || body["version"] != 2.0 || body["voided_at"] != nil {
 		t.Errorf("purchase = %v", body)
 	}
-	read := readJSON(t, w.get(purchasePath(w.p2.ID), w.secret))
+	read := withoutReturns(readJSON(t, w.get(purchasePath(w.p2.ID), w.secret)))
 	if fmt.Sprint(read) != fmt.Sprint(body) {
 		t.Errorf("GET = %v, want what the edit answered, %v", read, body)
 	}
@@ -698,7 +705,7 @@ func TestVoidPurchaseAnswers200WithTheVoidedPurchase(t *testing.T) {
 	}
 	lines, _ := body["lines"].([]any)
 	wantLine := map[string]any{
-		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_cost": "10.00", "line_cost": "30.00",
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "returned": 0.0, "unit_cost": "10.00", "line_cost": "30.00",
 	}
 	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
 		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
@@ -772,7 +779,7 @@ func TestRestorePurchaseAnswers200WithTheLivePurchase(t *testing.T) {
 	}
 	lines, _ := body["lines"].([]any)
 	wantLine := map[string]any{
-		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "unit_cost": "10.00", "line_cost": "30.00",
+		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "returned": 0.0, "unit_cost": "10.00", "line_cost": "30.00",
 	}
 	if len(lines) != 1 || fmt.Sprint(lines[0]) != fmt.Sprint(wantLine) {
 		t.Errorf("lines = %v, want the line it held, %v", lines, wantLine)
@@ -780,7 +787,7 @@ func TestRestorePurchaseAnswers200WithTheLivePurchase(t *testing.T) {
 	if stock := readJSON(t, s.get(itemPath(s.a.ID)+"/stock", s.secret)); stock["quantity"] != 3.0 {
 		t.Errorf("stock = %v, want the 3 bought, back in stock", stock)
 	}
-	if got := readJSON(t, s.get(purchasePath(p.ID), s.secret)); fmt.Sprint(got) != fmt.Sprint(body) {
+	if got := withoutReturns(readJSON(t, s.get(purchasePath(p.ID), s.secret))); fmt.Sprint(got) != fmt.Sprint(body) {
 		t.Errorf("GET = %v, want what the restore answered, %v", got, body)
 	}
 }

@@ -21,7 +21,8 @@ type stockBody struct {
 
 // ledgerRowBody is one row of an item's ledger. Balance is the item's
 // quantity after the row. UnitPrice is the line's price as a decimal string in
-// the stored currency, on sale rows only; no row shows a cost.
+// the stored currency, on sale and refund rows, and UnitCost the cost of the
+// purchase line returned, on return rows only; no other row shows a cost.
 type ledgerRowBody struct {
 	Kind       string `json:"kind"`
 	DocumentID int64  `json:"document_id"`
@@ -31,6 +32,7 @@ type ledgerRowBody struct {
 	Quantity   int64  `json:"quantity"`
 	Balance    int64  `json:"balance"`
 	UnitPrice  string `json:"unit_price,omitempty"`
+	UnitCost   string `json:"unit_cost,omitempty"`
 }
 
 // ledgerKinds are the kinds a ledger row can have, in the ledger's order.
@@ -117,6 +119,11 @@ func (a *api) listItemLedger(w http.ResponseWriter, r *http.Request) error {
 		}
 		if row.UnitPrice != nil {
 			if body.UnitPrice, err = formatMoney(cur, *row.UnitPrice); err != nil {
+				return err
+			}
+		}
+		if row.Kind == "return" && row.UnitCost != nil {
+			if body.UnitCost, err = formatMoney(cur, *row.UnitCost); err != nil {
 				return err
 			}
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/fieldcheck"
 )
 
 var (
@@ -36,14 +37,17 @@ type SaleEdit struct {
 // saleEditPlan is a sale's edit written in its transaction but not yet
 // recorded: the sale's ID, its new version, when it was written, in Unix
 // milliseconds, and the cascade of each item whose quantity it changes, by
-// item ID, without the edited sale's own lines. isChanged is false for an
-// edit that changes nothing, which writes nothing.
+// item ID, without the edited sale's own lines. refunds are the refunds of
+// the sale a void voids or a restore restores with it, oldest first, at the
+// versions written; an edit has none. isChanged is false for an edit that
+// changes nothing, which writes nothing.
 type saleEditPlan struct {
 	isChanged bool
 	id        int64
 	version   int64
 	now       int64
 	plans     []cascadePlan
+	refunds   []refundRows
 }
 
 // saleLineEdit is how an edit treats one stored or requested line of a sale.
@@ -60,7 +64,10 @@ type saleLineEdit struct {
 //
 // It is refused in this order: ErrNoSale; ErrStale when in.Version is not
 // the sale's current version; ErrSaleVoided; then the sale's values, as
-// Create checks them, in a *ValidationError. Lines are matched by item: a
+// Create checks them, in a *ValidationError; then, in a *ValidationError,
+// each kept line whose quantity would be below what of it is refunded, at its
+// quantity, and each removed line of which units are refunded, at "lines".
+// Lines are matched by item: a
 // requested item the sale does not hold is added, a held item the request
 // leaves out is removed, and a kept line changes only when its quantity or
 // unit price does. An added line that would need a line number past the last,
@@ -157,6 +164,9 @@ func planSaleEdit(ctx context.Context, tx *sql.Tx, id int64, in SaleEdit) (saleE
 	}
 
 	changed, added, removed := diffSaleLines(current.Lines, lines)
+	if err := refuseBelowRefunded(changed, removed); err != nil {
+		return none, err
+	}
 	var lastLineNo int64
 	for _, l := range current.Lines {
 		lastLineNo = max(lastLineNo, l.LineNo)
@@ -279,9 +289,10 @@ func planSaleChanges(ctx context.Context, tx *sql.Tx, saleID int64, byItem map[i
 		}
 
 		// A line the patch left with its stored cost keeps it unless the plan
-		// re-costs it; an added line starts at 0.
+		// re-costs it; an added line starts at 0. Only a changed or an added
+		// line of the sale has a cost to work out.
 		for _, c := range byItem[itemID] {
-			if c.Op == removeLine {
+			if c.Op != setQuantity && c.Op != addLine {
 				continue
 			}
 			i := slices.IndexFunc(patched, func(r timelineRow) bool {
@@ -339,6 +350,30 @@ func diffSaleLines(stored []SaleLine, requested []saleLineToStore) (changed, add
 		}
 	}
 	return changed, added, removed
+}
+
+// refuseBelowRefunded refuses each changed line whose quantity would be
+// below what of it is refunded, at its quantity, and each removed line of
+// which units are refunded, at "lines", as the request does not hold it, all
+// together in a *ValidationError, or returns nil. What is refunded of a line
+// is what its live refund lines bring back, so a line whose refunds are all
+// voided is never refused here.
+func refuseBelowRefunded(changed, removed []saleLineEdit) error {
+	fe := fieldcheck.Collector{Subject: saleValidationSubject}
+	for _, e := range changed {
+		if e.line.quantity < e.stored.Refunded {
+			refunded := strconv.FormatInt(e.stored.Refunded, 10)
+			fe.Add(linePath(e.index, "quantity"), errors.New(
+				"this line has "+refunded+" refunded; a quantity is at least "+refunded))
+		}
+	}
+	for _, e := range removed {
+		if e.stored.Refunded > 0 {
+			fe.Add("lines", errors.New("item "+e.stored.ItemSKU+" has "+strconv.FormatInt(e.stored.Refunded, 10)+
+				" refunded; void its refunds before removing it"))
+		}
+	}
+	return fe.Err()
 }
 
 // refuseArchivedSale returns an *ArchivedError for each changed, added or

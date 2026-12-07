@@ -233,3 +233,68 @@ func TestASaleRecostedByAVoidNamesTheSaleVoidBehindIt(t *testing.T) {
 		t.Errorf("version 2 sale = %+v, header changes %+v; want it live with no header change", recosted.Sale, recosted.Header)
 	}
 }
+
+func TestSaleVersionsNameTheRefundActionBehindThem(t *testing.T) {
+	d, _, s := openStore(t)
+	r := NewRefunds(d)
+	second, _, _ := refundWorkedExample(t, d)
+	bob := addUser(t, d, 3, "bob")
+	created := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	if _, err := r.Edit(t.Context(), bob, created.ID, 1, EditRefund{Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 3}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Void(t.Context(), bob, created.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+
+	got, total, err := s.Versions(t.Context(), second, 0, 10)
+	if err != nil || total != 4 || !slices.Equal(saleVersionNumbers(got), []int64{4, 3, 2, 1}) {
+		t.Fatalf("Versions = %v of %d, %v; want versions 4, 3, 2, 1 of 4", saleVersionNumbers(got), total, err)
+	}
+	tests := []struct {
+		name         string
+		v            SaleVersion
+		wantBy       *RecostBy
+		from, to     string
+		wantRefunded int64
+	}{
+		{
+			name:   "refund void",
+			v:      got[0],
+			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 3, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "refund.void"}},
+			from:   "3", to: "0", wantRefunded: 0,
+		},
+		{
+			name:   "refund edit",
+			v:      got[1],
+			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "refund.edit"}},
+			from:   "1", to: "3", wantRefunded: 3,
+		},
+		{
+			name:   "refund create",
+			v:      got[2],
+			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 1, Action: catalog.VersionAction{UserID: actor.UserID, Via: "session", Name: "refund.create"}},
+			from:   "0", to: "1", wantRefunded: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.v.RecostBy != nil {
+				tt.v.RecostBy.Action.At = tt.wantBy.Action.At
+			}
+			if tt.v.Action != nil || !reflect.DeepEqual(tt.v.RecostBy, tt.wantBy) {
+				t.Errorf("action %+v, by %+v; want none, %+v", tt.v.Action, tt.v.RecostBy, tt.wantBy)
+			}
+			if l := tt.v.Sale.Lines; len(l) != 1 || l[0].Quantity != 3 || l[0].Refunded != tt.wantRefunded || len(tt.v.Header) != 0 {
+				t.Errorf("lines %+v, header changes %+v; want 3 units, %d refunded, no header change", l, tt.v.Header, tt.wantRefunded)
+			}
+			wantLines := []LineChange{{
+				LineNo: 1, ItemID: 1, ItemSKU: "A", ItemName: "Item A", Kind: LineChanged,
+				Fields: []FieldChange{{Field: "refunded", Old: tt.from, New: tt.to}},
+			}}
+			if !reflect.DeepEqual(tt.v.Lines, wantLines) {
+				t.Errorf("line changes = %+v, want %+v", tt.v.Lines, wantLines)
+			}
+		})
+	}
+}

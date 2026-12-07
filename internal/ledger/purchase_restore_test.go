@@ -329,3 +329,218 @@ func TestRestoreWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
 		t.Errorf("sale line = %+v, want 2000 by a recost at version 2", got)
 	}
 }
+
+func TestRestoreRestoresTheReturnsItsVoidVoided(t *testing.T) {
+	d, p, _ := openStore(t)
+	rp := returnFirstPurchase(t, d)
+	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
+		t.Fatal(err)
+	}
+	before := returnEditWrites(t, d)
+
+	// P1 comes back at its 5 less the 2 its return sends back: 3 at 10 and
+	// P2's 5 at 2 are Q 8 and V 40 again, and the sale's 5 cost 25 again,
+	// leaving Q 3 and V 15, as before the void.
+	pv, err := p.PreviewRestore(t.Context(), rp.p1, 5)
+	if err != nil {
+		t.Fatalf("PreviewRestore = %v", err)
+	}
+	wantSales := []PreviewSale{{SaleID: rp.sale, At: time.UnixMilli(jan(3, 0)), Old: 10, New: 25}}
+	if !reflect.DeepEqual(pv.Sales, wantSales) {
+		t.Errorf("preview sales = %+v, want %+v", pv.Sales, wantSales)
+	}
+	if !slices.Equal(pv.Returns, []int64{rp.live.ID}) {
+		t.Errorf("preview returns = %v, want [%d]: not the one voided on its own", pv.Returns, rp.live.ID)
+	}
+	if len(pv.Items) != 1 || pv.Items[0].After != (costing.Stock{Quantity: 3, Value: 15}) {
+		t.Errorf("preview items = %+v, want item 1 left with 3 worth 15", pv.Items)
+	}
+	if got := returnEditWrites(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: a preview writes nothing", got, before)
+	}
+
+	got, err := p.Restore(t.Context(), actor, rp.p1, 5)
+	if err != nil {
+		t.Fatalf("Restore = %v", err)
+	}
+	if !got.VoidedAt.IsZero() || got.Version != 6 || len(got.Lines) != 1 {
+		t.Fatalf("purchase = %+v, want it live at version 6 with one line", got)
+	}
+	if l := got.Lines[0]; !l.RemovedAt.IsZero() || l.Cause != "restore" || l.Version != 6 || l.Returned != 2 {
+		t.Errorf("line = %+v, want it live by a restore at version 6, still 2 returned", l)
+	}
+	ret := mustLoadPurchaseReturn(t, d, rp.live.ID)
+	if !ret.VoidedAt.IsZero() || ret.Version != 3 || !ret.CreatedAt.Equal(rp.live.CreatedAt) || ret.Total != 20 {
+		t.Errorf("return = %+v, want it live at version 3 with its date and its 2 units at 10", ret)
+	}
+	if l := returnLineRow(t, d, rp.live.ID, 1); l != (storedReturnLine{quantity: 2, cause: "restore", version: 3}) {
+		t.Errorf("return line = %+v, want 2 live by a restore at version 3", l)
+	}
+	if got := mustLoadPurchaseReturn(t, d, rp.own.ID); !reflect.DeepEqual(got, rp.own) {
+		t.Errorf("return voided on its own = %+v, want %+v, still voided", got, rp.own)
+	}
+	if l := saleLine(t, d, rp.sale, 1); l != (storedLine{cost: 25, cause: "recost", version: 6}) {
+		t.Errorf("sale's line = %+v, want 25 by a recost at version 6", l)
+	}
+	if got := stockOf(t, d, 1); got != pv.Items[0].After {
+		t.Errorf("stock = %+v, want %+v as previewed", got, pv.Items[0].After)
+	}
+	if got, want := lastAction(t, d), (recordedAction{name: "purchase.restore", resource: "purchases", resourceID: rp.p1, version: 6}); got != want {
+		t.Errorf("action = %+v, want %+v", got, want)
+	}
+	wantEffects := []effect{
+		{name: "return.restored", resource: "returns", resourceID: rp.live.ID, version: 3},
+		{name: "cost.recosted", resource: "sales", resourceID: rp.sale, version: 6},
+	}
+	if got := actionEffects(t, d); !slices.Equal(got, wantEffects) {
+		t.Errorf("effects of the restore = %+v, want %+v", got, wantEffects)
+	}
+}
+
+func TestRestoreRefusesWhatRunsShortOnTheNetOfItsReturns(t *testing.T) {
+	d, p, _ := openStore(t)
+	rp := returnFirstPurchase(t, d)
+	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
+		t.Fatal(err)
+	}
+	// After the void P2's 5 all go to the sale of January 3, and a sale on
+	// January 4 takes 4, stored past what is held. The restore brings P1
+	// back at its net 3, not its 5: Q 8, 3 after the first sale and -1 after
+	// the later one.
+	xAt := jan(4, 0)
+	x := soldAt(t, d, xAt, soldLine{itemID: 1, quantity: 4, cost: 0})
+	before, purchase, live := returnEditWrites(t, d), mustLoad(t, d, rp.p1), mustLoadPurchaseReturn(t, d, rp.live.ID)
+
+	_, restoreErr := p.Restore(t.Context(), actor, rp.p1, 5)
+	_, previewErr := p.PreviewRestore(t.Context(), rp.p1, 5)
+	want := ShortfallError{ItemID: 1, At: time.UnixMilli(xAt), Stock: -1, DocumentKind: kindSale, DocumentID: x, LineNo: 1}
+	for name, err := range map[string]error{"Restore": restoreErr, "PreviewRestore": previewErr} {
+		se, ok := errors.AsType[*ShortfallError](err)
+		if !ok || !errors.Is(err, ErrNotEnoughStock) {
+			t.Fatalf("%s = %v, want a *ShortfallError", name, err)
+		}
+		if *se != want {
+			t.Errorf("%s shortfall = %+v, want %+v", name, *se, want)
+		}
+	}
+	if got := returnEditWrites(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: nothing", got, before)
+	}
+	if got := mustLoad(t, d, rp.p1); !reflect.DeepEqual(got, purchase) {
+		t.Errorf("purchase = %+v, want %+v as it was", got, purchase)
+	}
+	if got := mustLoadPurchaseReturn(t, d, rp.live.ID); !reflect.DeepEqual(got, live) {
+		t.Errorf("return = %+v, want %+v as it was", got, live)
+	}
+}
+
+func TestVoidAndRestoreAgainTakeTheReturnAlong(t *testing.T) {
+	d, p, _ := openStore(t)
+	rp := returnFirstPurchase(t, d)
+	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Restore(t.Context(), actor, rp.p1, 5); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each void and restore moves the sale between 10 and 25, as the first
+	// ones did, and records its own effect on the return.
+	steps := []struct {
+		name       string
+		do         func(id, version int64) (Purchase, error)
+		version    int64
+		wantLine   storedReturnLine
+		wantCost   int64
+		wantEffect string
+	}{
+		{
+			name:       "void",
+			do:         func(id, version int64) (Purchase, error) { return p.Void(t.Context(), actor, id, version) },
+			version:    6,
+			wantLine:   storedReturnLine{quantity: 2, cause: "void", version: 4, isRemoved: true},
+			wantCost:   10,
+			wantEffect: "return.voided",
+		},
+		{
+			name:       "restore",
+			do:         func(id, version int64) (Purchase, error) { return p.Restore(t.Context(), actor, id, version) },
+			version:    7,
+			wantLine:   storedReturnLine{quantity: 2, cause: "restore", version: 5},
+			wantCost:   25,
+			wantEffect: "return.restored",
+		},
+	}
+	for _, step := range steps {
+		got, err := step.do(rp.p1, step.version)
+		if err != nil {
+			t.Fatalf("%s = %v", step.name, err)
+		}
+		if l := got.Lines[0]; l.Returned != 2 {
+			t.Errorf("after the %s, line = %+v, want 2 returned", step.name, l)
+		}
+		if l := returnLineRow(t, d, rp.live.ID, 1); l != step.wantLine {
+			t.Errorf("after the %s, return line = %+v, want %+v", step.name, l, step.wantLine)
+		}
+		recost := step.version + 1
+		if l := saleLine(t, d, rp.sale, 1); l != (storedLine{cost: step.wantCost, cause: "recost", version: recost}) {
+			t.Errorf("after the %s, sale's line = %+v, want %d at version %d", step.name, l, step.wantCost, recost)
+		}
+		wantEffects := []effect{
+			{name: step.wantEffect, resource: "returns", resourceID: rp.live.ID, version: step.wantLine.version},
+			{name: "cost.recosted", resource: "sales", resourceID: rp.sale, version: recost},
+		}
+		if got := actionEffects(t, d); !slices.Equal(got, wantEffects) {
+			t.Errorf("effects of the %s = %+v, want %+v", step.name, got, wantEffects)
+		}
+	}
+	if got := mustLoadPurchaseReturn(t, d, rp.own.ID); !reflect.DeepEqual(got, rp.own) {
+		t.Errorf("return voided on its own = %+v, want %+v, still voided", got, rp.own)
+	}
+}
+
+func TestReturnsVoidedWithPurchaseNamesOnlyWhatItsVoidVoided(t *testing.T) {
+	d, p, _ := openStore(t)
+	rp := returnFirstPurchase(t, d)
+	r := NewPurchaseReturns(d)
+
+	got, err := p.ReturnsVoidedWithPurchase(t.Context(), rp.p1)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("ReturnsVoidedWithPurchase of a live purchase = %v, %v, want none", got, err)
+	}
+
+	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
+		t.Fatal(err)
+	}
+	// Both voids carry the same time, as two voids inside one millisecond do.
+	if _, err := d.ExecContext(t.Context(), "UPDATE purchase_returns SET version = version + 1, voided_at = (SELECT voided_at FROM purchase_returns WHERE id = ?) WHERE id = ?", rp.live.ID, rp.own.ID); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := mustLoadPurchaseReturn(t, d, rp.own.ID), mustLoadPurchaseReturn(t, d, rp.live.ID); !a.VoidedAt.Equal(b.VoidedAt) {
+		t.Fatalf("voided at %v and %v, want them equal", a.VoidedAt, b.VoidedAt)
+	}
+	got, err = p.ReturnsVoidedWithPurchase(t.Context(), rp.p1)
+	if err != nil || !slices.Equal(got, []int64{rp.live.ID}) {
+		t.Errorf("ReturnsVoidedWithPurchase = %v, %v, want [%d]: not the one voided on its own", got, err, rp.live.ID)
+	}
+
+	// After a restore the purchase is live, and the second void, which finds
+	// the return already voided on its own, voided no return.
+	if _, err := p.Restore(t.Context(), actor, rp.p1, 5); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.ReturnsVoidedWithPurchase(t.Context(), rp.p1)
+	if err != nil || len(got) != 0 {
+		t.Errorf("ReturnsVoidedWithPurchase after a restore = %v, %v, want none", got, err)
+	}
+	if _, err := r.Void(t.Context(), actor, rp.live.ID, mustLoadPurchaseReturn(t, d, rp.live.ID).Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Void(t.Context(), actor, rp.p1, mustLoad(t, d, rp.p1).Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.ReturnsVoidedWithPurchase(t.Context(), rp.p1)
+	if err != nil || len(got) != 0 {
+		t.Errorf("ReturnsVoidedWithPurchase after a second void = %v, %v, want none: the first void's return is not the second's", got, err)
+	}
+}

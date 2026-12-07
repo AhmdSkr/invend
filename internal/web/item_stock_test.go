@@ -233,6 +233,8 @@ func TestMovementRowsNameAndLinkTheirDocument(t *testing.T) {
 	}{
 		{"purchase", ledger.LedgerRow{Kind: "purchase", DocumentID: 17, Quantity: 3}, "Purchase #0017", "/purchases/17", "+3", "in"},
 		{"sale", ledger.LedgerRow{Kind: "sale", DocumentID: 4, Quantity: -2}, "Sale #0004", "/sales/4", "-2", "out"},
+		{"refund", ledger.LedgerRow{Kind: "refund", DocumentID: 3, ParentID: 7, Quantity: 1}, "Refund #0003", "/sales/7/refunds/3", "+1", "in"},
+		{"return", ledger.LedgerRow{Kind: "return", DocumentID: 3, ParentID: 7, Quantity: -1}, "Return #0003", "/purchases/7/returns/3", "-1", "out"},
 		{"a kind with no page", ledger.LedgerRow{Kind: "waste", DocumentID: 4, Quantity: -1}, "Waste 4", "", "-1", ""},
 	}
 	for _, tt := range tests {
@@ -242,6 +244,66 @@ func TestMovementRowsNameAndLinkTheirDocument(t *testing.T) {
 				t.Errorf("got %q %q %q %q, want %q %q %q %q", got.Label, got.Path, got.Quantity, got.Tone, tt.label, tt.path, tt.quantity, tt.tone)
 			}
 		})
+	}
+}
+
+func TestMovementRowsCarryTheUnitPriceOfARefundAndTheUnitCostOfAReturn(t *testing.T) {
+	price, cost := int64(1500), int64(1100)
+	tests := []struct {
+		name string
+		row  ledger.LedgerRow
+		want int64
+	}{
+		{"refund", ledger.LedgerRow{Kind: "refund", DocumentID: 3, ParentID: 7, Quantity: 1, UnitPrice: &price}, price},
+		{"return", ledger.LedgerRow{Kind: "return", DocumentID: 3, ParentID: 7, Quantity: -1, UnitCost: &cost}, cost},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := movementRows([]ledger.LedgerRow{tt.row})[0]
+			if got.PerUnit == nil || *got.PerUnit != tt.want {
+				t.Errorf("per unit = %v, want %d", got.PerUnit, tt.want)
+			}
+		})
+	}
+}
+
+func TestTheItemLedgerShowsARefundWithItsPriceAndALinkAndNoCost(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp, _, sales := s.workedExample(t)
+	made := s.refund(t, sales[0].ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+
+	body := s.do(t, http.MethodGet, itemPath(lamp.ID), nil, root).Body.String()
+	for _, want := range []string{
+		fmt.Sprintf(`<a href="/sales/%d/refunds/%d" class="link link-primary font-semibold">Refund #%04d</a>`, sales[0].ID, made.ID, made.ID),
+		`<td class="text-right tabular-nums"><span class="font-medium text-info">&#43;1</span>&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">pcs</bdi></span></td>`,
+		`<bdi>$</bdi>&nbsp;15.00</td>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the item page is missing %q", want)
+		}
+	}
+	for _, cost := range []string{"21.14", "31.72", "22.29"} {
+		if strings.Contains(body, cost) {
+			t.Errorf("the item page shows what sold goods cost: %s", cost)
+		}
+	}
+}
+
+func TestTheItemLedgerShowsAReturnWithItsCostAndALink(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	purchases, _, second, _ := s.returnedPurchases(t)
+
+	body := s.do(t, http.MethodGet, itemPath(1), nil, root).Body.String()
+	for _, want := range []string{
+		fmt.Sprintf(`<a href="/purchases/%d/returns/%d" class="link link-primary font-semibold">Return #%04d</a>`, purchases[1].ID, second.ID, second.ID),
+		`<td class="text-right tabular-nums"><span class="font-medium text-success">-1</span>&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">pcs</bdi></span></td>`,
+		`<bdi>$</bdi>&nbsp;11.00</td>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the item page is missing %q", want)
+		}
 	}
 }
 

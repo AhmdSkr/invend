@@ -133,6 +133,52 @@ func TestASaleRestoreThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	}
 }
 
+func TestASaleRestoreListsItsRefundsAndRestoresThem(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, _, sales := s.workedExample(t)
+	last := sales[len(sales)-1]
+	made := s.refund(t, last.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	voided := s.mustVoidSale(t, last.ID, s.mustGetSale(t, last.ID).Version)
+	actions := s.actionCount(t)
+
+	t.Run("the receipt's dialog says its refunds are restored too", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, salePath(last.ID), nil, root).Body.String()
+		wantConfirmDialog(t, body, confirmDialog{
+			id: "confirm-restore", trigger: "Restore", title: "Restore sale #0003", says: "Its refunds are restored too.",
+			action: "/sales/3/restore", confirm: "btn-primary",
+		})
+	})
+	t.Run("a restore that re-costs nothing still asks, listing the refund", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, saleRestorePath(last.ID), voidForm(voided.Version), root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST = %d: %s", rec.Code, body)
+		}
+		for _, want := range []string{
+			"Restore sale #0003 · Invend", "Restoring this sale also restores 1 refund.", "Refunds restored",
+			`href="/sales/3/refunds/1" class="link">Refund #0001</a>`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the confirmation is missing %q", want)
+			}
+		}
+		if strings.Contains(body, "Sales re-costed") {
+			t.Error("the confirmation lists re-costed sales though none are")
+		}
+		if s.actionCount(t) != actions || s.mustGetSale(t, last.ID).VoidedAt.IsZero() {
+			t.Fatal("asking to confirm wrote something")
+		}
+	})
+	t.Run("confirming restores the sale and its refund", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, saleRestorePath(last.ID), confirmed(voidForm(voided.Version)), root), salePath(last.ID))
+		body := s.do(t, http.MethodGet, refundPath(last.ID, made.ID), nil, root).Body.String()
+		if strings.Contains(body, "Voided") || !strings.Contains(body, `<a href="/sales/3/refunds/1/edit" class="btn btn-sm">Edit</a>`) {
+			t.Errorf("the refund's page is still voided: %s", plainText(body))
+		}
+	})
+}
+
 func TestAStaleSaleRestoreIsRefused(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)

@@ -1,0 +1,25 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{/* This block sits in the head: besides the scripts it links the print
+     stylesheet, for 80 mm paper, and for 58 mm paper the override that goes
+     after it, as a sale's receipt does. */}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script><link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* The page of one refund: its sale, its date, who made it and its note,
+     then the lines it holds and their total. A voided refund still shows the
+     lines it held, with the total as it held them, and says whether its sale's
+     void voided it. While the refund and its sale are live it offers Edit and
+     Void; Void is confirmed in a modal <dialog> as on a sale's receipt. It
+     prints as a sale's receipt does, headed "Invend" and "Refund" with its
+     number, naming its sale, with no footer. It never shows a cost. */}}
+<div class="receipt-page">
+<div class="breadcrumbs text-sm mb-2 no-print">
+  <ul>
+    <li><a href="/sales">Sales</a></li>
+    <li><a href="{{.Receipt.SalePath}}">Sale {{.Receipt.SaleNumber}}</a></li>
+    <li>Refund {{.Receipt.Number}}</li>
+  </ul>
+</div>
+{{template "refund-receipt" .Receipt}}
+</div>
+{{end}}

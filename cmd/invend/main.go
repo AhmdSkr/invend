@@ -195,31 +195,35 @@ func runServer(cfg config.Config, logger *slog.Logger, stop <-chan os.Signal) (s
 	cur, items := catalog.NewCurrency(database), catalog.NewItems(database)
 	purchases, sales := ledger.NewPurchases(database), ledger.NewSales(database)
 	site, err := web.Routes(context.Background(), web.Options{
-		Check:          database.Check,
-		Users:          users,
-		Sessions:       auth.NewSessions(database),
-		Tokens:         tokens,
-		Currency:       cur,
-		Items:          items,
-		Purchases:      purchases,
-		Sales:          sales,
-		Audit:          audit.NewLog(database),
-		TrustedProxies: cfg.TrustedProxies,
-		Logger:         logger,
+		Check:           database.Check,
+		Users:           users,
+		Sessions:        auth.NewSessions(database),
+		Tokens:          tokens,
+		Currency:        cur,
+		Items:           items,
+		Purchases:       purchases,
+		Sales:           sales,
+		Refunds:         ledger.NewRefunds(database),
+		PurchaseReturns: ledger.NewPurchaseReturns(database),
+		Audit:           audit.NewLog(database),
+		TrustedProxies:  cfg.TrustedProxies,
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, err
 	}
 	routes := mount(site, api.Handler(api.Options{
-		Users:          users,
-		Tokens:         tokens,
-		Items:          items,
-		Currency:       cur,
-		Purchases:      purchases,
-		Sales:          sales,
-		Audit:          audit.NewLog(database),
-		Logger:         logger,
-		TrustedProxies: cfg.TrustedProxies,
+		Users:           users,
+		Tokens:          tokens,
+		Items:           items,
+		Currency:        cur,
+		Purchases:       purchases,
+		Sales:           sales,
+		Refunds:         ledger.NewRefunds(database),
+		PurchaseReturns: ledger.NewPurchaseReturns(database),
+		Audit:           audit.NewLog(database),
+		Logger:          logger,
+		TrustedProxies:  cfg.TrustedProxies,
 	}))
 
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))

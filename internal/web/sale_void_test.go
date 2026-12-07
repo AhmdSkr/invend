@@ -155,3 +155,49 @@ func TestAVoidThatTakesStockOverItsLimitIsRefused(t *testing.T) {
 		t.Error("a refused void wrote something")
 	}
 }
+
+func TestASaleVoidListsItsRefundsAndVoidsThem(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, _, sales := s.workedExample(t)
+	last := sales[len(sales)-1]
+	made := s.refund(t, last.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	version := s.mustGetSale(t, last.ID).Version
+	actions := s.actionCount(t)
+
+	t.Run("the receipt's dialog says its refunds are voided too", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, salePath(last.ID), nil, root).Body.String()
+		wantConfirmDialog(t, body, confirmDialog{
+			id: "confirm-void", trigger: "Void", title: "Void sale #0003", says: "Its refunds are voided too.",
+			action: "/sales/3/void", confirm: "btn-error",
+		})
+	})
+	t.Run("a void that re-costs nothing still asks, listing the refund", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, saleVoidPath(last.ID), voidForm(version), root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST = %d: %s", rec.Code, body)
+		}
+		for _, want := range []string{
+			"Void sale #0003 · Invend", "Voiding this sale also voids 1 refund.", "Refunds voided",
+			`href="/sales/3/refunds/1" class="link">Refund #0001</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the confirmation is missing %q", want)
+			}
+		}
+		if strings.Contains(body, "Sales re-costed") {
+			t.Error("the confirmation lists re-costed sales though none are")
+		}
+		if s.actionCount(t) != actions || !s.mustGetSale(t, last.ID).VoidedAt.IsZero() {
+			t.Fatal("asking to confirm wrote something")
+		}
+	})
+	t.Run("confirming voids the sale and its refund", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, saleVoidPath(last.ID), confirmed(voidForm(version)), root), salePath(last.ID))
+		body := s.do(t, http.MethodGet, refundPath(last.ID, made.ID), nil, root).Body.String()
+		if !strings.Contains(plainText(body), "Voided with its sale Sale #0003") {
+			t.Errorf("the refund's page does not say it was voided with its sale: %s", plainText(body))
+		}
+	})
+}

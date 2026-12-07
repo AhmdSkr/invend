@@ -159,14 +159,18 @@ func (p purchasesPage) BadgeRow() filterBadges {
 	return filterBadges{Badges: p.Badges(), ClearHref: purchasesPath}
 }
 
-// purchasePage is the receipt of one purchase. Is58 says it is laid out for
-// 58 mm paper rather than 80 mm. Toasts say why a change to it was refused.
+// purchasePage is the receipt of one purchase. Returns are the returns made of
+// it, voided ones included. VoidedReturns are the IDs of those its void voided
+// with it. Is58 says it is laid out for 58 mm paper rather than 80 mm. Toasts
+// say why a change to it was refused.
 type purchasePage struct {
 	viewer
 	prices
-	Purchase ledger.Purchase
-	Is58     bool
-	Toasts   []toast
+	Purchase      ledger.Purchase
+	Returns       []ledger.PurchaseReturnRow
+	VoidedReturns []int64
+	Is58          bool
+	Toasts        []toast
 }
 
 func (purchasePage) templateName() string { return "purchase" }
@@ -178,16 +182,20 @@ func (p purchasePage) IsVoided() bool { return !p.Purchase.VoidedAt.IsZero() }
 
 // Receipt is the live receipt, as the receipt partial draws it.
 func (p purchasePage) Receipt() purchaseReceipt {
-	return purchaseReceipt{prices: p.prices, Purchase: p.Purchase}
+	return purchaseReceipt{prices: p.prices, Purchase: p.Purchase, Returns: p.Returns, VoidedReturns: p.VoidedReturns}
 }
 
 // purchaseReceipt is a purchase's receipt as the receipt partial draws it.
 // Version is the past version it shows, 0 for the live receipt, which alone
-// leads to the history and offers changes.
+// leads to the history and offers changes. Returns are the purchase's returns,
+// listed on the live receipt, and VoidedReturns the IDs of those its void
+// voided with it.
 type purchaseReceipt struct {
 	prices
-	Purchase ledger.Purchase
-	Version  int64
+	Purchase      ledger.Purchase
+	Returns       []ledger.PurchaseReturnRow
+	VoidedReturns []int64
+	Version       int64
 }
 
 // IsLive says this is the live receipt rather than a past version's.
@@ -210,13 +218,60 @@ func (p purchaseReceipt) Lines() []ledger.Line {
 	return lines
 }
 
-// Total is what the lines the receipt shows cost, as shown.
-func (p purchaseReceipt) Total() *shownPrice {
+// totalAmount is what the lines the receipt shows cost, in minor units.
+func (p purchaseReceipt) totalAmount() int64 {
 	var total int64
 	for _, l := range p.Lines() {
 		total += l.Quantity * l.UnitCost
 	}
-	return p.Money(total)
+	return total
+}
+
+// Total is what the lines the receipt shows cost, as shown.
+func (p purchaseReceipt) Total() *shownPrice { return p.Money(p.totalAmount()) }
+
+// returnedAmount is what the lines the receipt shows have had returned: each
+// line's returned units times its unit cost, in minor units.
+func (p purchaseReceipt) returnedAmount() int64 {
+	var returned int64
+	for _, l := range p.Lines() {
+		returned += l.Returned * l.UnitCost
+	}
+	return returned
+}
+
+// HasLiveReturns says the purchase has a return that is not voided, which its
+// void voids with it.
+func (p purchaseReceipt) HasLiveReturns() bool {
+	return slices.ContainsFunc(p.Returns, func(r ledger.PurchaseReturnRow) bool { return r.VoidedAt.IsZero() })
+}
+
+// HasRestorableReturns says the voided purchase has a return its void voided
+// with it, which its restore restores.
+func (p purchaseReceipt) HasRestorableReturns() bool { return len(p.VoidedReturns) > 0 }
+
+// HasReturns says some unit of the lines the receipt shows was returned.
+func (p purchaseReceipt) HasReturns() bool {
+	return slices.ContainsFunc(p.Lines(), func(l ledger.Line) bool { return l.Returned > 0 })
+}
+
+// Returned is the money returned of the purchase, as shown.
+func (p purchaseReceipt) Returned() *shownPrice { return p.Money(p.returnedAmount()) }
+
+// Net is the purchase's total less what was returned, as shown.
+func (p purchaseReceipt) Net() *shownPrice { return p.Money(p.totalAmount() - p.returnedAmount()) }
+
+// NetUnits is how many units of the line were bought and not returned.
+func (purchaseReceipt) NetUnits(l ledger.Line) int64 { return l.Quantity - l.Returned }
+
+// ReturnPath and ReturnNumber are the page of a return and its name, as the
+// return's own page words them.
+func (purchaseReceipt) ReturnPath(row ledger.PurchaseReturnRow) string {
+	return purchaseReturnPath(row.PurchaseID, row.ID)
+}
+
+func (purchaseReceipt) ReturnNumber(row ledger.PurchaseReturnRow) string {
+	return "Return " + returnNumber(row.ID)
 }
 
 // liveLines are the lines of p not removed, in line order.
@@ -403,6 +458,16 @@ func (s *site) showPurchase(w http.ResponseWriter, r *http.Request) {
 	if p.prices, _, err = s.readPrices(r.Context()); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if p.Returns, err = s.purchaseReturns.ListForPurchase(r.Context(), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !purchase.VoidedAt.IsZero() {
+		if p.VoidedReturns, err = s.purchases.ReturnsVoidedWithPurchase(r.Context(), id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	who, _ := userFrom(r.Context())
 	if re, ok := s.refusals.takeForPage(w, r, who.session.ID, refusalOn(purchasePath(id))); ok {

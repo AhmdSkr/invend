@@ -3,8 +3,8 @@
 // with no database and no I/O.
 //
 // Every number is a whole number of the currency's minor unit (or of units, for
-// quantities). The steps, in order, for one incoming line (1 to 3) and one
-// outgoing line (4 and 5):
+// quantities). The steps, in order, for one incoming line (1 to 3), one
+// outgoing line (4 and 5) and one refund line (6 and 7):
 //
 //  1. The line's cost is quantity x unit cost, checked for overflow and
 //     refused over MaxLineValue (LineCost).
@@ -16,7 +16,15 @@
 //     exactly V. A quantity over Q is refused (TakeOutgoing).
 //  5. The new Q is Q - quantity and the new V is V - the line's cost
 //     (TakeOutgoing).
-//  6. The average, for display only, is V divided by Q in minor units,
+//  6. A refund brings back units of one sale line. Its cost is its share of
+//     the sale's cost: with the refunds of that sale counted up in order, it
+//     is cost x refunded so far / sold, less the same for the refunds before
+//     it, each rounded half up once. Refunding all that was sold costs
+//     exactly the sale's cost. More in total than was sold is refused
+//     (RefundShare).
+//  7. The new Q is Q + quantity, refused over MaxQuantity, and the new V is
+//     V + the refund's cost, refused over MaxValue (AddRefunded).
+//  8. The average, for display only, is V divided by Q in minor units,
 //     rounded half up (Average). It is never stored.
 //
 // Arithmetic never wraps: where a result does not fit, the answer is an error.
@@ -52,6 +60,8 @@ var (
 	ErrValueLimit      = errors.New("the value on hand would be over its limit")
 	ErrInvalidValue    = errors.New("a value on hand is not negative")
 	ErrNotEnoughStock  = errors.New("the quantity is more than is on hand")
+	ErrRefundTooMany   = errors.New("the refunded units are more than were sold")
+	ErrRefundTarget    = errors.New("a refund names a sale row before it")
 )
 
 // Stock is what an item has on hand: Quantity (Q) units, worth Value (V) in
@@ -141,7 +151,69 @@ func TakeOutgoing(s Stock, quantity int64) (Stock, int64, error) {
 	return Stock{Quantity: s.Quantity - quantity, Value: s.Value - cost}, cost, nil
 }
 
-// Average is step 6: the cost of one unit on hand, V divided by Q, in minor
+// RefundShare is step 6: the cost of refunding quantity units of a sale line
+// that sold soldQuantity units for cost, when refundedBefore of them were
+// already refunded. The shares of one sale's refunds add up to cost x
+// refunded / soldQuantity rounded half up, and to exactly cost when all are
+// refunded. A quantity or soldQuantity below 1, or a negative refundedBefore,
+// is refused (ErrInvalidQuantity), as is a negative cost (ErrInvalidValue)
+// and a total refunded over soldQuantity (ErrRefundTooMany).
+func RefundShare(soldQuantity, cost, refundedBefore, quantity int64) (int64, error) {
+	if quantity < 1 {
+		return 0, fmt.Errorf("%w: got %d", ErrInvalidQuantity, quantity)
+	}
+	if soldQuantity < 1 {
+		return 0, fmt.Errorf("%w: got %d sold", ErrInvalidQuantity, soldQuantity)
+	}
+	if refundedBefore < 0 {
+		return 0, fmt.Errorf("%w: got %d refunded before", ErrInvalidQuantity, refundedBefore)
+	}
+	if cost < 0 {
+		return 0, fmt.Errorf("%w: got %d", ErrInvalidValue, cost)
+	}
+	refundedAfter, ok := addChecked(refundedBefore, quantity)
+	if !ok || refundedAfter > soldQuantity {
+		return 0, fmt.Errorf("%w: %d refunded and %d more is over %d sold", ErrRefundTooMany, refundedBefore, quantity, soldQuantity)
+	}
+
+	// Each total is at most cost, since it is never more than soldQuantity
+	// units, so both fit; the check is kept all the same.
+	before, okBefore := mulDivRound(refundedBefore, cost, soldQuantity)
+	after, okAfter := mulDivRound(refundedAfter, cost, soldQuantity)
+	if !okBefore || !okAfter {
+		return 0, fmt.Errorf("%w: %d x %d / %d does not fit", ErrLineValueLimit, refundedAfter, cost, soldQuantity)
+	}
+	// Rounding never lowers a larger total, so after is never below before.
+	return after - before, nil
+}
+
+// AddRefunded takes quantity refunded units back into stock s at share, the
+// refund's cost from RefundShare, running step 7. A quantity below 1 is
+// refused (ErrInvalidQuantity), as is a negative share (ErrInvalidValue), a
+// new quantity over MaxQuantity (ErrQuantityLimit) and a new value over
+// MaxValue (ErrValueLimit). On any error s comes back unchanged.
+func AddRefunded(s Stock, share, quantity int64) (Stock, error) {
+	if quantity < 1 {
+		return s, fmt.Errorf("%w: got %d", ErrInvalidQuantity, quantity)
+	}
+	if share < 0 {
+		return s, fmt.Errorf("%w: got %d", ErrInvalidValue, share)
+	}
+
+	// Step 7: the new Q, then the new V.
+	newQuantity, ok := addChecked(s.Quantity, quantity)
+	if !ok || newQuantity > MaxQuantity {
+		return s, fmt.Errorf("%w: %d on hand and %d more is over %d", ErrQuantityLimit, s.Quantity, quantity, MaxQuantity)
+	}
+	newValue, ok := addChecked(s.Value, share)
+	if !ok || newValue > MaxValue {
+		return s, fmt.Errorf("%w: %d on hand and %d more is over %d", ErrValueLimit, s.Value, share, MaxValue)
+	}
+
+	return Stock{Quantity: newQuantity, Value: newValue}, nil
+}
+
+// Average is step 8: the cost of one unit on hand, V divided by Q, in minor
 // units rounded half up. It is for display only. With no stock (Q is 0) there
 // is no average, and ok is false.
 func Average(s Stock) (minor int64, ok bool) {

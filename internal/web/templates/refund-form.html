@@ -1,0 +1,76 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}{{if .NamesTime}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* The form that refunds some of a sale's goods: one row for each live line
+     of the sale, with how many units are left to refund and a number to ask
+     for, from 0 up to that, and an optional note. A line with nothing left,
+     or of an archived item, takes none: its input is disabled and it says
+     why. The form needs no script. It sends a quantity for each line, named
+     after the line, and a key made when the page was drawn, so sending it
+     twice records one refund. A refused form comes back with what was sent,
+     each refused line saying why. */}}
+<div class="mx-auto w-full max-w-3xl">
+<div class="breadcrumbs text-sm mb-5">
+  <ul>
+    <li><a href="/sales">Sales</a></li>
+    {{if .IsNew}}
+    <li><a href="{{.CancelPath}}">Sale {{.SaleNumber}}</a></li>
+    <li>New refund</li>
+    {{else}}
+    <li><a href="{{.SalePath}}">Sale {{.SaleNumber}}</a></li>
+    <li><a href="{{.CancelPath}}">Refund {{.RefundNumber}}</a></li>
+    <li>Edit</li>
+    {{end}}
+  </ul>
+</div>
+
+<form method="post" action="{{.Action}}" class="flex flex-col gap-4">
+  {{if .IsNew}}<input type="hidden" name="key" value="{{.Key}}">{{else}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
+
+  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="refund-lines-title">
+    <div class="p-4 border-b border-base-300">
+      <h2 id="refund-lines-title" class="font-semibold">Units to refund</h2>
+      {{with .Reason "lines"}}<p role="alert" class="text-sm text-error">{{.}}</p>{{end}}
+    </div>
+    <ul>
+      {{range .Lines}}
+      <li class="flex justify-between gap-4 p-4 border-b border-base-300" data-refund-line>
+        <div class="min-w-0 wrap-anywhere">
+          <label for="{{.Field}}" class="block">
+            <span class="block font-mono"><bdi dir="auto">{{.SKU}}</bdi></span>
+            <bdi dir="auto">{{.Name}}</bdi>
+          </label>
+          {{if .CanTake}}
+          <p class="text-xs text-base-content/60">{{.Left}}{{template "unit" .Unit}} left to refund</p>
+          {{else}}
+          <p class="text-xs text-base-content/60">{{.WhyNone}}</p>
+          {{end}}
+          {{with .Reason}}<p class="text-xs text-error" data-line-reason>{{template "message" .}}</p>{{end}}
+        </div>
+        <input type="number" id="{{.Field}}" name="{{.Field}}" value="{{.Quantity}}" min="0" max="{{.Left}}" inputmode="numeric" autocomplete="off"{{if not .CanTake}}{{if .IsFixed}} readonly{{else}} disabled{{end}}{{end}}
+               class="input input-sm w-20 text-right tabular-nums{{if .Reason}} input-error{{end}}"{{if .Reason}} aria-invalid="true"{{end}}>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+
+  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="refund-details-title">
+    <div class="card-body gap-4">
+      <h2 id="refund-details-title" class="card-title text-base">Details</h2>
+      <fieldset class="fieldset">
+        <label for="note" class="fieldset-legend">Note</label>
+        <textarea id="note" name="note" rows="2" maxlength="500" placeholder="Why the goods came back"
+                  class="textarea w-full max-h-48 resize-y overflow-y-auto{{if .Reason "note"}} textarea-error{{end}}"{{if .Reason "note"}} aria-invalid="true" aria-describedby="note-error"{{end}}>{{.Note}}</textarea>
+        {{with .Reason "note"}}<p id="note-error" class="text-xs text-error">{{.}}</p>{{end}}
+      </fieldset>
+    </div>
+  </section>
+
+  <div class="flex flex-col gap-2">
+    <button type="submit" class="btn btn-primary btn-lg w-full">{{if .IsNew}}Save refund{{else}}Save changes{{end}}</button>
+    <a href="{{.CancelPath}}" class="btn btn-ghost w-full">Cancel</a>
+  </div>
+</form>
+</div>
+{{end}}

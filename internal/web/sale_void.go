@@ -23,9 +23,9 @@ func saleVoidPath(id int64) string {
 }
 
 // voidSale voids the sale at the version its receipt was read at, and goes
-// back to the receipt. A void that re-costs later sales is first shown as a
-// confirmation step, which sends the version again with confirm=1 to void
-// it.
+// back to the receipt. A void that re-costs later sales or voids refunds is
+// first shown as a confirmation step, which sends the version again with
+// confirm=1 to void it.
 func (s *site) voidSale(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.saleID(w, r)
 	if !ok {
@@ -45,7 +45,7 @@ func (s *site) voidSale(w http.ResponseWriter, r *http.Request) {
 			s.refuseSaleVoid(w, r, id, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if len(preview.Sales) > 0 || len(preview.Refunds) > 0 {
 			c := purchaseConfirmPage{
 				SaleID: id,
 				IsVoid: true,

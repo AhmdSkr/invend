@@ -259,16 +259,18 @@ func TestHealthGivesTheCheckADeadline(t *testing.T) {
 
 // testSite is the routes over a fresh database, with the log kept.
 type testSite struct {
-	h         http.Handler
-	site      *site
-	db        *db.DB
-	sessions  *auth.Sessions
-	tokens    *auth.Tokens
-	currency  *catalog.Currency
-	items     *catalog.Items
-	purchases *ledger.Purchases
-	sales     *ledger.Sales
-	logs      *bytes.Buffer
+	h               http.Handler
+	site            *site
+	db              *db.DB
+	sessions        *auth.Sessions
+	tokens          *auth.Tokens
+	currency        *catalog.Currency
+	items           *catalog.Items
+	purchases       *ledger.Purchases
+	sales           *ledger.Sales
+	refunds         *ledger.Refunds
+	purchaseReturns *ledger.PurchaseReturns
+	logs            *bytes.Buffer
 }
 
 func newSite(t *testing.T) *testSite {
@@ -281,33 +283,38 @@ func siteOver(t *testing.T, d *db.DB) *testSite {
 	t.Helper()
 	var logs bytes.Buffer
 	sessions, tokens, cur, items := auth.NewSessions(d), auth.NewTokens(d), catalog.NewCurrency(d), catalog.NewItems(d)
-	purchases, sales := ledger.NewPurchases(d), ledger.NewSales(d)
+	purchases, sales, refunds := ledger.NewPurchases(d), ledger.NewSales(d), ledger.NewRefunds(d)
+	purchaseReturns := ledger.NewPurchaseReturns(d)
 	st, err := buildSite(t.Context(), Options{
-		Check:     d.Check,
-		Users:     auth.NewUsers(d),
-		Sessions:  sessions,
-		Tokens:    tokens,
-		Currency:  cur,
-		Items:     items,
-		Purchases: purchases,
-		Sales:     sales,
-		Audit:     audit.NewLog(d),
-		Logger:    slog.New(slog.NewTextHandler(&logs, nil)),
+		Check:           d.Check,
+		Users:           auth.NewUsers(d),
+		Sessions:        sessions,
+		Tokens:          tokens,
+		Currency:        cur,
+		Items:           items,
+		Purchases:       purchases,
+		Sales:           sales,
+		Refunds:         refunds,
+		PurchaseReturns: purchaseReturns,
+		Audit:           audit.NewLog(d),
+		Logger:          slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	if err != nil {
 		t.Fatalf("buildSite: %v", err)
 	}
 	return &testSite{
-		h:         st.handler(),
-		site:      st,
-		db:        d,
-		sessions:  sessions,
-		tokens:    tokens,
-		currency:  cur,
-		items:     items,
-		purchases: purchases,
-		sales:     sales,
-		logs:      &logs,
+		h:               st.handler(),
+		site:            st,
+		db:              d,
+		sessions:        sessions,
+		tokens:          tokens,
+		currency:        cur,
+		items:           items,
+		purchases:       purchases,
+		sales:           sales,
+		refunds:         refunds,
+		purchaseReturns: purchaseReturns,
+		logs:            &logs,
 	}
 }
 

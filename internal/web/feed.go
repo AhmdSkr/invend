@@ -346,6 +346,10 @@ func entryRef(c sentenceCtx) *feedRef {
 			ref.Text = e.Resource + " " + purchaseNumber(e.ResourceID)
 		case "sales":
 			ref.Text = e.Resource + " " + saleNumber(e.ResourceID)
+		case "refunds":
+			ref.Text = e.Resource + " " + refundNumber(e.ResourceID)
+		case "returns":
+			ref.Text = e.Resource + " " + returnNumber(e.ResourceID)
 		}
 		ref.Href = "/audit?" + url.Values{"resource": {e.Resource}, "resource_id": {id}}.Encode()
 		return ref
@@ -684,6 +688,12 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
 		}
 	},
+	"refund.create": refundSentence(" created refund "),
+	"refund.edit":   refundSentence(" edited refund "),
+	"refund.void":   refundSentence(" voided refund "),
+	"return.create": returnSentence(" created return "),
+	"return.edit":   returnSentence(" edited return "),
+	"return.void":   returnSentence(" voided return "),
 	"currency.update": func(sentenceCtx) []sentencePart {
 		return []sentencePart{{Text: " changed the "}, {Text: "currency", Href: "/currency"}}
 	},
@@ -715,6 +725,52 @@ func userSentence(verb string) func(c sentenceCtx) []sentencePart {
 		return []sentencePart{{Text: " " + verb + " user "}, userObject(c, c.entry.ResourceID)}
 	}
 }
+
+// saleRefundedEffect is the effect an action on a refund records on the sale
+// it refunds.
+const saleRefundedEffect = "sale.refunded"
+
+// refundSentence is the sentence of an action on a refund: text, then the
+// refund's number, linked to its page. The page is under the refund's sale,
+// which the action's own effect on that sale names, so the link costs no
+// further read. An action whose effects do not name it links nowhere.
+func refundSentence(text string) func(c sentenceCtx) []sentencePart {
+	return func(c sentenceCtx) []sentencePart {
+		number := sentencePart{Text: refundNumber(c.entry.ResourceID), Mono: true}
+		for _, ef := range c.entry.Effects {
+			if ef.Name == saleRefundedEffect && ef.Resource == "sales" {
+				number.Href = refundPath(ef.ResourceID, c.entry.ResourceID)
+				break
+			}
+		}
+		return []sentencePart{{Text: text}, number}
+	}
+}
+
+// purchaseReturnedEffect is the effect an action on a purchase return records
+// on the purchase it sends goods back from.
+const purchaseReturnedEffect = "purchase.returned"
+
+// returnSentence is the sentence of an action on a purchase return: text,
+// then the return's number, linked to its page. The page is under the return's
+// purchase, which the action's own effect on that purchase names, so the link
+// costs no further read. An action whose effects do not name it links nowhere.
+func returnSentence(text string) func(c sentenceCtx) []sentencePart {
+	return func(c sentenceCtx) []sentencePart {
+		number := sentencePart{Text: returnNumber(c.entry.ResourceID), Mono: true}
+		for _, ef := range c.entry.Effects {
+			if ef.Name == purchaseReturnedEffect && ef.Resource == "purchases" {
+				number.Href = purchaseReturnPath(ef.ResourceID, c.entry.ResourceID)
+				break
+			}
+		}
+		return []sentencePart{{Text: text}, number}
+	}
+}
+
+// returnNumber is how a purchase return is named: its ID padded to four
+// digits, as a purchase's number is.
+func returnNumber(id int64) string { return fmt.Sprintf("#%04d", id) }
 
 // saleNumber is how a sale is named: its ID padded to four digits, as a
 // purchase's number is.

@@ -61,7 +61,7 @@ func TestMigratingToRestoreKeepsLinesHistoryViewsAndTriggers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := db.Open(t.Context(), path)
+	d, err := db.OpenWith(t.Context(), path, migrationsThrough(t, "0005_restore.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

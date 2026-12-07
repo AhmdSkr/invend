@@ -56,11 +56,38 @@ type purchaseBody struct {
 // purchaseLineBody is one line of a purchase; money is a decimal string in
 // the stored currency.
 type purchaseLineBody struct {
-	LineNo   int64  `json:"line_no"`
-	ItemID   int64  `json:"item_id"`
-	Quantity int64  `json:"quantity"`
+	LineNo   int64 `json:"line_no"`
+	ItemID   int64 `json:"item_id"`
+	Quantity int64 `json:"quantity"`
+	// Returned is how many of Quantity live returns send back.
+	Returned int64  `json:"returned"`
 	UnitCost string `json:"unit_cost"`
 	LineCost string `json:"line_cost"`
+}
+
+// purchaseWithReturnsBody is a purchase as a read of it shows it: the purchase
+// and the returns made of it, which are only read and are never part of what an
+// edit sends.
+type purchaseWithReturnsBody struct {
+	purchaseBody
+	Returns []purchaseReturnInBriefBody `json:"returns"`
+}
+
+// purchaseReturnInBriefBody is a return of a purchase in brief: its version and
+// the units it sends back of each purchase line. A voided return shows the
+// lines it held.
+type purchaseReturnInBriefBody struct {
+	ID       int64                           `json:"id"`
+	Version  int64                           `json:"version"`
+	VoidedAt *string                         `json:"voided_at"`
+	Lines    []purchaseReturnInBriefLineBody `json:"lines"`
+}
+
+// purchaseReturnInBriefLineBody is units sent back of the purchase line
+// PurchaseLineNo.
+type purchaseReturnInBriefLineBody struct {
+	PurchaseLineNo int64 `json:"purchase_line_no"`
+	Quantity       int64 `json:"quantity"`
 }
 
 // purchaseRowBody is a purchase as a list shows it, without its lines.
@@ -219,7 +246,8 @@ func (a *api) writePurchase(w http.ResponseWriter, r *http.Request, purchase led
 	return writeJSON(w, body)
 }
 
-// getPurchase answers one purchase with its ETag.
+// getPurchase answers one purchase with its ETag and its returns. The returns are
+// listed in one read and each one's lines are read with one read of its own.
 func (a *api) getPurchase(w http.ResponseWriter, r *http.Request) error {
 	id, ok := itemID(r)
 	if !ok {
@@ -233,8 +261,39 @@ func (a *api) getPurchase(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	returns, err := a.purchaseReturnsOf(r.Context(), id)
+	if err != nil {
+		return err
+	}
 	w.Header().Set("ETag", etag(purchase.Version))
-	return writeJSON(w, body)
+	return writeJSON(w, purchaseWithReturnsBody{purchaseBody: body, Returns: returns})
+}
+
+// purchaseReturnsOf shows the returns of the purchase purchaseID, voided ones
+// included, oldest first.
+func (a *api) purchaseReturnsOf(ctx context.Context, purchaseID int64) ([]purchaseReturnInBriefBody, error) {
+	rows, err := a.o.PurchaseReturns.ListForPurchase(ctx, purchaseID)
+	if err != nil {
+		return nil, purchaseReturnProblem(err)
+	}
+	bodies := make([]purchaseReturnInBriefBody, 0, len(rows))
+	for _, row := range rows {
+		ret, err := a.o.PurchaseReturns.Get(ctx, row.ID)
+		if err != nil {
+			return nil, purchaseReturnProblem(err)
+		}
+		body := purchaseReturnInBriefBody{
+			ID:       ret.ID,
+			Version:  ret.Version,
+			VoidedAt: optionalTimestamp(ret.VoidedAt),
+			Lines:    []purchaseReturnInBriefLineBody{},
+		}
+		for _, l := range shownPurchaseReturnLines(ret) {
+			body.Lines = append(body.Lines, purchaseReturnInBriefLineBody{PurchaseLineNo: l.PurchaseLineNo, Quantity: l.Quantity})
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies, nil
 }
 
 // listPurchases pages through the purchases, newest first, filtered by q,
@@ -449,7 +508,7 @@ func newPurchaseBody(p ledger.Purchase, cur *currency.Currency) (purchaseBody, e
 		if err != nil {
 			return purchaseBody{}, fmt.Errorf("cost line %d of purchase %d: %w", l.LineNo, p.ID, err)
 		}
-		line := purchaseLineBody{LineNo: l.LineNo, ItemID: l.ItemID, Quantity: l.Quantity}
+		line := purchaseLineBody{LineNo: l.LineNo, ItemID: l.ItemID, Quantity: l.Quantity, Returned: l.Returned}
 		if line.UnitCost, err = formatMoney(cur, l.UnitCost); err != nil {
 			return purchaseBody{}, err
 		}

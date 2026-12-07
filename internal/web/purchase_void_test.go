@@ -197,3 +197,49 @@ func TestAVoidedReceiptShowsTheLinesItHeldBeforeTheVoid(t *testing.T) {
 		}
 	})
 }
+
+func TestAPurchaseVoidListsItsReturnsAndVoidsThem(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "10.00")}})
+	made := s.returnGoods(t, p.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+	version := s.mustGetPurchase(t, p.ID).Version
+	actions := s.actionCount(t)
+
+	t.Run("the receipt's dialog says its returns are voided too", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, purchasePath(p.ID), nil, root).Body.String()
+		wantConfirmDialog(t, body, confirmDialog{
+			id: "confirm-void", trigger: "Void", title: "Void purchase #0001", says: "Its returns are voided too.",
+			action: "/purchases/1/void", confirm: "btn-error",
+		})
+	})
+	t.Run("a void that re-costs nothing still asks, listing the return", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, purchaseVoidPath(p.ID), voidForm(version), root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST = %d: %s", rec.Code, body)
+		}
+		for _, want := range []string{
+			"Void purchase #0001 · Invend", "Voiding this purchase also voids 1 return.", "Returns voided",
+			`href="/purchases/1/returns/1" class="link">Return #0001</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the confirmation is missing %q", want)
+			}
+		}
+		if strings.Contains(body, "Sales re-costed") {
+			t.Error("the confirmation lists re-costed sales though none are")
+		}
+		if s.actionCount(t) != actions || !s.mustGetPurchase(t, p.ID).VoidedAt.IsZero() {
+			t.Fatal("asking to confirm wrote something")
+		}
+	})
+	t.Run("confirming voids the purchase and its return", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, purchaseVoidPath(p.ID), confirmed(voidForm(version)), root), purchasePath(p.ID))
+		body := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, made.ID), nil, root).Body.String()
+		if !strings.Contains(plainText(body), "Voided with its purchase Purchase #0001") {
+			t.Errorf("the return's page does not say it was voided with its purchase: %s", plainText(body))
+		}
+	})
+}

@@ -388,6 +388,79 @@ func TestSaleEditRefusesAMissingStaleVoidedOrBadSale(t *testing.T) {
 	}
 }
 
+func TestSaleEditRefusesALineBelowWhatIsRefunded(t *testing.T) {
+	quantityBelow := FieldError{Field: "lines/0/quantity", Reason: "this line has 2 refunded; a quantity is at least 2"}
+	removedB := FieldError{Field: "lines", Reason: "item B has 1 refunded; void its refunds before removing it"}
+	tests := []struct {
+		name       string
+		lines      []NewSaleLine
+		wantFields []FieldError
+	}{
+		{
+			name:       "a quantity below what is refunded",
+			lines:      []NewSaleLine{sell(1, 1, "15.00"), sell(2, 2, "15.00")},
+			wantFields: []FieldError{quantityBelow},
+		},
+		{
+			name:       "a line with a live refund removed",
+			lines:      []NewSaleLine{sell(1, 3, "15.00")},
+			wantFields: []FieldError{removedB},
+		},
+		{
+			name:       "every such line named together",
+			lines:      []NewSaleLine{sell(1, 1, "15.00")},
+			wantFields: []FieldError{quantityBelow, removedB},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, s, r, sale := refundShop(t)
+			mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2}, NewRefundLine{SaleLineNo: 2, Quantity: 1})
+			before, stored := saleEditWrites(t, d), mustLoadSale(t, d, sale.ID)
+			in := editSale(2, tt.lines...)
+
+			_, editErr := s.Edit(t.Context(), actor, sale.ID, in)
+			_, previewErr := s.PreviewEdit(t.Context(), sale.ID, in)
+			for name, err := range map[string]error{"Edit": editErr, "PreviewEdit": previewErr} {
+				ve, ok := errors.AsType[*ValidationError](err)
+				if !ok {
+					t.Fatalf("%s = %v, want a *ValidationError", name, err)
+				}
+				if !slices.Equal(ve.Fields, tt.wantFields) {
+					t.Errorf("%s fields = %+v, want %+v", name, ve.Fields, tt.wantFields)
+				}
+			}
+			if got := saleEditWrites(t, d); got != before {
+				t.Errorf("writes = %+v, want %+v: nothing", got, before)
+			}
+			if got := mustLoadSale(t, d, sale.ID); !reflect.DeepEqual(got, stored) {
+				t.Errorf("sale = %+v, want %+v as it was", got, stored)
+			}
+		})
+	}
+}
+
+func TestSaleEditKeepsALineAtWhatIsRefundedAndRemovesOneWhoseRefundsAreVoided(t *testing.T) {
+	_, s, r, sale := refundShop(t)
+	mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	ofB := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 2, Quantity: 1})
+	if _, err := r.Void(t.Context(), actor, ofB.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	// The sale is at version 4: one for each refund and one for the void.
+	got, err := s.Edit(t.Context(), actor, sale.ID, editSale(4, sell(1, 2, "15.00")))
+	if err != nil {
+		t.Fatalf("Edit = %v", err)
+	}
+	if l := got.Lines[0]; l.Quantity != 2 || l.Refunded != 2 || l.Version != 5 {
+		t.Errorf("line 1 = %+v, want 2 units, all refunded, at version 5", l)
+	}
+	if l := got.Lines[1]; l.RemovedAt.IsZero() || l.Cause != "edit" || l.Refunded != 0 {
+		t.Errorf("line 2 = %+v, want it removed by the edit, nothing refunded", l)
+	}
+}
+
 func TestSaleEditRefusesEveryTouchedLineOfAnArchivedItem(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -236,6 +236,82 @@ func TestEditRefusesAMissingStaleVoidedOrBadPurchase(t *testing.T) {
 	}
 }
 
+func TestEditRefusesALineBelowWhatIsReturned(t *testing.T) {
+	quantityBelow := FieldError{Field: "lines/0/quantity", Reason: "this line has 2 returned; a quantity is at least 2"}
+	removedB := FieldError{Field: "lines", Reason: "item B has 1 returned; void its returns before removing it"}
+	tests := []struct {
+		name       string
+		lines      []NewLine
+		wantFields []FieldError
+	}{
+		{
+			name:       "a quantity below what is returned",
+			lines:      []NewLine{buy(1, 1, "10.00"), buy(2, 5, "10.00")},
+			wantFields: []FieldError{quantityBelow},
+		},
+		{
+			name:       "a line with a live return removed",
+			lines:      []NewLine{buy(1, 5, "10.00")},
+			wantFields: []FieldError{removedB},
+		},
+		{
+			name:       "every such line named together",
+			lines:      []NewLine{buy(1, 1, "10.00")},
+			wantFields: []FieldError{quantityBelow, removedB},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, r, id := returnShop(t)
+			p := NewPurchases(d)
+			mustReturn(t, r, id, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2}, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})
+			before, stored := editWrites(t, d), mustLoad(t, d, id)
+			// The purchase is at version 2: one for the return.
+			in := edit(2, tt.lines...)
+
+			_, editErr := p.Edit(t.Context(), actor, id, in)
+			_, previewErr := p.PreviewEdit(t.Context(), id, in)
+			for name, err := range map[string]error{"Edit": editErr, "PreviewEdit": previewErr} {
+				ve, ok := errors.AsType[*ValidationError](err)
+				if !ok {
+					t.Fatalf("%s = %v, want a *ValidationError", name, err)
+				}
+				if !slices.Equal(ve.Fields, tt.wantFields) {
+					t.Errorf("%s fields = %+v, want %+v", name, ve.Fields, tt.wantFields)
+				}
+			}
+			if got := editWrites(t, d); got != before {
+				t.Errorf("writes = %+v, want %+v: nothing", got, before)
+			}
+			if got := mustLoad(t, d, id); !reflect.DeepEqual(got, stored) {
+				t.Errorf("purchase = %+v, want %+v as it was", got, stored)
+			}
+		})
+	}
+}
+
+func TestEditKeepsALineAtWhatIsReturnedAndRemovesOneWhoseReturnsAreVoided(t *testing.T) {
+	d, r, id := returnShop(t)
+	p := NewPurchases(d)
+	mustReturn(t, r, id, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+	ofB := mustReturn(t, r, id, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})
+	if _, err := r.Void(t.Context(), actor, ofB.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	// The purchase is at version 4: one for each return and one for the void.
+	got, err := p.Edit(t.Context(), actor, id, edit(4, buy(1, 2, "10.00")))
+	if err != nil {
+		t.Fatalf("Edit = %v", err)
+	}
+	if l := got.Lines[0]; l.Quantity != 2 || l.Returned != 2 || l.Version != 5 {
+		t.Errorf("line 1 = %+v, want 2 units, all returned, at version 5", l)
+	}
+	if l := got.Lines[1]; l.RemovedAt.IsZero() || l.Cause != "edit" || l.Returned != 0 {
+		t.Errorf("line 2 = %+v, want it removed by the edit, nothing returned", l)
+	}
+}
+
 func TestEditRefusesEveryTouchedLineOfAnArchivedItem(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -10,8 +10,10 @@ import (
 )
 
 // purchaseVersionBody is a purchase as one version held it, with the action
-// that made that version and what it changed. RecostBy is always null: only
-// a sale is re-costed. It holds no address, session or token.
+// that made that version and what it changed. A version made by the void or the
+// restore of the purchase of a return, or by a return, has no action of its
+// own: RecostBy names the action that made it, and is null for any other
+// version. It holds no address, session or token.
 type purchaseVersionBody struct {
 	purchaseBody
 	Action   *versionActionBody  `json:"action"`

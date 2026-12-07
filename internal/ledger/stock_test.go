@@ -3,6 +3,7 @@ package ledger
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -441,5 +442,144 @@ func TestLedgerSumsEqualTheStockAfterPurchasesAndSales(t *testing.T) {
 	}
 	if got := stockOf(t, d, 1).Quantity; got != 2 {
 		t.Errorf("item 1 holds %d, want 2", got)
+	}
+}
+
+// refundReturnShop buys 3 at 10.00 and 4 at 11.00 of item 1, sells 2, 3 and 2
+// of it at 15.00, refunds 2 of the second sale before the third is made, and
+// returns 1 of the first purchase. In the corrected view the documents are
+// dated one day apart in that order. It returns the store, the two purchases,
+// the sales, the refund and the return.
+func refundReturnShop(t *testing.T) (*Purchases, []int64, []int64, Refund, PurchaseReturn) {
+	t.Helper()
+	d, p, s := openStore(t)
+	bought := []int64{
+		mustBuy(t, p, buy(1, 3, "10.00")),
+		mustBuy(t, p, buy(1, 4, "11.00")),
+	}
+	sold := []int64{
+		mustSell(t, s, sell(1, 2, "15.00")).ID,
+		mustSell(t, s, sell(1, 3, "15.00")).ID,
+	}
+	refund, _, err := NewRefunds(d).Create(t.Context(), actor, "", refundOf(sold[1], 1, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sold = append(sold, mustSell(t, s, sell(1, 2, "15.00")).ID)
+	back, _, err := NewPurchaseReturns(d).Create(t.Context(), actor, "", returnOf(bought[0], 1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(n int) time.Time { return time.Date(2026, 3, n, 0, 0, 0, 0, time.UTC) }
+	for i, id := range bought {
+		setCreated(t, d, id, day(1+i))
+	}
+	for i, id := range sold {
+		setSaleCreated(t, d, id, day([]int{3, 4, 6}[i]))
+	}
+	exec(t, d, "UPDATE refunds SET created_at = ?, version = version + 1 WHERE id = ?", day(5).UnixMilli(), refund.ID)
+	exec(t, d, "UPDATE purchase_returns SET created_at = ?, version = version + 1 WHERE id = ?", day(7).UnixMilli(), back.ID)
+	return p, bought, sold, refund, back
+}
+
+func TestLedgerRowsShowARefundAndAReturnWithTheirParentAndPriceOrCost(t *testing.T) {
+	p, bought, sold, refund, back := refundReturnShop(t)
+
+	rows, total, err := p.LedgerRows(t.Context(), 1, Corrected, 0, 10)
+	if err != nil || total != 7 || len(rows) != 7 {
+		t.Fatalf("LedgerRows = %d rows of %d, %v; want 7", len(rows), total, err)
+	}
+	wantKinds := []string{"return", "sale", "refund", "sale", "sale", "purchase", "purchase"}
+	wantBalances := []int64{1, 2, 4, 2, 5, 7, 3}
+	for i, r := range rows {
+		if r.Kind != wantKinds[i] || r.Balance != wantBalances[i] {
+			t.Errorf("row %d = %s balance %d, want %s balance %d", i, r.Kind, r.Balance, wantKinds[i], wantBalances[i])
+		}
+	}
+	returned, refunded := rows[0], rows[2]
+	if returned.DocumentID != back.ID || returned.Quantity != -1 || returned.ParentID != bought[0] ||
+		returned.UnitCost == nil || *returned.UnitCost != 1000 || returned.UnitPrice != nil {
+		t.Errorf("return row = %+v (cost %v, price %v), want -1 of purchase %d at a cost of 1000 and no price",
+			returned, returned.UnitCost, returned.UnitPrice, bought[0])
+	}
+	if refunded.DocumentID != refund.ID || refunded.Quantity != 2 || refunded.ParentID != sold[1] ||
+		refunded.UnitPrice == nil || *refunded.UnitPrice != 1500 || refunded.UnitCost != nil {
+		t.Errorf("refund row = %+v (cost %v, price %v), want +2 of sale %d at a price of 1500 and no cost",
+			refunded, refunded.UnitCost, refunded.UnitPrice, sold[1])
+	}
+	for _, r := range slices.Concat(rows[1:2], rows[3:]) {
+		if r.ParentID != 0 {
+			t.Errorf("%s row has parent %d, want none", r.Kind, r.ParentID)
+		}
+		if r.Kind == "sale" && (r.UnitCost != nil || r.UnitPrice == nil || *r.UnitPrice != 1500) {
+			t.Errorf("sale row = %+v (cost %v, price %v), want a price of 1500 and no cost", r, r.UnitCost, r.UnitPrice)
+		}
+		if r.Kind == "purchase" && (r.UnitPrice != nil || r.UnitCost == nil) {
+			t.Errorf("purchase row = %+v (cost %v, price %v), want a cost and no price", r, r.UnitCost, r.UnitPrice)
+		}
+	}
+	if got := stockOf(t, p.db, 1).Quantity; got != rows[0].Balance {
+		t.Errorf("newest balance = %d, want the stock, %d", rows[0].Balance, got)
+	}
+
+	for _, size := range []int{1, 2, 3, 7} {
+		var byOffset, byCursor []LedgerRow
+		for offset := 0; ; offset += size {
+			page, _, err := p.LedgerRows(t.Context(), 1, Corrected, offset, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			byOffset = append(byOffset, page...)
+		}
+		after := LedgerCursor{}
+		for {
+			page, err := p.LedgerRowsAfter(t.Context(), 1, Corrected, after, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			byCursor = append(byCursor, page...)
+			after = CursorOf(page[len(page)-1])
+		}
+		if !reflect.DeepEqual(byOffset, rows) || !reflect.DeepEqual(byCursor, rows) {
+			t.Errorf("pages of %d: by offset %+v, by cursor %+v; want %+v", size, byOffset, byCursor, rows)
+		}
+	}
+}
+
+func TestLedgerRecordedShowsAVoidedRefundsReversalWithTheSameParentAndPrice(t *testing.T) {
+	d, p, s := openStore(t)
+	mustBuy(t, p, buy(1, 5, "10.00"))
+	sold := mustSell(t, s, sell(1, 3, "15.00"))
+	refunds := NewRefunds(d)
+	refund, _, err := refunds.Create(t.Context(), actor, "", refundOf(sold.ID, 1, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := refunds.Void(t.Context(), actor, refund.ID, refund.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, _, err := p.LedgerRows(t.Context(), 1, Recorded, 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var quantities []int64
+	for _, r := range rows {
+		if r.Kind != "refund" {
+			continue
+		}
+		quantities = append(quantities, r.Quantity)
+		if r.DocumentID != refund.ID || r.ParentID != sold.ID || r.UnitPrice == nil || *r.UnitPrice != 1500 {
+			t.Errorf("refund row = %+v (price %v), want refund %d of sale %d at a price of 1500", r, r.UnitPrice, refund.ID, sold.ID)
+		}
+	}
+	if !reflect.DeepEqual(quantities, []int64{-2, 2}) {
+		t.Errorf("refund rows have quantities %v, want the reversal -2 then the refund +2", quantities)
 	}
 }

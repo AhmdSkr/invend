@@ -52,11 +52,36 @@ type saleBody struct {
 // saleLineBody is one line of a sale; money is a decimal string in the
 // stored currency.
 type saleLineBody struct {
-	LineNo    int64  `json:"line_no"`
-	ItemID    int64  `json:"item_id"`
-	Quantity  int64  `json:"quantity"`
+	LineNo   int64 `json:"line_no"`
+	ItemID   int64 `json:"item_id"`
+	Quantity int64 `json:"quantity"`
+	// Refunded is how many of Quantity live refunds bring back.
+	Refunded  int64  `json:"refunded"`
 	UnitPrice string `json:"unit_price"`
 	LineTotal string `json:"line_total"`
+}
+
+// saleWithRefundsBody is a sale as a read of it shows it: the sale and the
+// refunds made of it, which are only read and are never part of what an edit
+// sends.
+type saleWithRefundsBody struct {
+	saleBody
+	Refunds []saleRefundBody `json:"refunds"`
+}
+
+// saleRefundBody is a refund of a sale in brief: its version and the units
+// it brings back of each sale line. A voided refund shows the lines it held.
+type saleRefundBody struct {
+	ID       int64                `json:"id"`
+	Version  int64                `json:"version"`
+	VoidedAt *string              `json:"voided_at"`
+	Lines    []saleRefundLineBody `json:"lines"`
+}
+
+// saleRefundLineBody is units brought back of the sale line SaleLineNo.
+type saleRefundLineBody struct {
+	SaleLineNo int64 `json:"sale_line_no"`
+	Quantity   int64 `json:"quantity"`
 }
 
 // saleRowBody is a sale as a list shows it, without its lines.
@@ -189,7 +214,8 @@ func (a *api) writeSale(w http.ResponseWriter, r *http.Request, sale ledger.Sale
 	return writeJSON(w, body)
 }
 
-// getSale answers one sale with its ETag.
+// getSale answers one sale with its ETag and its refunds. The refunds are
+// listed in one read and each one's lines are read with one read of its own.
 func (a *api) getSale(w http.ResponseWriter, r *http.Request) error {
 	id, ok := itemID(r)
 	if !ok {
@@ -203,8 +229,39 @@ func (a *api) getSale(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	refunds, err := a.saleRefunds(r.Context(), id)
+	if err != nil {
+		return err
+	}
 	w.Header().Set("ETag", etag(sale.Version))
-	return writeJSON(w, body)
+	return writeJSON(w, saleWithRefundsBody{saleBody: body, Refunds: refunds})
+}
+
+// saleRefunds shows the refunds of the sale saleID, voided ones included,
+// oldest first.
+func (a *api) saleRefunds(ctx context.Context, saleID int64) ([]saleRefundBody, error) {
+	rows, err := a.o.Refunds.ListForSale(ctx, saleID)
+	if err != nil {
+		return nil, refundProblem(err)
+	}
+	bodies := make([]saleRefundBody, 0, len(rows))
+	for _, row := range rows {
+		refund, err := a.o.Refunds.Get(ctx, row.ID)
+		if err != nil {
+			return nil, refundProblem(err)
+		}
+		body := saleRefundBody{
+			ID:       refund.ID,
+			Version:  refund.Version,
+			VoidedAt: optionalTimestamp(refund.VoidedAt),
+			Lines:    []saleRefundLineBody{},
+		}
+		for _, l := range shownRefundLines(refund) {
+			body.Lines = append(body.Lines, saleRefundLineBody{SaleLineNo: l.SaleLineNo, Quantity: l.Quantity})
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies, nil
 }
 
 // listSales pages through the sales, newest first, filtered by q, item,
@@ -319,7 +376,7 @@ func newSaleBody(s ledger.Sale, cur *currency.Currency) (saleBody, error) {
 		if err != nil {
 			return saleBody{}, fmt.Errorf("total line %d of sale %d: %w", l.LineNo, s.ID, err)
 		}
-		line := saleLineBody{LineNo: l.LineNo, ItemID: l.ItemID, Quantity: l.Quantity}
+		line := saleLineBody{LineNo: l.LineNo, ItemID: l.ItemID, Quantity: l.Quantity, Refunded: l.Refunded}
 		if line.UnitPrice, err = formatMoney(cur, l.UnitPrice); err != nil {
 			return saleBody{}, err
 		}

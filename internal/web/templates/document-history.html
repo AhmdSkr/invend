@@ -2,14 +2,15 @@
 {{define "bar-title"}}{{.Doc.Plural}}{{end}}
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script>{{end}}
 {{define "content"}}
-{{/* One purchase's or sale's versions, newest first: who made each and
+{{/* One purchase's, sale's, refund's or return's versions, newest first: who made each and
      how, or the purchase whose re-costing made it, when, and what it
      changed. Where they were is never shown, nor what a sale's goods
      cost. */}}
 <div class="breadcrumbs text-sm mb-2">
   <ul>
     <li><a href="{{.Doc.ListHref}}">{{.Doc.Plural}}</a></li>
-    <li><a href="{{.Doc.Href}}">{{.Doc.Number}}</a></li>
+    {{with .Doc.Parent}}<li><a href="{{.Href}}">{{.Label}} {{.Number}}</a></li>{{end}}
+    <li><a href="{{.Doc.Href}}">{{.Doc.Crumb}}</a></li>
     <li>History</li>
   </ul>
 </div>

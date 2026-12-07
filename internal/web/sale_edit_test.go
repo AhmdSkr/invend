@@ -459,3 +459,33 @@ func TestAVoidedSaleCannotBeEdited(t *testing.T) {
 		s.wantRefusedTo(t, rec, root, salePath(made.ID), saleVoidedEdit)
 	})
 }
+
+func TestASaleEditBelowWhatIsRefundedIsRefused(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp, sale := s.soldLamps(t)
+	s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	version := s.mustGetSale(t, sale.ID).Version
+
+	t.Run("the form is shown", func(t *testing.T) {
+		rec := s.do(t, http.MethodGet, saleEditPath(sale.ID), nil, root)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("a quantity under the refunded units is marked and nothing is written", func(t *testing.T) {
+		actions := s.actionCount(t)
+		rec := s.do(t, http.MethodPost, saleEditPath(sale.ID), saleEditForm(version, at(lamp, "1", "15.00")), root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("POST = %d, want 422: %s", rec.Code, body)
+		}
+		want := "This line has 2 refunded; a quantity is at least 2."
+		if got := lineReasons(body); len(got) != 1 || got[0] != want {
+			t.Errorf("the line says %q, want %q", got, want)
+		}
+		if s.actionCount(t) != actions || s.mustGetSale(t, sale.ID).Version != version {
+			t.Error("a refused edit wrote something")
+		}
+	})
+}

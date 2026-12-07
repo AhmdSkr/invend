@@ -21,14 +21,16 @@ import (
 
 // Options is what the API needs from the rest of the program.
 type Options struct {
-	Users     *auth.Users
-	Tokens    *auth.Tokens
-	Items     *catalog.Items
-	Currency  *catalog.Currency
-	Purchases *ledger.Purchases
-	Sales     *ledger.Sales
-	Audit     *audit.Log
-	Logger    *slog.Logger
+	Users           *auth.Users
+	Tokens          *auth.Tokens
+	Items           *catalog.Items
+	Currency        *catalog.Currency
+	Purchases       *ledger.Purchases
+	Sales           *ledger.Sales
+	Refunds         *ledger.Refunds
+	PurchaseReturns *ledger.PurchaseReturns
+	Audit           *audit.Log
+	Logger          *slog.Logger
 	// TrustedProxies are the proxies whose X-Forwarded-For names the client
 	// when a refused token is logged.
 	TrustedProxies []netip.Prefix
@@ -79,6 +81,8 @@ func (o Options) validate() error {
 		{"Currency", o.Currency == nil},
 		{"Purchases", o.Purchases == nil},
 		{"Sales", o.Sales == nil},
+		{"Refunds", o.Refunds == nil},
+		{"PurchaseReturns", o.PurchaseReturns == nil},
 		{"Audit", o.Audit == nil},
 		{"Logger", o.Logger == nil},
 	} {
@@ -116,6 +120,14 @@ func newAPI(o Options) *api {
 	a.handle("POST /api/v1/purchases/{id}/restore", route{}, a.restorePurchase)
 	a.handle("GET /api/v1/purchases/{id}/versions", route{}, a.listPurchaseVersions)
 	a.handle("GET /api/v1/purchases/{id}/versions/{n}", route{}, a.getPurchaseVersion)
+	a.handle("GET /api/v1/purchases/{id}/returns", route{}, a.listPurchaseReturnsOfPurchase)
+	a.handle("POST /api/v1/purchase-returns", route{}, a.createPurchaseReturn)
+	a.handle("GET /api/v1/purchase-returns", route{}, a.listPurchaseReturns)
+	a.handle("GET /api/v1/purchase-returns/{id}", route{}, a.getPurchaseReturn)
+	a.handle("PUT /api/v1/purchase-returns/{id}", route{}, a.putPurchaseReturn)
+	a.handle("POST /api/v1/purchase-returns/{id}/void", route{}, a.voidPurchaseReturn)
+	a.handle("GET /api/v1/purchase-returns/{id}/versions", route{}, a.listPurchaseReturnVersions)
+	a.handle("GET /api/v1/purchase-returns/{id}/versions/{n}", route{}, a.getPurchaseReturnVersion)
 	a.handle("POST /api/v1/sales", route{}, a.createSale)
 	a.handle("GET /api/v1/sales", route{}, a.listSales)
 	a.handle("GET /api/v1/sales/{id}", route{}, a.getSale)
@@ -124,6 +136,14 @@ func newAPI(o Options) *api {
 	a.handle("POST /api/v1/sales/{id}/restore", route{}, a.restoreSale)
 	a.handle("GET /api/v1/sales/{id}/versions", route{}, a.listSaleVersions)
 	a.handle("GET /api/v1/sales/{id}/versions/{n}", route{}, a.getSaleVersion)
+	a.handle("GET /api/v1/sales/{id}/refunds", route{}, a.listSaleRefunds)
+	a.handle("POST /api/v1/refunds", route{}, a.createRefund)
+	a.handle("GET /api/v1/refunds", route{}, a.listRefunds)
+	a.handle("GET /api/v1/refunds/{id}", route{}, a.getRefund)
+	a.handle("PUT /api/v1/refunds/{id}", route{}, a.putRefund)
+	a.handle("POST /api/v1/refunds/{id}/void", route{}, a.voidRefund)
+	a.handle("GET /api/v1/refunds/{id}/versions", route{}, a.listRefundVersions)
+	a.handle("GET /api/v1/refunds/{id}/versions/{n}", route{}, a.getRefundVersion)
 	a.handle("GET /api/v1/items/{id}/stock", route{}, a.getItemStock)
 	a.handle("GET /api/v1/items/{id}/ledger", route{}, a.listItemLedger)
 	a.handle("GET /api/v1/audit", route{isRootOnly: true}, a.listAudit)

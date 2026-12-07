@@ -2,7 +2,7 @@
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}
 {{define "content"}}
 {{/* The confirmation step of a change to a purchase or a sale that re-costs later
-     sales, an edit, a void or a restore: the sales it re-costs, each linked to its receipt with its cost
+     sales, an edit, a void, a restore, a new refund or a new return: the sales it re-costs, each linked to its receipt with its cost
      now and after, a page at a time, and the average cost of each item whose
      stock it changes, now and after ("none" with no stock). This is the only
      page that shows a sale's cost.
@@ -17,8 +17,10 @@
 <div class="breadcrumbs text-sm mb-5">
   <ul>
     <li><a href="{{.ListPath}}">{{.ListLabel}}</a></li>
+    {{if .RefundID}}<li><a href="{{.SalePath .SaleID}}">Sale {{.SaleNumber .SaleID}}</a></li>{{end}}
+    {{if .ReturnID}}<li><a href="{{.PurchasePath}}">Purchase {{.PurchaseNumber}}</a></li>{{end}}
     <li><a href="{{.DocPath}}">{{.Crumb}}</a></li>
-    <li>{{if .IsRestore}}Restore{{else if .IsVoid}}Void{{else}}Edit{{end}}</li>
+    <li>{{if .IsRestore}}Restore{{else if .IsVoid}}Void{{else if .IsRefund}}Refund{{else if .IsReturn}}Return{{else}}Edit{{end}}</li>
   </ul>
 </div>
 
@@ -26,9 +28,36 @@
   {{range .Sent}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
   <div role="alert" class="alert alert-warning">
     <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
-    <span>{{if .IsRestore}}Restoring this {{.Noun}}{{else if .IsVoid}}Voiding this {{.Noun}}{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.</span>
+    <span>{{if .AllSales}}{{if .IsRestore}}Restoring this {{.Noun}}{{else if .IsVoid}}Voiding this {{.Noun}}{{else if .IsRefund}}Saving this refund{{else if .IsReturn}}Saving this return{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.{{else if .Returns}}{{if .IsRestore}}Restoring{{else}}Voiding{{end}} this {{.Noun}} also {{if .IsRestore}}restores{{else}}voids{{end}} {{if eq (len .Returns) 1}}1 return{{else}}{{len .Returns}} returns{{end}}. Check them, then confirm.{{else}}{{if .IsRestore}}Restoring{{else}}Voiding{{end}} this {{.Noun}} also {{if .IsRestore}}restores{{else}}voids{{end}} {{if eq (len .Refunds) 1}}1 refund{{else}}{{len .Refunds}} refunds{{end}}. Check them, then confirm.{{end}}</span>
   </div>
 
+  {{if .Returns}}
+  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-returns-title">
+    <div class="p-4 border-b border-base-300">
+      <h2 id="confirm-returns-title" class="font-semibold">Returns {{if .IsRestore}}restored{{else}}voided{{end}}</h2>
+    </div>
+    <ul>
+      {{range .Returns}}
+      <li class="p-4 border-b border-base-300" data-confirm-return><a href="{{$.ReturnPath .}}" class="link">Return {{$.ReturnNumber .}}</a></li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+
+  {{if .Refunds}}
+  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-refunds-title">
+    <div class="p-4 border-b border-base-300">
+      <h2 id="confirm-refunds-title" class="font-semibold">Refunds {{if .IsRestore}}restored{{else}}voided{{end}}</h2>
+    </div>
+    <ul>
+      {{range .Refunds}}
+      <li class="p-4 border-b border-base-300" data-confirm-refund><a href="{{$.RefundPath .}}" class="link">Refund {{$.RefundNumber .}}</a></li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+
+  {{if .AllSales}}
   <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-sales-title">
     <div class="p-4 border-b border-base-300">
       <h2 id="confirm-sales-title" class="font-semibold">Sales re-costed</h2>
@@ -89,6 +118,7 @@
       </table>
     </div>
   </section>
+  {{end}}
 
   <div class="flex flex-wrap justify-end gap-2">
     {{if .IsRestore}}

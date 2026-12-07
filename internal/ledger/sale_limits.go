@@ -128,16 +128,9 @@ func replayItem(ctx context.Context, q db.Querier, itemID int64) (itemReplay, er
 	if err != nil {
 		return itemReplay{}, err
 	}
-	in := make([]costing.Row, 0, len(rows))
-	for _, r := range rows {
-		switch r.Kind {
-		case kindPurchase:
-			in = append(in, costing.Row{Incoming: true, Quantity: r.Quantity, UnitCost: r.UnitCost})
-		case kindSale:
-			in = append(in, costing.Row{Quantity: r.Quantity})
-		default:
-			return itemReplay{}, fmt.Errorf("replay item %d: unknown kind %q of document %d", itemID, r.Kind, r.DocumentID)
-		}
+	in, err := costingRows(itemID, rows)
+	if err != nil {
+		return itemReplay{}, err
 	}
 	res, err := costing.Replay(in)
 	if err != nil {

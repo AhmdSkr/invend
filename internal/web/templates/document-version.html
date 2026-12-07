@@ -4,7 +4,7 @@
      stylesheets, as the live receipt does. */}}
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script><link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{end}}
 {{define "content"}}
-{{/* One version of a purchase or a sale, read-only: its receipt as the
+{{/* One version of a purchase, a sale, a refund or a return, read-only: its receipt as the
      version held it, with no control that changes anything, then what the
      version changed. Only the receipt prints, saying which version it is. */}}
 {{$n := .Number}}
@@ -12,7 +12,8 @@
 <div class="breadcrumbs text-sm mb-2 no-print">
   <ul>
     <li><a href="{{.Doc.ListHref}}">{{.Doc.Plural}}</a></li>
-    <li><a href="{{.Doc.Href}}">{{.Doc.Number}}</a></li>
+    {{with .Doc.Parent}}<li><a href="{{.Href}}">{{.Label}} {{.Number}}</a></li>{{end}}
+    <li><a href="{{.Doc.Href}}">{{.Doc.Crumb}}</a></li>
     <li><a href="{{.Doc.HistoryHref}}">History</a></li>
     <li><span class="font-mono">v{{$n}}</span></li>
   </ul>
@@ -52,10 +53,12 @@
   </nav>
 </div>
 
-<div class="mb-6">
+{{if or .Purchase .Sale .Refund .Return}}<div class="mb-6">
 {{with .Purchase}}{{template "purchase-receipt" .}}{{end}}
 {{with .Sale}}{{template "sale-receipt" .}}{{end}}
-</div>
+{{with .Refund}}{{template "refund-receipt" .}}{{end}}
+{{with .Return}}{{template "return-receipt" .}}{{end}}
+</div>{{end}}
 
 <section class="card bg-base-100 border border-base-300 shadow-sm no-print" aria-label="Changes">
   <div class="card-body gap-2">

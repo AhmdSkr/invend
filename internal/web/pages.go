@@ -529,13 +529,14 @@ type movementRow struct {
 	// going out, empty for a kind with no colour.
 	Tone    string
 	Balance int64
-	// PerUnit is the unit cost of a purchase row or the unit price of a sale
-	// row; a sale's cost is never carried.
+	// PerUnit is the unit cost of a purchase or return row or the unit price
+	// of a sale or refund row; a sale's cost is never carried.
 	PerUnit *int64
 }
 
 // movementRows turns ledger rows into table rows. Purchases and sales link
-// to their receipts; any other kind is named plainly, with no link.
+// to their receipts, and refunds and returns to their pages under the sale or
+// purchase they belong to; any other kind is named plainly, with no link.
 func movementRows(rows []ledger.LedgerRow) []movementRow {
 	out := make([]movementRow, len(rows))
 	for i, r := range rows {
@@ -551,6 +552,15 @@ func movementRows(rows []ledger.LedgerRow) []movementRow {
 			path = salePath(r.DocumentID)
 			number = saleNumber(r.DocumentID)
 			perUnit = r.UnitPrice
+		case "refund":
+			tone = "in"
+			path = refundPath(r.ParentID, r.DocumentID)
+			number = refundNumber(r.DocumentID)
+			perUnit = r.UnitPrice
+		case "return":
+			tone = "out"
+			path = purchaseReturnPath(r.ParentID, r.DocumentID)
+			number = returnNumber(r.DocumentID)
 		}
 		if name != "" {
 			name = strings.ToUpper(name[:1]) + name[1:]

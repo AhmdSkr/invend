@@ -16,6 +16,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/costing"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/fieldcheck"
 )
 
 var (
@@ -41,10 +42,15 @@ type PurchaseEdit struct {
 }
 
 // Preview is what an edit would change: the sales it re-costs, by date and
-// then ID, and the stock of each item it touches, by SKU.
+// then ID, the stock of each item it touches, by SKU, the IDs of the refunds
+// a sale's void or restore would void or restore with it, and the IDs of the
+// returns a purchase's void or restore would void or restore with it, both
+// oldest first, which are none for any other change.
 type Preview struct {
-	Sales []PreviewSale
-	Items []PreviewItem
+	Sales   []PreviewSale
+	Items   []PreviewItem
+	Refunds []int64
+	Returns []int64
 }
 
 // PreviewSale is a sale an edit re-costs, dated At, with what its goods cost
@@ -69,14 +75,19 @@ type PreviewItem struct {
 
 // editPlan is an edit or a void written in its transaction but not yet
 // recorded: the purchase's ID, its new version, when it was written, in Unix
-// milliseconds, and the cascade of each item it touches, by item ID.
-// isChanged is false for an edit that changes nothing, which writes nothing.
+// milliseconds, and the cascade of each item it touches, by item ID. returns
+// are the returns of the purchase a void voids or a restore restores with
+// it, oldest first, at the versions written, and returnEffect the effect
+// recorded on each; an edit has none. isChanged is false for an edit that
+// changes nothing, which writes nothing.
 type editPlan struct {
-	isChanged bool
-	id        int64
-	version   int64
-	now       int64
-	plans     []cascadePlan
+	isChanged    bool
+	id           int64
+	version      int64
+	now          int64
+	plans        []cascadePlan
+	returns      []returnRows
+	returnEffect string
 }
 
 // lineEdit is how an edit treats one stored or requested line.
@@ -93,10 +104,12 @@ type lineEdit struct {
 //
 // It is refused in this order: ErrNoPurchase; ErrStale when in.Version is not
 // the purchase's current version; ErrVoided; then the purchase's values, as
-// Create checks them, in a *ValidationError. Lines are matched by item: a
-// requested item the purchase does not hold is added, a held item the request
-// leaves out is removed, and a kept line changes only when its quantity or
-// unit cost does. An added line that would need a line number past the last,
+// Create checks them, in a *ValidationError; then, in a *ValidationError,
+// each kept line whose quantity would be below what of it is returned, at its
+// quantity, and each removed line of which units are returned, at "lines".
+// Lines are matched by item: a requested item the purchase does not hold is
+// added, a held item the request leaves out is removed, and a kept line
+// changes only when its quantity or unit cost does. An added line that would need a line number past the last,
 // as a removed line keeps its number, is refused at "lines" in a
 // *ValidationError. Each line of an archived item that is changed, added or
 // removed is refused with an *ArchivedError, a removed one with Line -1. Then
@@ -155,14 +168,18 @@ func (s *Purchases) preview(ctx context.Context, plan func(*sql.Tx) (editPlan, e
 	if err != nil {
 		return Preview{}, err
 	}
+	for _, r := range p.returns {
+		pv.Returns = append(pv.Returns, r.id)
+	}
 	if err := tx.Rollback(); err != nil {
 		return Preview{}, err
 	}
 	return pv, nil
 }
 
-// record records the action name on the planned purchase at its new version
-// and writes the cascade of p in tx.
+// record records the action name on the planned purchase at its new version,
+// with p's returnEffect for each return voided or restored with it, and
+// writes the cascade of p in tx.
 func (p editPlan) record(ctx context.Context, tx *sql.Tx, who audit.Actor, name string) error {
 	rec, err := audit.Record(ctx, tx, who, audit.Action{
 		Name:       name,
@@ -172,6 +189,14 @@ func (p editPlan) record(ctx context.Context, tx *sql.Tx, who audit.Actor, name 
 	})
 	if err != nil {
 		return err
+	}
+	for _, r := range p.returns {
+		err := rec.VersionedEffect(ctx, tx, audit.VersionedEffect{
+			Effect: p.returnEffect, Resource: returnResource, ResourceID: r.id, Version: r.version,
+		})
+		if err != nil {
+			return fmt.Errorf("record %s of return %d: %w", p.returnEffect, r.id, err)
+		}
 	}
 	return applyCascade(ctx, tx, cascadeAction{Rec: rec, Now: p.now}, p.plans)
 }
@@ -208,6 +233,9 @@ func planEdit(ctx context.Context, tx *sql.Tx, id int64, in PurchaseEdit) (editP
 	}
 
 	changed, added, removed := diffLines(current.Lines, lines)
+	if err := refuseBelowReturned(changed, removed); err != nil {
+		return none, err
+	}
 	var lastLineNo int64
 	for _, l := range current.Lines {
 		lastLineNo = max(lastLineNo, l.LineNo)
@@ -330,6 +358,30 @@ func diffLines(stored []Line, requested []lineToStore) (changed, added, removed 
 		}
 	}
 	return changed, added, removed
+}
+
+// refuseBelowReturned refuses each changed line whose quantity would be
+// below what of it is returned, at its quantity, and each removed line of
+// which units are returned, at "lines", as the request does not hold it, all
+// together in a *ValidationError, or returns nil. What is returned of a line
+// is what its live return lines send back, so a line whose returns are all
+// voided is never refused here.
+func refuseBelowReturned(changed, removed []lineEdit) error {
+	fe := fieldcheck.Collector{Subject: validationSubject}
+	for _, e := range changed {
+		if e.line.quantity < e.stored.Returned {
+			returned := strconv.FormatInt(e.stored.Returned, 10)
+			fe.Add(linePath(e.index, "quantity"), errors.New(
+				"this line has "+returned+" returned; a quantity is at least "+returned))
+		}
+	}
+	for _, e := range removed {
+		if e.stored.Returned > 0 {
+			fe.Add("lines", errors.New("item "+e.stored.ItemSKU+" has "+strconv.FormatInt(e.stored.Returned, 10)+
+				" returned; void its returns before removing it"))
+		}
+	}
+	return fe.Err()
 }
 
 // refuseArchived returns an *ArchivedError for each changed, added or removed

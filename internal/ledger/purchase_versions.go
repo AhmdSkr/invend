@@ -26,11 +26,14 @@ var (
 // Total is theirs. LastChangedByID is the user of Action, 0 when it is nil.
 // Header lists the header fields the version changed and Lines the lines it
 // added, removed or changed, in line order; the first version changes no
-// field and adds every line. RecostBy is always nil: only a sale is
-// re-costed.
+// field and adds every line. A changed line shows its quantity, its returned
+// count and its unit cost where they change.
 type PurchaseVersion struct {
 	Purchase Purchase
 	Action   *catalog.VersionAction
+	// RecostBy names the return action that made a version no action of its
+	// own made, and is nil for any other version: a purchase is never
+	// re-costed.
 	RecostBy *RecostBy
 	Header   []FieldChange
 	Lines    []LineChange
@@ -160,10 +163,13 @@ type purchaseVersionRow struct {
 	prevVoided                                               sql.NullInt64
 	userID, at, madeByID                                     sql.NullInt64
 	via, action, madeByName                                  sql.NullString
+	byResource, byVia, byAction                              sql.NullString
+	byID, byVersion, byUserID, byAt                          sql.NullInt64
 	lineID, lineNo, itemID, quantity, returned, unitCost     sql.NullInt64
 	cause                                                    sql.NullString
 	lineVersion, removed, lineCreated, lineUpdated           sql.NullInt64
 	prevLineVersion, prevQuantity, prevUnitCost, prevRemoved sql.NullInt64
+	prevReturned                                             sql.NullInt64
 	itemSKU, itemName, itemUnit, currencyCode                sql.NullString
 	currencyExponent                                         sql.NullInt64
 }
@@ -173,9 +179,10 @@ func (r *purchaseVersionRow) scan(rows *sql.Rows) error {
 		&r.supplier, &r.reference, &r.note, &r.voided, &r.headerVersion, &r.created, &r.updated,
 		&r.prevHeaderVersion, &r.prevSupplier, &r.prevReference, &r.prevNote, &r.prevVoided,
 		&r.userID, &r.via, &r.at, &r.action, &r.madeByID, &r.madeByName,
+		&r.byResource, &r.byID, &r.byVersion, &r.byUserID, &r.byVia, &r.byAt, &r.byAction,
 		&r.lineID, &r.lineNo, &r.itemID, &r.quantity, &r.returned, &r.unitCost, &r.cause, &r.lineVersion, &r.removed,
 		&r.lineCreated, &r.lineUpdated,
-		&r.prevLineVersion, &r.prevQuantity, &r.prevUnitCost, &r.prevRemoved,
+		&r.prevLineVersion, &r.prevQuantity, &r.prevReturned, &r.prevUnitCost, &r.prevRemoved,
 		&r.itemSKU, &r.itemName, &r.itemUnit,
 		&r.currencyCode, &r.currencyExponent)
 }
@@ -196,6 +203,11 @@ func (r *purchaseVersionRow) version(id int64) PurchaseVersion {
 		Action:   versionAction(r.userID, r.via, r.action, r.at),
 		Header:   []FieldChange{},
 		Lines:    []LineChange{},
+	}
+	if by := versionAction(r.byUserID, r.byVia, r.byAction, r.byAt); by != nil {
+		v.RecostBy = &RecostBy{
+			Resource: r.byResource.String, ResourceID: r.byID.Int64, Version: r.byVersion.Int64, Action: *by,
+		}
 	}
 	if r.headerVersion != r.n {
 		return v
@@ -240,6 +252,7 @@ func (r *purchaseVersionRow) addLine(v *PurchaseVersion) error {
 	}
 	if c.Kind == LineChanged {
 		c.Fields = appendCount(c.Fields, "quantity", r.prevQuantity.Int64, r.quantity.Int64)
+		c.Fields = appendCount(c.Fields, "returned", r.prevReturned.Int64, r.returned.Int64)
 		fields, err := appendMoney(c.Fields, "unit_cost", r.prevUnitCost.Int64, r.unitCost.Int64,
 			currencyOf(r.currencyCode, r.currencyExponent))
 		if err != nil {

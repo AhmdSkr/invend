@@ -21,8 +21,11 @@ const (
 // currency is set, which the store's triggers rule out.
 var errNoCurrency = errors.New("an amount changed but no currency is set")
 
-// RecostBy is the action whose cascade made a version of a sale that no
-// action of its own made: the resource it acted on, at the version it made.
+// RecostBy is the action that made a version of a document that no action of
+// its own made: one whose cascade re-costed a sale or that refunded it, a
+// return that sent goods back from a purchase, or a sale's or a purchase's
+// void or restore that voided or restored its refund or return. It names the
+// resource the action acted on, at the version it made.
 type RecostBy struct {
 	Resource   string
 	ResourceID int64

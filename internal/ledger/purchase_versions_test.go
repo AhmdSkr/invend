@@ -238,3 +238,73 @@ func TestVersionsOfAnUnknownPurchaseOrVersionAreRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestPurchaseVersionsNameTheReturnActionBehindThem(t *testing.T) {
+	d, p, _ := openStore(t)
+	r := NewPurchaseReturns(d)
+	p1, _, _ := returnExample(t, d)
+	bob := addUser(t, d, 3, "bob")
+	created := mustReturn(t, r, p1, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+	if _, err := r.Edit(t.Context(), bob, created.ID, 1, EditPurchaseReturn{Lines: []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 3}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Void(t.Context(), bob, created.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+
+	got, total, err := p.Versions(t.Context(), p1, 0, 10)
+	if err != nil || total != 4 || !slices.Equal(purchaseVersionNumbers(got), []int64{4, 3, 2, 1}) {
+		t.Fatalf("Versions = %v of %d, %v; want versions 4, 3, 2, 1 of 4", purchaseVersionNumbers(got), total, err)
+	}
+	tests := []struct {
+		name         string
+		v            PurchaseVersion
+		wantBy       *RecostBy
+		from, to     string
+		wantReturned int64
+	}{
+		{
+			name:   "return void",
+			v:      got[0],
+			wantBy: &RecostBy{Resource: "returns", ResourceID: created.ID, Version: 3, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "return.void"}},
+			from:   "3", to: "0", wantReturned: 0,
+		},
+		{
+			name:   "return edit",
+			v:      got[1],
+			wantBy: &RecostBy{Resource: "returns", ResourceID: created.ID, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "return.edit"}},
+			from:   "2", to: "3", wantReturned: 3,
+		},
+		{
+			name:   "return create",
+			v:      got[2],
+			wantBy: &RecostBy{Resource: "returns", ResourceID: created.ID, Version: 1, Action: catalog.VersionAction{UserID: actor.UserID, Via: "session", Name: "return.create"}},
+			from:   "0", to: "2", wantReturned: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.v.RecostBy != nil {
+				tt.v.RecostBy.Action.At = tt.wantBy.Action.At
+			}
+			if tt.v.Action != nil || !reflect.DeepEqual(tt.v.RecostBy, tt.wantBy) {
+				t.Errorf("action %+v, by %+v; want none, %+v", tt.v.Action, tt.v.RecostBy, tt.wantBy)
+			}
+			if l := tt.v.Purchase.Lines; len(l) != 1 || l[0].Quantity != 5 || l[0].Returned != tt.wantReturned || len(tt.v.Header) != 0 {
+				t.Errorf("lines %+v, header changes %+v; want 5 units, %d returned, no header change", l, tt.v.Header, tt.wantReturned)
+			}
+			wantLines := []LineChange{{
+				LineNo: 1, ItemID: 1, ItemSKU: "A", ItemName: "Item A", Kind: LineChanged,
+				Fields: []FieldChange{{Field: "returned", Old: tt.from, New: tt.to}},
+			}}
+			if !reflect.DeepEqual(tt.v.Lines, wantLines) {
+				t.Errorf("line changes = %+v, want %+v", tt.v.Lines, wantLines)
+			}
+		})
+	}
+
+	made := got[3]
+	if made.RecostBy != nil {
+		t.Errorf("version 1 by %+v, want none", made.RecostBy)
+	}
+}

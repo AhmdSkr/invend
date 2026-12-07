@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/AhmdSkr/invend/internal/costing"
 	"github.com/AhmdSkr/invend/internal/db"
@@ -38,6 +39,59 @@ func voidedSaleRows(t *testing.T, d *db.DB, saleID int64) (bool, []storedLine, [
 		t.Fatal(err)
 	}
 	return isVoided, lines, removed
+}
+
+// refundedSale is the refunds' worked example with two refunds of its second
+// sale, made now, after it and before the third sale.
+type refundedSale struct {
+	second, third, at int64
+	// own is a refund of 1 unit, voided on its own; live is a live refund of
+	// 2 units.
+	own, live Refund
+}
+
+// refundSecondSale stores the refunds' worked example and the two refunds of
+// refundedSale. The refund of 1 brings it back at 3172 / 3 = 1057.33, so
+// 1057, and the third sale's 2 of Q 3 and V 3171 cost 2114 as stored; its
+// void leaves them so. The refund of 2 brings them back at 3172 x 2 / 3 =
+// 2114.67, so 2115: Q 4 and V 4229, and the third sale costs 2 x 4229 / 4 =
+// 2114.5, so 2115, by a recost at version 2, leaving Q 2 and V 2114. The
+// second sale is at version 4: one for each refund and one for the void.
+func refundSecondSale(t *testing.T, d *db.DB) refundedSale {
+	t.Helper()
+	r := NewRefunds(d)
+	second, third, at := refundWorkedExample(t, d)
+	own := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	if _, err := r.Void(t.Context(), actor, own.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	live := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	if l := saleLine(t, d, third, 1); l != (storedLine{cost: 2115, cause: "recost", version: 2}) {
+		t.Fatalf("third sale's line = %+v, want 2115 by a recost at version 2", l)
+	}
+	return refundedSale{second: second, third: third, at: at, own: mustLoadRefund(t, d, own.ID), live: live}
+}
+
+// actionEffects are the effects of the latest action, in the order recorded.
+func actionEffects(t *testing.T, d *db.DB) []effect {
+	t.Helper()
+	rows, err := d.QueryContext(t.Context(), "SELECT effect, resource, resource_id, version FROM system_audit WHERE action_id = (SELECT max(id) FROM action_audit) ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := []effect{}
+	for rows.Next() {
+		var e effect
+		if err := rows.Scan(&e.name, &e.resource, &e.resourceID, &e.version); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func TestSaleVoidPutsTheGoodsBackAtTheSalesDateAndRecostsTheLaterSales(t *testing.T) {
@@ -291,6 +345,97 @@ func TestSaleVoidRefusesEveryLiveLineOfAnArchivedItem(t *testing.T) {
 	}
 }
 
+func TestSaleVoidVoidsItsLiveRefundsInTheSameReplay(t *testing.T) {
+	d, _, s := openStore(t)
+	rs := refundSecondSale(t, d)
+	r := NewRefunds(d)
+
+	got, err := s.Void(t.Context(), actor, rs.second, 4)
+	if err != nil {
+		t.Fatalf("Void = %v", err)
+	}
+	if got.VoidedAt.IsZero() || got.Version != 5 || len(got.Lines) != 1 {
+		t.Fatalf("sale = %+v, want it voided at version 5 with one line", got)
+	}
+	if l := got.Lines[0]; l.RemovedAt.IsZero() || l.Cause != "void" || l.Version != 5 || l.Refunded != 2 {
+		t.Errorf("line = %+v, want it removed by a void at version 5, keeping 2 refunded", l)
+	}
+	if l := saleLine(t, d, rs.second, 1); l != (storedLine{cost: 3172, cause: "void", version: 5}) {
+		t.Errorf("sale line = %+v, want its cost 3172 kept, removed by a void at version 5", l)
+	}
+
+	refund, err := r.Get(t.Context(), rs.live.ID)
+	if err != nil {
+		t.Fatalf("Get = %v", err)
+	}
+	if refund.VoidedAt.IsZero() || refund.Version != 2 || !refund.CreatedAt.Equal(rs.live.CreatedAt) || len(refund.Lines) != 1 {
+		t.Fatalf("refund = %+v, want it voided at version 2 with its date and its line", refund)
+	}
+	l := refund.Lines[0]
+	if l.RemovedAt.IsZero() {
+		t.Errorf("refund line is live, want it removed")
+	}
+	l.RemovedAt = time.Time{}
+	if want := (RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 2, UnitPrice: 1500, LineTotal: 3000}); l != want {
+		t.Errorf("refund line = %+v, want %+v as held", l, want)
+	}
+	if l := refundLineRow(t, d, rs.live.ID, 1); l != (storedRefundLine{quantity: 2, cause: "void", version: 2, isRemoved: true}) {
+		t.Errorf("refund line row = %+v, want 2 removed by a void at version 2", l)
+	}
+	if got := mustLoadRefund(t, d, rs.own.ID); !reflect.DeepEqual(got, rs.own) {
+		t.Errorf("refund voided on its own = %+v, want %+v as it was", got, rs.own)
+	}
+
+	// Without the second sale and the live refund, the first sale leaves Q 5
+	// and V 5286, and the third sale's 2 cost 2 x 5286 / 5 = 2114.4, so 2114,
+	// leaving Q 3 and V 3172.
+	if l := saleLine(t, d, rs.third, 1); l != (storedLine{cost: 2114, cause: "recost", version: 3}) {
+		t.Errorf("third sale's line = %+v, want 2114 by a recost at version 3", l)
+	}
+	if got := stockOf(t, d, 1); got != (costing.Stock{Quantity: 3, Value: 3172}) {
+		t.Errorf("stock = %+v, want 3 worth 3172", got)
+	}
+	if got, want := lastAction(t, d), (recordedAction{name: "sale.void", resource: "sales", resourceID: rs.second, version: 5}); got != want {
+		t.Errorf("action = %+v, want %+v", got, want)
+	}
+	wantEffects := []effect{
+		{name: "refund.voided", resource: "refunds", resourceID: rs.live.ID, version: 2},
+		{name: "cost.recosted", resource: "sales", resourceID: rs.third, version: 3},
+	}
+	if got := actionEffects(t, d); !slices.Equal(got, wantEffects) {
+		t.Errorf("effects of the void = %+v, want %+v", got, wantEffects)
+	}
+}
+
+func TestSaleVoidChecksStockOnTheNetOfItsRefunds(t *testing.T) {
+	d, _, s := openStore(t)
+	rs := refundSecondSale(t, d)
+	r := NewRefunds(d)
+	// A sale after the third takes the last 2, Q 2 and V 2114, at 2114. The
+	// live refund's void alone would leave the third sale's 2 and this sale's
+	// 2 to come from Q 2.
+	xAt := rs.at + 1000
+	x := soldAt(t, d, xAt, soldLine{itemID: 1, quantity: 2, cost: 2114})
+	_, err := r.PreviewVoid(t.Context(), rs.live.ID, 1)
+	if se, ok := errors.AsType[*ShortfallError](err); !ok || se.DocumentID != x || !se.At.Equal(time.UnixMilli(xAt)) || se.Stock != -2 {
+		t.Fatalf("refund PreviewVoid = %v, want sale %d run short to -2", err, x)
+	}
+
+	// The sale's void takes out its 3 and the refund's 2 together: the first
+	// sale leaves Q 5 and V 5286, the third sale's 2 cost 2114 and leave Q 3
+	// and V 3172, and this sale's 2 cost 3172 x 2 / 3 = 2114.67, so 2115,
+	// leaving Q 1 and V 1057.
+	if _, err := s.Void(t.Context(), actor, rs.second, 4); err != nil {
+		t.Fatalf("Void = %v", err)
+	}
+	if l := saleLine(t, d, x, 1); l != (storedLine{cost: 2115, cause: "recost", version: 2}) {
+		t.Errorf("later sale's line = %+v, want 2115 by a recost at version 2", l)
+	}
+	if got := stockOf(t, d, 1); got != (costing.Stock{Quantity: 1, Value: 1057}) {
+		t.Errorf("stock = %+v, want 1 worth 1057", got)
+	}
+}
+
 func TestSaleVoidWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
@@ -312,6 +457,32 @@ func TestSaleVoidWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
 		if got := saleLine(t, d, sales[i].ID, 1); got != (storedLine{cost: want, version: 1}) {
 			t.Errorf("sale %d line = %+v, want %d at version 1", sales[i].ID, got, want)
 		}
+	}
+}
+
+func TestSaleVoidWithARefundWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	d, _, s := openStore(t)
+	rs := refundSecondSale(t, d)
+	before, saleBefore := refundEditWrites(t, d), mustLoadSale(t, d, rs.second)
+	exec(t, d, `CREATE TRIGGER test_audit_fails BEFORE INSERT ON action_audit
+		BEGIN SELECT RAISE(ABORT, 'audit refused'); END`)
+
+	if _, err := s.Void(t.Context(), actor, rs.second, 4); err == nil {
+		t.Fatal("the void was stored although its audit row could not be written")
+	}
+	if got := refundEditWrites(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: nothing, refunds, sales and stock included", got, before)
+	}
+	if got := mustLoadSale(t, d, rs.second); !reflect.DeepEqual(got, saleBefore) {
+		t.Errorf("sale = %+v, want %+v as it was", got, saleBefore)
+	}
+	for _, want := range []Refund{rs.own, rs.live} {
+		if got := mustLoadRefund(t, d, want.ID); !reflect.DeepEqual(got, want) {
+			t.Errorf("refund = %+v, want %+v as it was", got, want)
+		}
+	}
+	if l := saleLine(t, d, rs.third, 1); l != (storedLine{cost: 2115, cause: "recost", version: 2}) {
+		t.Errorf("third sale's line = %+v, want 2115 at version 2 as it was", l)
 	}
 }
 
@@ -356,5 +527,41 @@ func TestSalePreviewVoidShowsWhatVoidRecostsAndWritesNothing(t *testing.T) {
 	}
 	if got := stockOf(t, d, 1); got != want.Items[0].After {
 		t.Errorf("stock = %+v, want the preview's %+v", got, want.Items[0].After)
+	}
+}
+
+func TestSalePreviewVoidNamesTheRefundsItVoids(t *testing.T) {
+	d, _, s := openStore(t)
+	rs := refundSecondSale(t, d)
+	before := refundEditWrites(t, d)
+
+	// As the void works out, the third sale goes from 2115 to 2114 and Q 3
+	// and V 3172 are left; the refund voided on its own is not named.
+	pv, err := s.PreviewVoid(t.Context(), rs.second, 4)
+	if err != nil {
+		t.Fatalf("PreviewVoid = %v", err)
+	}
+	wantSales := []PreviewSale{{SaleID: rs.third, At: time.UnixMilli(rs.at), Old: 2115, New: 2114}}
+	if !reflect.DeepEqual(pv.Sales, wantSales) {
+		t.Errorf("preview sales = %+v, want %+v", pv.Sales, wantSales)
+	}
+	if !slices.Equal(pv.Refunds, []int64{rs.live.ID}) {
+		t.Errorf("preview refunds = %v, want [%d]", pv.Refunds, rs.live.ID)
+	}
+	if len(pv.Items) != 1 || pv.Items[0].After != (costing.Stock{Quantity: 3, Value: 3172}) {
+		t.Errorf("preview items = %+v, want item 1 left with 3 worth 3172", pv.Items)
+	}
+	if got := refundEditWrites(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: a preview writes nothing", got, before)
+	}
+
+	if _, err := s.Void(t.Context(), actor, rs.second, 4); err != nil {
+		t.Fatalf("Void = %v", err)
+	}
+	if l := saleLine(t, d, rs.third, 1); l.cost != wantSales[0].New {
+		t.Errorf("third sale's line = %+v, want %d as previewed", l, wantSales[0].New)
+	}
+	if got := stockOf(t, d, 1); got != pv.Items[0].After {
+		t.Errorf("stock = %+v, want %+v as previewed", got, pv.Items[0].After)
 	}
 }

@@ -4,31 +4,54 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 )
 
-// errNoTimelineRow means a change names a sale line the timeline does not
-// hold, or adds one it already holds.
-var errNoTimelineRow = errors.New("no such sale line in the timeline")
+// errNoTimelineRow means a change names a sale line, a refund line or a
+// purchase line the timeline does not hold, or adds a sale line or a stored
+// refund line it already holds.
+var errNoTimelineRow = errors.New("no such line in the timeline")
 
-// The kinds of change to a sale line of a timeline.
+// The kinds of change to a line of a timeline.
 const (
 	setQuantity = iota + 1
 	removeLine
 	addLine
+	addRefund
+	setRefundQuantity
+	removeRefund
+	addReturn
+	undoReturn
 )
 
-// saleChange is one change to a sale line of an item's timeline. Op is
-// setQuantity, removeLine or addLine; DocumentID and LineNo name the line.
-// Quantity is the new quantity of a setQuantity and the quantity of an
-// addLine, and At is the date of an addLine's sale, in Unix milliseconds; the
-// other ops leave them out.
+// pendingRefundID is the document ID of a refund row addRefund adds, for a
+// refund not yet stored. It sorts after every stored refund of its moment, as
+// the refund will once stored.
+const pendingRefundID = math.MaxInt64
+
+// saleChange is one change to a line of an item's timeline. Op is
+// setQuantity, removeLine, addLine or addRefund, whose DocumentID and LineNo
+// name a sale line, setRefundQuantity or removeRefund, whose DocumentID and
+// LineNo name a refund line, or addReturn or undoReturn, whose DocumentID and
+// LineNo name a purchase line. Quantity is the new quantity of a setQuantity
+// or a setRefundQuantity, the quantity of an addLine, the quantity an
+// addRefund brings back, the quantity an addReturn sends back and the
+// quantity an undoReturn no longer sends back, and At is the date of an
+// addLine's sale, of an addRefund's refund or of an undoReturn's purchase, in
+// Unix milliseconds; the other ops leave them out. UnitCost is the unit cost
+// of an undoReturn's purchase line; the other ops leave it out. RefundID and
+// RefundLineNo name the stored refund line an addRefund puts back, and are 0
+// for a refund not yet stored; the other ops leave them out.
 type saleChange struct {
-	Op         int
-	DocumentID int64
-	LineNo     int
-	At         int64
-	Quantity   int64
+	Op           int
+	DocumentID   int64
+	LineNo       int
+	At           int64
+	Quantity     int64
+	UnitCost     int64
+	RefundID     int64
+	RefundLineNo int
 }
 
 // kindRank is the place of a kind among the rows of one moment, as the
@@ -41,7 +64,7 @@ func kindRank(kind string) int {
 		return 2
 	case kindSale:
 		return 3
-	case "refund":
+	case kindRefund:
 		return 4
 	case "return":
 		return 5
@@ -62,14 +85,32 @@ func compareTimeline(a, b timelineRow) int {
 }
 
 // patchTimeline returns rows with the changes made, in order, in ledger
-// order. An added line has a LineCost of 0. A change to a line the rows do
-// not hold, or an add of one they hold, is errNoTimelineRow. rows is only
-// read: it is neither changed nor kept.
+// order. A setRefundQuantity or a removeRefund changes the refund row it
+// names, and an addReturn or an undoReturn the purchase row it names; every
+// other change names a sale line. Rows no change names are kept as they are.
+// An added line has a LineCost of 0. An addRefund adds a refund row bringing
+// back units of the line it names, of document RefundID and line
+// RefundLineNo, or of document pendingRefundID and line 0 for a refund not yet
+// stored; adding a stored refund line the rows hold is errNoTimelineRow. An addReturn lowers its purchase row's quantity by the units it
+// sends back, as a return is not a row of the timeline, and removes the row
+// once none is left; sending back more than the row holds is an error. An
+// undoReturn raises its purchase row's quantity by the units put back, adding
+// the row at At with UnitCost when none was left. A change to a line the rows
+// do not hold, an addRefund or an addReturn among them, or an add of one they
+// hold, is errNoTimelineRow. rows is only read: it is neither changed nor
+// kept.
 func patchTimeline(rows []timelineRow, changes ...saleChange) ([]timelineRow, error) {
 	out := slices.Clone(rows)
 	for _, c := range changes {
+		kind := kindSale
+		switch c.Op {
+		case setRefundQuantity, removeRefund:
+			kind = kindRefund
+		case addReturn, undoReturn:
+			kind = kindPurchase
+		}
 		i := slices.IndexFunc(out, func(r timelineRow) bool {
-			return r.Kind == kindSale && r.DocumentID == c.DocumentID && r.LineNo == c.LineNo
+			return r.Kind == kind && r.DocumentID == c.DocumentID && r.LineNo == c.LineNo
 		})
 		found := i >= 0
 		switch {
@@ -77,14 +118,39 @@ func patchTimeline(rows []timelineRow, changes ...saleChange) ([]timelineRow, er
 			return nil, fmt.Errorf("add line %d of sale %d: %w", c.LineNo, c.DocumentID, errNoTimelineRow)
 		case c.Op == addLine:
 			out = append(out, timelineRow{Kind: kindSale, DocumentID: c.DocumentID, LineNo: c.LineNo, At: c.At, Quantity: c.Quantity})
+		case c.Op == undoReturn && !found:
+			out = append(out, timelineRow{
+				Kind: kindPurchase, DocumentID: c.DocumentID, LineNo: c.LineNo, At: c.At, Quantity: c.Quantity, UnitCost: c.UnitCost,
+			})
 		case !found:
-			return nil, fmt.Errorf("change line %d of sale %d: %w", c.LineNo, c.DocumentID, errNoTimelineRow)
-		case c.Op == setQuantity:
+			return nil, fmt.Errorf("change line %d of %s %d: %w", c.LineNo, kind, c.DocumentID, errNoTimelineRow)
+		case c.Op == addRefund && c.RefundID != 0 && slices.ContainsFunc(out, func(r timelineRow) bool {
+			return r.Kind == kindRefund && r.DocumentID == c.RefundID && r.LineNo == c.RefundLineNo
+		}):
+			return nil, fmt.Errorf("add line %d of refund %d: %w", c.RefundLineNo, c.RefundID, errNoTimelineRow)
+		case c.Op == addRefund:
+			row := timelineRow{
+				Kind: kindRefund, DocumentID: c.RefundID, LineNo: c.RefundLineNo, At: c.At, Quantity: c.Quantity,
+				TargetDocumentID: c.DocumentID, TargetLineNo: c.LineNo,
+			}
+			if c.RefundID == 0 {
+				row.DocumentID, row.LineNo = pendingRefundID, 0
+			}
+			out = append(out, row)
+		case c.Op == addReturn && c.Quantity > out[i].Quantity:
+			return nil, fmt.Errorf("return %d units of line %d of purchase %d: it holds %d", c.Quantity, c.LineNo, c.DocumentID, out[i].Quantity)
+		case c.Op == addReturn && c.Quantity == out[i].Quantity:
+			out = slices.Delete(out, i, i+1)
+		case c.Op == addReturn:
+			out[i].Quantity -= c.Quantity
+		case c.Op == undoReturn:
+			out[i].Quantity += c.Quantity
+		case c.Op == setQuantity || c.Op == setRefundQuantity:
 			out[i].Quantity = c.Quantity
-		case c.Op == removeLine:
+		case c.Op == removeLine || c.Op == removeRefund:
 			out = slices.Delete(out, i, i+1)
 		default:
-			return nil, fmt.Errorf("change line %d of sale %d: unknown change %d", c.LineNo, c.DocumentID, c.Op)
+			return nil, fmt.Errorf("change line %d of %s %d: unknown change %d", c.LineNo, kind, c.DocumentID, c.Op)
 		}
 	}
 	slices.SortStableFunc(out, compareTimeline)

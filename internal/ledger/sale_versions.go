@@ -20,16 +20,17 @@ var (
 
 // SaleVersion is a sale as one version held it, what that version changed
 // and the action that made it, nil when none was recorded. A version a
-// re-costing made has no action of its own: RecostBy names the action whose
-// cascade made it, and is nil for any other version.
+// re-costing or a refund made has no action of its own: RecostBy names the
+// action whose cascade or refund made it, and is nil for any other version.
 //
 // Sale.Version is the version, and Sale.UpdatedAt the latest time a row of it
 // was written. Sale.Lines holds only the lines live at it, and Total is
 // theirs. LastChangedByID is the user of Action, 0 when it is nil. Header
 // lists the header fields the version changed and Lines the lines it added,
 // removed or changed, in line order; the first version changes no field and
-// adds every line. What a line's goods cost is never shown: a re-costed line
-// is changed with CostChanged true.
+// adds every line. A changed line shows its quantity, its refunded count and
+// its unit price where they change. What a line's goods cost is never shown:
+// a re-costed line is changed with CostChanged true.
 type SaleVersion struct {
 	Sale     Sale
 	Action   *catalog.VersionAction
@@ -167,6 +168,7 @@ type saleVersionRow struct {
 	cause                                                     sql.NullString
 	lineVersion, removed, lineCreated, lineUpdated            sql.NullInt64
 	prevLineVersion, prevQuantity, prevUnitPrice, prevRemoved sql.NullInt64
+	prevRefunded                                              sql.NullInt64
 	isCostChanged                                             sql.NullBool
 	itemSKU, itemName, itemUnit, currencyCode                 sql.NullString
 	currencyExponent                                          sql.NullInt64
@@ -180,7 +182,7 @@ func (r *saleVersionRow) scan(rows *sql.Rows) error {
 		&r.recostResource, &r.recostID, &r.recostVersion, &r.recostUserID, &r.recostVia, &r.recostAt, &r.recostAction,
 		&r.lineID, &r.lineNo, &r.itemID, &r.quantity, &r.refunded, &r.unitPrice, &r.cause, &r.lineVersion, &r.removed,
 		&r.lineCreated, &r.lineUpdated,
-		&r.prevLineVersion, &r.prevQuantity, &r.prevUnitPrice, &r.prevRemoved, &r.isCostChanged,
+		&r.prevLineVersion, &r.prevQuantity, &r.prevRefunded, &r.prevUnitPrice, &r.prevRemoved, &r.isCostChanged,
 		&r.itemSKU, &r.itemName, &r.itemUnit,
 		&r.currencyCode, &r.currencyExponent)
 }
@@ -250,6 +252,7 @@ func (r *saleVersionRow) addLine(v *SaleVersion) error {
 	}
 	if c.Kind == LineChanged {
 		c.Fields = appendCount(c.Fields, "quantity", r.prevQuantity.Int64, r.quantity.Int64)
+		c.Fields = appendCount(c.Fields, "refunded", r.prevRefunded.Int64, r.refunded.Int64)
 		fields, err := appendMoney(c.Fields, "unit_price", r.prevUnitPrice.Int64, r.unitPrice.Int64,
 			currencyOf(r.currencyCode, r.currencyExponent))
 		if err != nil {

@@ -139,6 +139,55 @@ func TestListItemLedgerShowsASaleWithItsPriceAndNoCost(t *testing.T) {
 	}
 }
 
+func TestListItemLedgerShowsARefundWithItsPriceAndAReturnWithItsCost(t *testing.T) {
+	s := newShop(t)
+	first := s.buy(s.a, 3, "10.00")
+	s.buy(s.a, 4, "11.00")
+	s.sell(s.a, 2, "15.00")
+	second := s.sell(s.a, 3, "16.00")
+	refund := s.refundUnits(second, 2)
+	s.sell(s.a, 2, "15.00")
+	back := s.returnUnits(first, 1)
+
+	rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger?view=corrected")
+	if len(rows) != 7 {
+		t.Fatalf("rows = %v, want 7", rows)
+	}
+	for i, want := range []string{
+		"return " + itoa(back.ID) + " 1 -1 ",
+		"",
+		"refund " + itoa(refund.ID) + " 1 2 ",
+	} {
+		if want != "" && !strings.HasPrefix(rows[i], want) {
+			t.Errorf("row %d = %q, want it to start %q", i, rows[i], want)
+		}
+	}
+
+	body := readJSON(t, s.get(itemPath(s.a.ID)+"/ledger?view=corrected&limit=7", s.secret))
+	for _, raw := range body["items"].([]any) {
+		row := raw.(map[string]any)
+		wantFields := map[string]string{"unit_price": "", "unit_cost": ""}
+		switch row["kind"] {
+		case "return":
+			wantFields["unit_cost"] = "10.00"
+		case "refund":
+			wantFields["unit_price"] = "16.00"
+		case "sale":
+			wantFields["unit_price"] = row["unit_price"].(string)
+		}
+		for _, key := range costKeys(row) {
+			if wantFields[key] == "" {
+				t.Errorf("the %s row shows %s = %v, want no such field", row["kind"], key, row[key])
+			}
+		}
+		for key, want := range wantFields {
+			if want != "" && row[key] != want {
+				t.Errorf("the %s row has %s = %v, want %s", row["kind"], key, row[key], want)
+			}
+		}
+	}
+}
+
 func TestListItemLedgerPagesThroughEveryRow(t *testing.T) {
 	s := newShop(t)
 	var want []string

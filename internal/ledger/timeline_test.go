@@ -183,6 +183,343 @@ func TestPatchTimelineRefusesAnUnknownOrDuplicateLine(t *testing.T) {
 	}
 }
 
+func TestPatchTimelineKeepsRefundRows(t *testing.T) {
+	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
+	s := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
+	r := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 1, At: 30, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}
+	rows := []timelineRow{p, s, r}
+
+	tests := []struct {
+		name   string
+		change saleChange
+		want   []timelineRow
+	}{
+		{
+			name:   "a quantity set on the sale the refund names",
+			change: saleChange{Op: setQuantity, DocumentID: 5, LineNo: 1, Quantity: 3},
+			want:   []timelineRow{p, {Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 3, LineCost: 2000}, r},
+		},
+		{
+			name:   "a line added at the refund's time lands before it",
+			change: saleChange{Op: addLine, DocumentID: 6, LineNo: 1, At: 30, Quantity: 1},
+			want:   []timelineRow{p, s, {Kind: kindSale, DocumentID: 6, LineNo: 1, At: 30, Quantity: 1}, r},
+		},
+		{
+			name:   "a change naming the refund's own line refused",
+			change: saleChange{Op: setQuantity, DocumentID: 9, LineNo: 1, Quantity: 2},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := patchTimeline(rows, tt.change)
+			if tt.want == nil {
+				if !errors.Is(err, errNoTimelineRow) {
+					t.Errorf("patchTimeline error = %v; want errNoTimelineRow", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("patchTimeline error = %v; want none", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("patchTimeline = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPatchTimelineAddsARefund(t *testing.T) {
+	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
+	s1 := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
+	stored := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 1, At: 40, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}
+	s2 := timelineRow{Kind: kindSale, DocumentID: 6, LineNo: 1, At: 50, Quantity: 1, LineCost: 1000}
+	rows := []timelineRow{p, s1, stored, s2}
+	pending := func(at, quantity int64) timelineRow {
+		return timelineRow{Kind: kindRefund, DocumentID: pendingRefundID, At: at, Quantity: quantity, TargetDocumentID: 5, TargetLineNo: 1}
+	}
+
+	tests := []struct {
+		name   string
+		change saleChange
+		want   []timelineRow
+	}{
+		{
+			name:   "a refund added between two rows",
+			change: saleChange{Op: addRefund, DocumentID: 5, LineNo: 1, At: 35, Quantity: 1},
+			want:   []timelineRow{p, s1, pending(35, 1), stored, s2},
+		},
+		{
+			name:   "a refund added at a stored refund's time lands after it",
+			change: saleChange{Op: addRefund, DocumentID: 5, LineNo: 1, At: 40, Quantity: 1},
+			want:   []timelineRow{p, s1, stored, pending(40, 1), s2},
+		},
+		{
+			name:   "a refund added at a sale's time lands after it",
+			change: saleChange{Op: addRefund, DocumentID: 5, LineNo: 1, At: 50, Quantity: 1},
+			want:   []timelineRow{p, s1, stored, s2, pending(50, 1)},
+		},
+		{
+			name:   "a refund of an unknown line refused",
+			change: saleChange{Op: addRefund, DocumentID: 5, LineNo: 2, At: 60, Quantity: 1},
+		},
+		{
+			name:   "a refund of a purchase line refused",
+			change: saleChange{Op: addRefund, DocumentID: 1, LineNo: 1, At: 60, Quantity: 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := slices.Clone(rows)
+			got, err := patchTimeline(input, tt.change)
+			if tt.want == nil {
+				if !errors.Is(err, errNoTimelineRow) {
+					t.Errorf("patchTimeline error = %v; want errNoTimelineRow", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("patchTimeline error = %v; want none", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("patchTimeline = %+v; want %+v", got, tt.want)
+			}
+			if !slices.Equal(input, rows) {
+				t.Errorf("rows = %+v after the patch; want them unchanged", input)
+			}
+		})
+	}
+}
+
+func TestPatchTimelinePutsBackAStoredRefund(t *testing.T) {
+	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
+	s1 := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
+	stored := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 2, At: 40, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}
+	s2 := timelineRow{Kind: kindSale, DocumentID: 6, LineNo: 1, At: 50, Quantity: 1, LineCost: 1000}
+	rows := []timelineRow{p, s1, s2}
+
+	tests := []struct {
+		name    string
+		changes []saleChange
+		want    []timelineRow
+	}{
+		{
+			name:    "a stored refund line put back under its own number at its date",
+			changes: []saleChange{{Op: addRefund, DocumentID: 5, LineNo: 1, At: 40, Quantity: 1, RefundID: 9, RefundLineNo: 2}},
+			want:    []timelineRow{p, s1, stored, s2},
+		},
+		{
+			name: "a stored refund line the rows hold refused",
+			changes: []saleChange{
+				{Op: addRefund, DocumentID: 5, LineNo: 1, At: 40, Quantity: 1, RefundID: 9, RefundLineNo: 2},
+				{Op: addRefund, DocumentID: 5, LineNo: 1, At: 40, Quantity: 1, RefundID: 9, RefundLineNo: 2},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := slices.Clone(rows)
+			got, err := patchTimeline(input, tt.changes...)
+			if tt.want == nil {
+				if !errors.Is(err, errNoTimelineRow) {
+					t.Errorf("patchTimeline error = %v; want errNoTimelineRow", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("patchTimeline error = %v; want none", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("patchTimeline = %+v; want %+v", got, tt.want)
+			}
+			if !slices.Equal(input, rows) {
+				t.Errorf("rows = %+v after the patch; want them unchanged", input)
+			}
+		})
+	}
+}
+
+func TestPatchTimelineChangesARefund(t *testing.T) {
+	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
+	s1 := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
+	r1 := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 1, At: 40, Quantity: 2, TargetDocumentID: 5, TargetLineNo: 1}
+	r2 := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 2, At: 40, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}
+	s2 := timelineRow{Kind: kindSale, DocumentID: 6, LineNo: 1, At: 50, Quantity: 1, LineCost: 1000}
+	rows := []timelineRow{p, s1, r1, r2, s2}
+	change := func(r timelineRow, quantity int64) timelineRow {
+		r.Quantity = quantity
+		return r
+	}
+
+	tests := []struct {
+		name    string
+		changes []saleChange
+		want    []timelineRow
+	}{
+		{
+			name:    "a refund's quantity set",
+			changes: []saleChange{{Op: setRefundQuantity, DocumentID: 9, LineNo: 1, Quantity: 1}},
+			want:    []timelineRow{p, s1, change(r1, 1), r2, s2},
+		},
+		{
+			name:    "a refund's line removed",
+			changes: []saleChange{{Op: removeRefund, DocumentID: 9, LineNo: 2}},
+			want:    []timelineRow{p, s1, r1, s2},
+		},
+		{
+			name: "a refund's line removed and one added at its time",
+			changes: []saleChange{
+				{Op: removeRefund, DocumentID: 9, LineNo: 1},
+				{Op: addRefund, DocumentID: 5, LineNo: 1, At: 40, Quantity: 1},
+			},
+			want: []timelineRow{p, s1, r2, {Kind: kindRefund, DocumentID: pendingRefundID, At: 40, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}, s2},
+		},
+		{
+			name:    "an unknown refund line refused",
+			changes: []saleChange{{Op: setRefundQuantity, DocumentID: 9, LineNo: 3, Quantity: 1}},
+		},
+		{
+			name:    "a sale line named as a refund's refused",
+			changes: []saleChange{{Op: removeRefund, DocumentID: 5, LineNo: 1}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := slices.Clone(rows)
+			got, err := patchTimeline(input, tt.changes...)
+			if tt.want == nil {
+				if !errors.Is(err, errNoTimelineRow) {
+					t.Errorf("patchTimeline error = %v; want errNoTimelineRow", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("patchTimeline error = %v; want none", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("patchTimeline = %+v; want %+v", got, tt.want)
+			}
+			if !slices.Equal(input, rows) {
+				t.Errorf("rows = %+v after the patch; want them unchanged", input)
+			}
+		})
+	}
+}
+
+func TestPatchTimelineReturnsUnitsOfAPurchase(t *testing.T) {
+	p1 := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 5, UnitCost: 10}
+	p2 := timelineRow{Kind: kindPurchase, DocumentID: 2, LineNo: 1, At: 20, Quantity: 5, UnitCost: 2}
+	s := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 5, LineCost: 30}
+	rows := []timelineRow{p1, p2, s}
+
+	tests := []struct {
+		name    string
+		changes []saleChange
+		want    []timelineRow
+		wantErr error
+	}{
+		{
+			name:    "part of a line returned",
+			changes: []saleChange{{Op: addReturn, DocumentID: 1, LineNo: 1, Quantity: 2}},
+			want:    []timelineRow{{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 10}, p2, s},
+		},
+		{
+			name:    "all of a line returned",
+			changes: []saleChange{{Op: addReturn, DocumentID: 1, LineNo: 1, Quantity: 5}},
+			want:    []timelineRow{p2, s},
+		},
+		{
+			name: "a line returned in two parts",
+			changes: []saleChange{
+				{Op: addReturn, DocumentID: 2, LineNo: 1, Quantity: 1},
+				{Op: addReturn, DocumentID: 2, LineNo: 1, Quantity: 4},
+			},
+			want: []timelineRow{p1, s},
+		},
+		{
+			name:    "an unknown purchase line refused",
+			changes: []saleChange{{Op: addReturn, DocumentID: 1, LineNo: 2, Quantity: 1}},
+			wantErr: errNoTimelineRow,
+		},
+		{
+			name:    "a sale line named as a purchase's refused",
+			changes: []saleChange{{Op: addReturn, DocumentID: 5, LineNo: 1, Quantity: 1}},
+			wantErr: errNoTimelineRow,
+		},
+		{
+			name:    "more than the line holds refused",
+			changes: []saleChange{{Op: addReturn, DocumentID: 1, LineNo: 1, Quantity: 6}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := slices.Clone(rows)
+			got, err := patchTimeline(input, tt.changes...)
+			if tt.want == nil {
+				if err == nil || (tt.wantErr != nil && !errors.Is(err, tt.wantErr)) {
+					t.Errorf("patchTimeline error = %v; want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("patchTimeline error = %v; want none", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("patchTimeline = %+v; want %+v", got, tt.want)
+			}
+			if !slices.Equal(input, rows) {
+				t.Errorf("rows = %+v after the patch; want them unchanged", input)
+			}
+		})
+	}
+}
+
+func TestPatchTimelinePutsBackUnitsOfAPurchase(t *testing.T) {
+	p1 := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 10}
+	s := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 5, LineCost: 30}
+	// The line 1 of purchase 2 is all returned, so it is not a row.
+	rows := []timelineRow{p1, s}
+
+	tests := []struct {
+		name    string
+		changes []saleChange
+		want    []timelineRow
+	}{
+		{
+			name:    "units put back on a row",
+			changes: []saleChange{{Op: undoReturn, DocumentID: 1, LineNo: 1, At: 10, Quantity: 2, UnitCost: 10}},
+			want:    []timelineRow{{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 5, UnitCost: 10}, s},
+		},
+		{
+			name:    "units put back on a line with none left",
+			changes: []saleChange{{Op: undoReturn, DocumentID: 2, LineNo: 1, At: 20, Quantity: 4, UnitCost: 2}},
+			want:    []timelineRow{p1, {Kind: kindPurchase, DocumentID: 2, LineNo: 1, At: 20, Quantity: 4, UnitCost: 2}, s},
+		},
+		{
+			name: "units taken out and put back",
+			changes: []saleChange{
+				{Op: addReturn, DocumentID: 1, LineNo: 1, Quantity: 3},
+				{Op: undoReturn, DocumentID: 1, LineNo: 1, At: 10, Quantity: 1, UnitCost: 10},
+			},
+			want: []timelineRow{{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 1, UnitCost: 10}, s},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := slices.Clone(rows)
+			got, err := patchTimeline(input, tt.changes...)
+			if err != nil {
+				t.Fatalf("patchTimeline error = %v; want none", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("patchTimeline = %+v; want %+v", got, tt.want)
+			}
+			if !slices.Equal(input, rows) {
+				t.Errorf("rows = %+v after the patch; want them unchanged", input)
+			}
+		})
+	}
+}
+
 // reversed is a copy of rows in the opposite order.
 func reversed(rows []timelineRow) []timelineRow {
 	out := slices.Clone(rows)

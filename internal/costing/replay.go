@@ -8,10 +8,15 @@ import (
 // Row is one line of an item's timeline, in ledger order. An incoming row (a
 // purchase line) carries Quantity and UnitCost; an outgoing row (a sale line)
 // carries Quantity only, since its cost is worked out from the stock before it.
+// A refund row (Refund set) brings back Quantity units of the sale row at index
+// Of in the same rows; its cost is worked out from that sale row's cost, and
+// Incoming and UnitCost are ignored.
 type Row struct {
 	Incoming bool
 	Quantity int64
 	UnitCost int64
+	Refund   bool
+	Of       int
 }
 
 // Result is what a replay gives back: Costs holds one line cost per row and
@@ -64,18 +69,49 @@ func (e *RowError) Unwrap() error {
 //     unit cost (LineCost).
 //  2. An outgoing row is taken out with TakeOutgoing; its cost is the new
 //     moving-average cost.
-//  3. A row that would take the stock below zero stops the replay with a
+//  3. A refund row is taken in with AddRefunded; its cost is its share of
+//     the replayed cost of the sale row it names (RefundShare). A refund that
+//     does not name a sale row before it is refused (ErrRefundTarget).
+//  4. A row that would take the stock below zero stops the replay with a
 //     *ShortError naming it.
-//  4. Any other refusal stops the replay with the core's error, wrapped in a
+//  5. Any other refusal stops the replay with the core's error, wrapped in a
 //     *RowError naming the row.
 //
 // rows is only read: it is neither changed nor kept.
 func Replay(rows []Row) (Result, error) {
 	costs := make([]int64, 0, len(rows))
 	left := make([]int64, 0, len(rows))
+	// refunded holds, for each sale row, the units refunded so far.
+	refunded := make([]int64, len(rows))
 	var s Stock
 
 	for i, row := range rows {
+		// Step 3, checked first since a refund row's Incoming is ignored: a
+		// refund row brings back units of an earlier sale row, at its share
+		// of that row's cost. Every earlier row already has its cost in costs.
+		if row.Refund {
+			earlier := row.Of >= 0 && row.Of < i
+			if !earlier || rows[row.Of].Incoming || rows[row.Of].Refund {
+				return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: fmt.Errorf("%w: got row %d", ErrRefundTarget, row.Of)}
+			}
+			share, err := RefundShare(rows[row.Of].Quantity, costs[row.Of], refunded[row.Of], row.Quantity)
+			if err != nil {
+				return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: err}
+			}
+			next, err := AddRefunded(s, share, row.Quantity)
+			if err != nil {
+				return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: err}
+			}
+			// RefundShare refused a total over the sale's quantity, which
+			// TakeOutgoing kept at most MaxQuantity, so a plain addition is
+			// safe.
+			refunded[row.Of] += row.Quantity
+			s = next
+			costs = append(costs, share)
+			left = append(left, s.Quantity)
+			continue
+		}
+
 		// Step 1: an incoming row adds to the stock at its own cost.
 		if row.Incoming {
 			cost, err := LineCost(row.Quantity, row.UnitCost)
@@ -95,7 +131,7 @@ func Replay(rows []Row) (Result, error) {
 		// Step 2: an outgoing row takes from the stock at the average cost.
 		next, cost, err := TakeOutgoing(s, row.Quantity)
 
-		// Step 3: too few on hand. TakeOutgoing refuses a quantity below 1
+		// Step 4: too few on hand. TakeOutgoing refuses a quantity below 1
 		// first, so here the quantity is at least 1 and Q is between 0 and
 		// MaxQuantity: Q - quantity cannot pass int64, and a plain subtraction
 		// is safe.
@@ -103,7 +139,7 @@ func Replay(rows []Row) (Result, error) {
 			return Result{Costs: []int64{}, Left: []int64{}}, &ShortError{Row: i, Stock: s.Quantity - row.Quantity}
 		}
 
-		// Step 4: any other refusal.
+		// Step 5: any other refusal.
 		if err != nil {
 			return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: err}
 		}

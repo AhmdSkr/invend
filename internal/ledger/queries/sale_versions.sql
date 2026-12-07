@@ -15,8 +15,8 @@
 -- The columns are: the version and the sale's current one; the header as
 -- held and the one before it; the action that made the version and the one
 -- that made version 1, with that user's name as it is now, NULL where none
--- was recorded; the action whose re-costing made the version, its resource,
--- resource ID and version, NULL when none did; the line as held and the one
+-- was recorded; the action whose re-costing or refund made the version, its
+-- resource, resource ID and version, NULL when none did; the line as held and the one
 -- before it, its item's SKU, name and unit as they are now; and the stored
 -- currency, NULL while none is set.
 WITH h AS (
@@ -52,6 +52,7 @@ lx AS (
 		lead(version) OVER w AS next_version,
 		lag(version) OVER w AS prev_version,
 		lag(quantity) OVER w AS prev_quantity,
+		lag(refunded) OVER w AS prev_refunded,
 		lag(unit_price) OVER w AS prev_unit_price,
 		lag(removed_at) OVER w AS prev_removed_at,
 		coalesce(line_cost <> lag(line_cost) OVER w, 0) AS is_cost_changed
@@ -76,7 +77,7 @@ SELECT page.n, (SELECT max(version) FROM versions),
 	ra.resource, ra.resource_id, ra.version, ra.user_id, ra.via, ra.at, ra.action,
 	lx.id, lx.line_no, lx.item_id, lx.quantity, lx.refunded, lx.unit_price, lx.cause, lx.version, lx.removed_at,
 	lx.created_at, lx.updated_at,
-	lx.prev_version, lx.prev_quantity, lx.prev_unit_price, lx.prev_removed_at, lx.is_cost_changed,
+	lx.prev_version, lx.prev_quantity, lx.prev_refunded, lx.prev_unit_price, lx.prev_removed_at, lx.is_cost_changed,
 	i.sku, i.name, i.unit,
 	c.code, c.exponent
 FROM page
@@ -88,7 +89,7 @@ LEFT JOIN action_audit AS a ON a.resource = 'sales' AND a.resource_id = ?1 AND a
 LEFT JOIN action_audit AS mk ON mk.resource = 'sales' AND mk.resource_id = ?1 AND mk.version = 1
 LEFT JOIN users AS u ON u.id = mk.user_id
 LEFT JOIN system_audit AS e ON e.resource = 'sales' AND e.resource_id = ?1 AND e.version = page.n
-	AND e.effect = 'cost.recosted'
+	AND e.effect IN ('cost.recosted', 'sale.refunded')
 LEFT JOIN action_audit AS ra ON ra.id = e.action_id
 LEFT JOIN currency AS c ON c.id = 1
 ORDER BY page.n DESC, lx.line_no;

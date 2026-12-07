@@ -24,8 +24,8 @@ func purchaseRestorePath(id int64) string {
 
 // restorePurchase restores the voided purchase at the version its receipt
 // was read at, and goes back to the receipt. A restore that re-costs later
-// sales is first shown as a confirmation step, which sends the version again
-// with confirm=1 to restore it.
+// sales or restores returns is first shown as a confirmation step, which
+// sends the version again with confirm=1 to restore it.
 func (s *site) restorePurchase(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.purchaseID(w, r)
 	if !ok {
@@ -45,7 +45,7 @@ func (s *site) restorePurchase(w http.ResponseWriter, r *http.Request) {
 			s.refusePurchaseRestore(w, r, id, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if len(preview.Sales) > 0 || len(preview.Returns) > 0 {
 			c := purchaseConfirmPage{
 				PurchaseID: id,
 				IsVoid:     true,

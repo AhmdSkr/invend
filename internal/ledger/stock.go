@@ -80,8 +80,11 @@ func (s *Purchases) ItemStock(ctx context.Context, itemID int64) (ItemStockInfo,
 
 // LedgerRow is one row of an item's ledger. Balance is the item's quantity
 // after this row, in ledger order. UnitCost is the cost the line had at this
-// version, set on purchase rows only, and UnitPrice the price it had, set on
-// sale rows only. What a sale's goods cost is never read.
+// version, set on purchase rows, and on return rows the cost of the purchase
+// line returned. UnitPrice is the price the line had, set on sale rows, and on
+// refund rows the price of the sale line refunded. ParentID is the sale a
+// refund belongs to or the purchase a return belongs to, so a page can link to
+// it, and 0 for other kinds. What a sale's goods cost is never read.
 type LedgerRow struct {
 	Kind       string
 	DocumentID int64
@@ -92,6 +95,7 @@ type LedgerRow struct {
 	Balance    int64
 	UnitCost   *int64
 	UnitPrice  *int64
+	ParentID   int64
 }
 
 // LedgerCursor is the position of a row in the newest-first ledger: the row's
@@ -176,8 +180,8 @@ func (s *Purchases) ledgerPage(ctx context.Context, query string, withTotal bool
 	for rows.Next() {
 		var r LedgerRow
 		var at int64
-		var cost, price sql.NullInt64
-		dest := []any{&r.Kind, &r.DocumentID, &r.LineNo, &r.Version, &at, &r.Quantity, &r.Balance, &cost, &price}
+		var cost, price, parent sql.NullInt64
+		dest := []any{&r.Kind, &r.DocumentID, &r.LineNo, &r.Version, &at, &r.Quantity, &r.Balance, &cost, &price, &parent}
 		if withTotal {
 			dest = append(dest, &total)
 		}
@@ -191,6 +195,7 @@ func (s *Purchases) ledgerPage(ctx context.Context, query string, withTotal bool
 		if price.Valid {
 			r.UnitPrice = &price.Int64
 		}
+		r.ParentID = parent.Int64
 		out = append(out, r)
 	}
 	return out, total, rows.Err()

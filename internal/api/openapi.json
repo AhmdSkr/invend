@@ -831,6 +831,8 @@
                 "currency",
                 "items",
                 "purchases",
+                "refunds",
+                "returns",
                 "sales",
                 "sessions",
                 "tokens",
@@ -1115,7 +1117,7 @@
       "get": {
         "operationId": "getPurchase",
         "summary": "One purchase",
-        "description": "The purchase with the lines that are not removed.",
+        "description": "The purchase with the lines that are not removed, each with how many units are returned, and its returns in brief, voided ones included.",
         "parameters": [
           {
             "$ref": "#/components/parameters/purchaseID"
@@ -1132,7 +1134,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Purchase"
+                  "$ref": "#/components/schemas/PurchaseWithReturns"
                 }
               }
             }
@@ -1151,7 +1153,7 @@
       "put": {
         "operationId": "putPurchase",
         "summary": "Edit a purchase",
-        "description": "Replaces the purchase with the body, whole, and re-costs the later sales of each item whose lines change, in one step, or changes nothing. Lines are matched by item: an item the purchase does not hold is added, one the body leaves out is removed, and a kept line changes only when its quantity or unit cost does. A body that changes nothing answers the purchase with its version unchanged. Needs a `read-write` token and `If-Match` with the purchase's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided purchase, 422, and 409 for archived items, stock limits and stock that would fall below zero.",
+        "description": "Replaces the purchase with the body, whole, and re-costs the later sales of each item whose lines change, in one step, or changes nothing. Lines are matched by item: an item the purchase does not hold is added, one the body leaves out is removed, and a kept line changes only when its quantity or unit cost does. A body that changes nothing answers the purchase with its version unchanged. Needs a `read-write` token and `If-Match` with the purchase's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided purchase, 422, and 409 for archived items, stock limits and stock that would fall below zero. A line's quantity below how many units are returned of it is refused as 422 at `/lines/N/quantity`. The body never carries `returns` or `returned`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/purchaseID"
@@ -1577,7 +1579,7 @@
       "get": {
         "operationId": "getSale",
         "summary": "One sale",
-        "description": "The sale with the lines that are not removed. What its goods cost is never shown.",
+        "description": "The sale with the lines that are not removed, each with how many units are refunded, and its refunds in brief, voided ones included. What its goods cost is never shown.",
         "parameters": [
           {
             "$ref": "#/components/parameters/saleID"
@@ -1594,7 +1596,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Sale"
+                  "$ref": "#/components/schemas/SaleWithRefunds"
                 }
               }
             }
@@ -1869,6 +1871,816 @@
         }
       }
     },
+    "/sales/{id}/refunds": {
+      "get": {
+        "operationId": "listSaleRefunds",
+        "summary": "A sale's refunds",
+        "description": "Every refund of the sale, voided ones included, oldest first, in one list that is not paged and so has no `next`. An unknown sale gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/saleID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The refunds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/refunds": {
+      "get": {
+        "operationId": "listRefunds",
+        "summary": "Every refund",
+        "description": "Refunds newest first, without their lines. Voided refunds are left out unless `voided=include`. A filter that can't be read gets 400; an unknown `sale_id` finds nothing.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "sale_id",
+            "in": "query",
+            "required": false,
+            "description": "Only refunds of this sale. A whole number from 1, given once, or 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "voided",
+            "in": "query",
+            "required": false,
+            "description": "`include` lists voided refunds too. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of refunds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRefund",
+        "summary": "Make a refund",
+        "description": "Needs a `read-write` token. Stores the refund, brings each line's goods back into stock and re-costs the later sales of each item in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 404 for an unknown sale, 422 for values that can't be stored, 409 for a voided sale, then 409 for archived items and stock limits.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new refund.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRefund"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The refund, created, or, with `Idempotent-Replayed: true`, as it is now after the earlier create.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/RefundChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/refunds/{id}": {
+      "get": {
+        "operationId": "getRefund",
+        "summary": "One refund",
+        "description": "The refund with the lines that are not removed. A voided refund shows the lines its void removed and their total. What its goods cost is never shown.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/refundID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The refund.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putRefund",
+        "summary": "Edit a refund",
+        "description": "Replaces the refund's note and lines with the body, whole, and takes the goods back out of stock or in again and re-costs the later sales, in one step, or changes nothing. Lines are matched by the sale line they name: one the refund does not hold is added, one the body leaves out is removed, and a kept line changes only when its quantity does. A body that changes nothing answers the refund with its version unchanged. Needs a `read-write` token and `If-Match` with the refund's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided refund, 409 for a voided sale, 422, and 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/refundID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The refund as it should be, as a new refund is sent without its sale.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditRefund"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The refund, edited, or as it was when nothing changed.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/RefundChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/refunds/{id}/void": {
+      "post": {
+        "operationId": "voidRefund",
+        "summary": "Void a refund",
+        "description": "Voids the refund, taking its goods back out of stock, and re-costs the later sales of their items, in one step, or changes nothing. Takes no body. Needs a `read-write` token and `If-Match` with the refund's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a refund already voided, then 409 for archived items, stock limits and stock that would fall below zero, as when units it brought back were sold again.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/refundID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The refund, voided.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/RefundChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/refunds/{id}/versions": {
+      "get": {
+        "operationId": "listRefundVersions",
+        "summary": "A refund's versions",
+        "description": "The refund as each recorded version held it, newest first, the current one included, each with the action that made it, or the sale void or restore that made it, and what it changed. No version shows what the goods cost. The cursor is the last version seen, and the next page holds the versions below it. No version carries an address, session or token. An unknown refund gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/refundID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundVersionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/refunds/{id}/versions/{n}": {
+      "get": {
+        "operationId": "getRefundVersion",
+        "summary": "One version of a refund",
+        "description": "The refund as version `n` held it. An unknown refund, or a version not recorded, gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/refundID"
+          },
+          {
+            "$ref": "#/components/parameters/versionNumber"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchases/{id}/returns": {
+      "get": {
+        "operationId": "listPurchaseReturnsOfPurchase",
+        "summary": "A purchase's returns",
+        "description": "Every return of the purchase, voided ones included, oldest first, in one list that is not paged and so has no `next`. An unknown purchase gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The returns.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturnPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchase-returns": {
+      "get": {
+        "operationId": "listPurchaseReturns",
+        "summary": "Every return",
+        "description": "Returns of purchases newest first, without their lines. Voided returns are left out unless `voided=include`. A filter that can't be read gets 400; an unknown `purchase_id` finds nothing.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "purchase_id",
+            "in": "query",
+            "required": false,
+            "description": "Only returns of this purchase. A whole number from 1, given once, or 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "voided",
+            "in": "query",
+            "required": false,
+            "description": "`include` lists voided returns too. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of returns.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturnPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPurchaseReturn",
+        "summary": "Make a return",
+        "description": "Needs a `read-write` token. Stores the return, takes each line's goods out of stock as of the purchase's date and re-costs the later sales of each item in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 404 for an unknown purchase, 422 for values that can't be stored, 409 for a voided purchase, then 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new return.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPurchaseReturn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The return, created, or, with `Idempotent-Replayed: true`, as it is now after the earlier create.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PurchaseReturnChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchase-returns/{id}": {
+      "get": {
+        "operationId": "getPurchaseReturn",
+        "summary": "One return",
+        "description": "The return with the lines that are not removed. A voided return shows the lines its void removed and their total. No cost is shown beyond the purchase line's unit cost.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseReturnID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The return.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturn"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putPurchaseReturn",
+        "summary": "Edit a return",
+        "description": "Replaces the return's note and lines with the body, whole, and takes the goods out of stock or in again and re-costs the later sales, in one step, or changes nothing. Lines are matched by the purchase line they name: one the return does not hold is added, one the body leaves out is removed, and a kept line changes only when its quantity does. A body that changes nothing answers the return with its version unchanged. Needs a `read-write` token and `If-Match` with the return's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided return, 409 for a voided purchase, 422, and 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseReturnID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The return as it should be, as a new return is sent without its purchase.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditPurchaseReturn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The return, edited, or as it was when nothing changed.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PurchaseReturnChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchase-returns/{id}/void": {
+      "post": {
+        "operationId": "voidPurchaseReturn",
+        "summary": "Void a return",
+        "description": "Voids the return, putting its goods back into stock as of the purchase's date, and re-costs the later sales of their items, in one step, or changes nothing. Takes no body. Needs a `read-write` token and `If-Match` with the return's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a return already voided, then 409 for archived items and stock limits.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseReturnID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The return, voided.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturn"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PurchaseReturnChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchase-returns/{id}/versions": {
+      "get": {
+        "operationId": "listPurchaseReturnVersions",
+        "summary": "A return's versions",
+        "description": "The return as each recorded version held it, newest first, the current one included, each with the action that made it, or the purchase void or restore that made it, and what it changed. No version shows a cost beyond the purchase line's unit cost. The cursor is the last version seen, and the next page holds the versions below it. No version carries an address, session or token. An unknown return gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseReturnID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturnVersionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/purchase-returns/{id}/versions/{n}": {
+      "get": {
+        "operationId": "getPurchaseReturnVersion",
+        "summary": "One version of a return",
+        "description": "The return as version `n` held it. An unknown return, or a version not recorded, gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/purchaseReturnID"
+          },
+          {
+            "$ref": "#/components/parameters/versionNumber"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturnVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/items/{id}/stock": {
       "get": {
         "operationId": "getItemStock",
@@ -2068,6 +2880,26 @@
           "maxLength": 64,
           "pattern": "^[!-~]+$"
         }
+      },
+      "refundID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The refund's ID. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "purchaseReturnID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The return's ID. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "responses": {
@@ -2207,6 +3039,26 @@
       },
       "SaleConflict": {
         "description": "Items on the sale are archived, or lines take more than their item holds. `errors` names every refused line, in line order, one entry for each reason: an archived item at `/lines/0/item_id`, a lack of stock at `/lines/0/quantity` with what the item holds in its unit, as `Only 2 pcs in stock`.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "RefundChangeConflict": {
+        "description": "The refund is voided, or its sale is, or items on it are archived, or the change would take items' stock over a limit or below zero. A refusal by line has `errors` naming every refused line, one entry for each reason: an archived item at `/lines/0/sale_line_no`, a limit or a shortfall at `/lines` with its detail naming the item. A shortfall says the stock it would reach and the date and time, in UTC, as `Item 3 (A-1): stock would fall to -2 pcs on 2026-11-28T14:05:09Z.`; a limit says the date and time.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "PurchaseReturnChangeConflict": {
+        "description": "The return is voided, or its purchase is, or items on it are archived, or the change would take items' stock over a limit or below zero. A refusal by line has `errors` naming every refused line, one entry for each reason: an archived item at `/lines/0/purchase_line_no`, a limit or a shortfall at `/lines` with its detail naming the item. A shortfall says the stock it would reach and the date and time, in UTC, as `Item 3 (A-1): stock would fall to -2 pcs on 2026-11-28T14:05:09Z.`, as when units were sold before the purchase's date that the return would send back; a limit says the date and time.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -2977,6 +3829,7 @@
           "line_no",
           "item_id",
           "quantity",
+          "returned",
           "unit_cost",
           "line_cost"
         ],
@@ -2989,6 +3842,10 @@
           },
           "quantity": {
             "type": "integer"
+          },
+          "returned": {
+            "type": "integer",
+            "description": "How many of `quantity` the purchase's live returns send back."
           },
           "unit_cost": {
             "type": "string",
@@ -3222,6 +4079,7 @@
           "line_no",
           "item_id",
           "quantity",
+          "refunded",
           "unit_price",
           "line_total"
         ],
@@ -3234,6 +4092,10 @@
           },
           "quantity": {
             "type": "integer"
+          },
+          "refunded": {
+            "type": "integer",
+            "description": "How many of `quantity` the sale's live refunds bring back."
           },
           "unit_price": {
             "type": "string",
@@ -3398,9 +4260,839 @@
           }
         }
       },
+      "SaleRefundLine": {
+        "type": "object",
+        "required": [
+          "sale_line_no",
+          "quantity"
+        ],
+        "properties": {
+          "sale_line_no": {
+            "type": "integer"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Units brought back of that sale line."
+          }
+        }
+      },
+      "SaleRefund": {
+        "type": "object",
+        "description": "A refund of the sale in brief, read only. A voided refund shows the lines it held.",
+        "required": [
+          "id",
+          "version",
+          "voided_at",
+          "lines"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the refund is live."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleRefundLine"
+            }
+          }
+        }
+      },
+      "SaleWithRefunds": {
+        "description": "A sale as a read of one sale shows it: the sale and its refunds. An edit sends no `refunds`.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Sale"
+          },
+          {
+            "type": "object",
+            "required": [
+              "refunds"
+            ],
+            "properties": {
+              "refunds": {
+                "type": "array",
+                "description": "Every refund of the sale, voided ones included, oldest first.",
+                "items": {
+                  "$ref": "#/components/schemas/SaleRefund"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "NewRefundLine": {
+        "type": "object",
+        "required": [
+          "sale_line_no",
+          "quantity"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sale_line_no": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line number, in the sale, of a line the sale holds, once in the refund. An error on a line is pointed at as `/lines/0/sale_line_no`."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "At least 1 and at most what of that sale line is not refunded yet."
+          }
+        }
+      },
+      "NewRefund": {
+        "type": "object",
+        "description": "A refund of 1 to 200 lines of one sale, each naming a different line of it by its number. The date is the server's. The note is trimmed, and left empty it is stored as absent.",
+        "required": [
+          "sale_id",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sale_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A sale that exists and is not voided."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewRefundLine"
+            }
+          }
+        }
+      },
+      "EditRefund": {
+        "type": "object",
+        "description": "A refund as it should be, whole: a new refund's note and lines, without its sale, which an edit keeps.",
+        "required": [
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewRefundLine"
+            }
+          }
+        }
+      },
+      "RefundLine": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "sale_line_no",
+          "item_id",
+          "quantity",
+          "unit_price",
+          "line_total"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer"
+          },
+          "sale_line_no": {
+            "type": "integer",
+            "description": "The line of the sale it brings units back of."
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "The sale line's unit price, a decimal string in the stored currency."
+          },
+          "line_total": {
+            "type": "string",
+            "description": "`quantity` times `unit_price`, a decimal string worked out on reading."
+          }
+        }
+      },
+      "Refund": {
+        "type": "object",
+        "description": "A refund of a sale. What its goods cost is never shown.",
+        "required": [
+          "id",
+          "sale_id",
+          "note",
+          "lines",
+          "total",
+          "voided_at",
+          "made_by",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "sale_id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines that are not removed, in line order. A voided refund shows the lines its void removed.",
+            "items": {
+              "$ref": "#/components/schemas/RefundLine"
+            }
+          },
+          "total": {
+            "type": "string",
+            "description": "The sum of the line totals, a decimal string worked out on reading. A voided refund shows what it held."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the refund is live."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who made the refund, or null where the audit has no record of it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version in the `ETag`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The refund's date."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RefundRow": {
+        "type": "object",
+        "description": "A refund as a list shows it, without its lines.",
+        "required": [
+          "id",
+          "sale_id",
+          "note",
+          "line_count",
+          "units",
+          "total",
+          "made_by",
+          "created_at",
+          "voided_at",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "sale_id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_count": {
+            "type": "integer",
+            "description": "How many lines the refund holds; a voided refund counts the lines it held."
+          },
+          "units": {
+            "type": "integer",
+            "description": "The sum of their quantities."
+          },
+          "total": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "RefundPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "RefundChanges": {
+        "type": "object",
+        "description": "What a version of a refund changed.",
+        "required": [
+          "header",
+          "lines"
+        ],
+        "properties": {
+          "header": {
+            "type": "array",
+            "description": "The header fields the version changed.",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines the version added, removed or changed, in line order. The first version adds every line.",
+            "items": {
+              "$ref": "#/components/schemas/LineChange"
+            }
+          }
+        }
+      },
+      "RefundVersion": {
+        "description": "A refund as one version held it, with the lines live at it. `updated_at` is that version's time. What its goods cost is never shown.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Refund"
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "recost_by",
+              "changes"
+            ],
+            "properties": {
+              "action": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when no action of its own made this version, as for one its sale's void or restore made."
+              },
+              "recost_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecostBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The sale void or restore that made this version, which then has no action of its own; null for any other version."
+              },
+              "changes": {
+                "$ref": "#/components/schemas/RefundChanges"
+              }
+            }
+          }
+        ]
+      },
+      "RefundVersionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundVersion"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "PurchaseReturnBrief": {
+        "type": "object",
+        "description": "A return of the purchase in brief, read only. A voided return shows the lines it held.",
+        "required": [
+          "id",
+          "version",
+          "voided_at",
+          "lines"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the return is live."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseReturnBriefLine"
+            }
+          }
+        }
+      },
+      "PurchaseReturnBriefLine": {
+        "type": "object",
+        "required": [
+          "purchase_line_no",
+          "quantity"
+        ],
+        "properties": {
+          "purchase_line_no": {
+            "type": "integer"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Units sent back of that purchase line."
+          }
+        }
+      },
+      "PurchaseWithReturns": {
+        "description": "A purchase as a read of one purchase shows it: the purchase and its returns. An edit sends no `returns`.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Purchase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "returns"
+            ],
+            "properties": {
+              "returns": {
+                "type": "array",
+                "description": "Every return of the purchase, voided ones included, oldest first.",
+                "items": {
+                  "$ref": "#/components/schemas/PurchaseReturnBrief"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "NewPurchaseReturnLine": {
+        "type": "object",
+        "required": [
+          "purchase_line_no",
+          "quantity"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "purchase_line_no": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line number, in the purchase, of a line the purchase holds, once in the return. An error on a line is pointed at as `/lines/0/purchase_line_no`."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "At least 1 and at most what of that purchase line is not returned yet."
+          }
+        }
+      },
+      "NewPurchaseReturn": {
+        "type": "object",
+        "description": "A return of 1 to 200 lines of one purchase, each naming a different line of it by its number. The date is the server's. The note is trimmed, and left empty it is stored as absent.",
+        "required": [
+          "purchase_id",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "purchase_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A purchase that exists and is not voided."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewPurchaseReturnLine"
+            }
+          }
+        }
+      },
+      "EditPurchaseReturn": {
+        "type": "object",
+        "description": "A return as it should be, whole: a new return's note and lines, without its purchase, which an edit keeps.",
+        "required": [
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewPurchaseReturnLine"
+            }
+          }
+        }
+      },
+      "PurchaseReturnLine": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "purchase_line_no",
+          "item_id",
+          "quantity",
+          "unit_cost",
+          "line_total"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer"
+          },
+          "purchase_line_no": {
+            "type": "integer",
+            "description": "The line of the purchase it sends units back of."
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unit_cost": {
+            "type": "string",
+            "description": "The purchase line's unit cost, a decimal string in the stored currency."
+          },
+          "line_total": {
+            "type": "string",
+            "description": "`quantity` times `unit_cost`, a decimal string worked out on reading."
+          }
+        }
+      },
+      "PurchaseReturn": {
+        "type": "object",
+        "description": "A return of a purchase's goods. No cost is shown beyond the purchase line's unit cost.",
+        "required": [
+          "id",
+          "purchase_id",
+          "note",
+          "lines",
+          "total",
+          "voided_at",
+          "made_by",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "purchase_id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines that are not removed, in line order. A voided return shows the lines its void removed.",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseReturnLine"
+            }
+          },
+          "total": {
+            "type": "string",
+            "description": "The sum of the line totals, a decimal string worked out on reading. A voided return shows what it held."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the return is live."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who made the return, or null where the audit has no record of it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version in the `ETag`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The return's date."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PurchaseReturnRow": {
+        "type": "object",
+        "description": "A return as a list shows it, without its lines.",
+        "required": [
+          "id",
+          "purchase_id",
+          "note",
+          "line_count",
+          "units",
+          "total",
+          "made_by",
+          "created_at",
+          "voided_at",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "purchase_id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_count": {
+            "type": "integer",
+            "description": "How many lines the return holds; a voided return counts the lines it held."
+          },
+          "units": {
+            "type": "integer",
+            "description": "The sum of their quantities."
+          },
+          "total": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "PurchaseReturnPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseReturnRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "PurchaseReturnChanges": {
+        "type": "object",
+        "description": "What a version of a return changed.",
+        "required": [
+          "header",
+          "lines"
+        ],
+        "properties": {
+          "header": {
+            "type": "array",
+            "description": "The header fields the version changed.",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines the version added, removed or changed, in line order. The first version adds every line.",
+            "items": {
+              "$ref": "#/components/schemas/LineChange"
+            }
+          }
+        }
+      },
+      "PurchaseReturnVersion": {
+        "description": "A return as one version held it, with the lines live at it. `updated_at` is that version's time. No cost is shown beyond the purchase line's unit cost.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PurchaseReturn"
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "recost_by",
+              "changes"
+            ],
+            "properties": {
+              "action": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when no action of its own made this version, as for one its purchase's void or restore made."
+              },
+              "recost_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecostBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The purchase void or restore that made this version, which then has no action of its own; null for any other version."
+              },
+              "changes": {
+                "$ref": "#/components/schemas/PurchaseReturnChanges"
+              }
+            }
+          }
+        ]
+      },
+      "PurchaseReturnVersionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseReturnVersion"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
       "RecostBy": {
         "type": "object",
-        "description": "The action whose cascade re-costed a sale, making a version no action of its own made: the resource it acted on, at the version it made.",
+        "description": "The action whose cascade re-costed a sale or wrote a version of a refund, a purchase or a return, making a version no action of its own made: the resource it acted on, at the version it made.",
         "required": [
           "resource",
           "resource_id",
@@ -3584,7 +5276,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Null when no action of its own made this version, as for a re-cost."
+                "description": "Null when no action of its own made this version, as for one a return, or the void or restore of a purchase a return was made of, made."
               },
               "recost_by": {
                 "oneOf": [
@@ -3595,7 +5287,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Always null: only a sale is re-costed."
+                "description": "The return create, edit or void that made this version, which then has no action of its own; null for any other version."
               },
               "changes": {
                 "$ref": "#/components/schemas/PurchaseChanges"
@@ -3755,7 +5447,11 @@
           },
           "unit_price": {
             "type": "string",
-            "description": "The price of one unit on the line, as a decimal string in the currency. Present on rows of kind `sale` only. No row shows a cost."
+            "description": "The price of one unit on the line, as a decimal string in the currency. Present on rows of kind `sale` and `refund` only; on a refund it is the price of the sale line refunded. No other row shows a price."
+          },
+          "unit_cost": {
+            "type": "string",
+            "description": "The cost of one unit on the purchase line returned, as a decimal string in the currency. Present on rows of kind `return` only. No other row shows a cost."
           }
         }
       },

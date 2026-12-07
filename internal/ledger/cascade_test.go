@@ -47,6 +47,36 @@ func soldAt(t *testing.T, d *db.DB, at int64, lines ...soldLine) int64 {
 	return id
 }
 
+// refundedAt stores a refund dated at, with one line bringing back quantity
+// units of line lineNo of the sale saleID, as no code stores one yet, and
+// returns its ID.
+func refundedAt(t *testing.T, d *db.DB, at, saleID int64, lineNo int, quantity int64) int64 {
+	t.Helper()
+	var id int64
+	err := d.QueryRowContext(t.Context(), "INSERT INTO refunds (sale_id, version, created_at, updated_at) VALUES (?1, 1, ?2, ?2) RETURNING id", saleID, at).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "INSERT INTO refund_lines (refund_id, line_no, sale_line_id, item_id, quantity, version, created_at, updated_at) SELECT ?, 1, id, item_id, ?, 1, ?, ? FROM sale_lines WHERE sale_id = ? AND line_no = ?",
+		id, quantity, at, at, saleID, lineNo)
+	return id
+}
+
+// returnedAt stores a purchase return dated at, with one line sending back
+// quantity units of line 1 of the purchase purchaseID, as no code stores one
+// yet, and returns its ID.
+func returnedAt(t *testing.T, d *db.DB, at, purchaseID, quantity int64) int64 {
+	t.Helper()
+	var id int64
+	err := d.QueryRowContext(t.Context(), "INSERT INTO purchase_returns (purchase_id, version, created_at, updated_at) VALUES (?1, 1, ?2, ?2) RETURNING id", purchaseID, at).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "INSERT INTO purchase_return_lines (purchase_return_id, line_no, purchase_line_id, item_id, quantity, version, created_at, updated_at) SELECT ?, 1, id, item_id, ?, 1, ?, ? FROM purchase_lines WHERE purchase_id = ? AND line_no = 1",
+		id, quantity, at, at, purchaseID)
+	return id
+}
+
 // mustBuy creates a purchase of lines and returns its ID.
 func mustBuy(t *testing.T, p *Purchases, lines ...NewLine) int64 {
 	t.Helper()
@@ -221,6 +251,47 @@ func TestLoadTimelineOrdersByKindAtOneTimeAndSkipsRemovedLines(t *testing.T) {
 	}
 }
 
+func TestLoadTimelineReadsRefundsAndReturns(t *testing.T) {
+	d, _, _ := openStore(t)
+	// Partly returned, with a voided return besides that counts for nothing.
+	partly := boughtAt(t, d, 10, 1, 5, 100)
+	returnedAt(t, d, 60, partly, 2)
+	voided := returnedAt(t, d, 70, partly, 1)
+	exec(t, d, "UPDATE purchase_return_lines SET removed_at = 70, cause = 'void', version = 2, updated_at = 70 WHERE purchase_return_id = ?", voided)
+	exec(t, d, "UPDATE purchase_returns SET voided_at = 70, version = 2, updated_at = 70 WHERE id = ?", voided)
+	// Fully returned by two returns: left out.
+	fully := boughtAt(t, d, 10, 1, 4, 200)
+	returnedAt(t, d, 60, fully, 3)
+	returnedAt(t, d, 65, fully, 1)
+	// Returned in full by a return whose line was removed: whole.
+	whole := boughtAt(t, d, 20, 1, 2, 300)
+	removed := returnedAt(t, d, 60, whole, 2)
+	exec(t, d, "UPDATE purchase_return_lines SET removed_at = 61, cause = 'edit', version = 2, updated_at = 61 WHERE purchase_return_id = ?", removed)
+	// A refund of the first sale at the moment of both sales comes after them.
+	s1 := soldAt(t, d, 30, soldLine{itemID: 1, quantity: 3, cost: 300})
+	s2 := soldAt(t, d, 30, soldLine{itemID: 1, quantity: 1, cost: 100})
+	refund := refundedAt(t, d, 30, s1, 1, 1)
+	// A voided refund is left out.
+	voidedRefund := refundedAt(t, d, 40, s2, 1, 1)
+	exec(t, d, "UPDATE refund_lines SET removed_at = 40, cause = 'void', version = 2, updated_at = 40 WHERE refund_id = ?", voidedRefund)
+	exec(t, d, "UPDATE refunds SET voided_at = 40, version = 2, updated_at = 40 WHERE id = ?", voidedRefund)
+
+	got, err := loadTimeline(t.Context(), d, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []timelineRow{
+		{Kind: kindPurchase, DocumentID: partly, LineNo: 1, At: 10, Quantity: 3, UnitCost: 100},
+		{Kind: kindPurchase, DocumentID: whole, LineNo: 1, At: 20, Quantity: 2, UnitCost: 300},
+		{Kind: kindSale, DocumentID: s1, LineNo: 1, At: 30, Quantity: 3, LineCost: 300},
+		{Kind: kindSale, DocumentID: s2, LineNo: 1, At: 30, Quantity: 1, LineCost: 100},
+		{Kind: kindRefund, DocumentID: refund, LineNo: 1, At: 30, Quantity: 1, TargetDocumentID: s1, TargetLineNo: 1},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("timeline = %+v, want %+v", got, want)
+	}
+}
+
 func TestCascadeRecostsTheLaterSalesOfTheWorkedExample(t *testing.T) {
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 3, "10.00"))
@@ -378,6 +449,16 @@ func TestPlanCascadeNamesTheRowThatPassesALimit(t *testing.T) {
 			}(),
 			limit: LimitValue, cause: costing.ErrValueLimit, at: 9007,
 		},
+		{
+			name: "a refund past the quantity limit",
+			rows: []timelineRow{
+				{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 1, Quantity: 1, UnitCost: 1},
+				{Kind: kindSale, DocumentID: 1, LineNo: 1, At: 2, Quantity: 1},
+				{Kind: kindPurchase, DocumentID: 2, LineNo: 1, At: 3, Quantity: costing.MaxQuantity},
+				{Kind: kindRefund, DocumentID: 1, LineNo: 1, At: 4, Quantity: 1, TargetDocumentID: 1, TargetLineNo: 1},
+			},
+			limit: LimitQuantity, cause: costing.ErrQuantityLimit, at: 3,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -410,5 +491,142 @@ func TestPlanCascadeLeavesTheCallersRowsAlone(t *testing.T) {
 	}
 	if len(plan.Recosts) != 1 || plan.Recosts[0].New != 2000 {
 		t.Errorf("plan = %+v, want the sale re-costed to 2000", plan)
+	}
+}
+
+func TestPlanCascadeCountsAPurchaseLessItsReturns(t *testing.T) {
+	d, _, _ := openStore(t)
+	p1 := boughtAt(t, d, 1, 1, 5, 10)
+	boughtAt(t, d, 2, 1, 5, 2)
+	// 10 on hand worth 60: 5 cost 5 x 60 / 10 = 30.
+	sale := soldAt(t, d, 3, soldLine{itemID: 1, quantity: 5, cost: 30})
+	same := func(rows []timelineRow) []timelineRow { return rows }
+
+	plan := mustPlan(t, d, 1, same)
+	want := cascadePlan{ItemID: 1, Recosts: []recost{}, After: costing.Stock{Quantity: 5, Value: 30}}
+	if !reflect.DeepEqual(plan, want) {
+		t.Fatalf("plan without the return = %+v, want %+v", plan, want)
+	}
+
+	// All of the first purchase sent back, long after the sale: only the
+	// second is left, 5 worth 10, all of which the sale takes.
+	returnedAt(t, d, 10, p1, 5)
+	plan = mustPlan(t, d, 1, same)
+	want = cascadePlan{ItemID: 1, Recosts: []recost{{SaleID: sale, LineNo: 1, Old: 30, New: 10}}, After: costing.Stock{}}
+	if !reflect.DeepEqual(plan, want) {
+		t.Errorf("plan with the return = %+v, want %+v", plan, want)
+	}
+}
+
+func TestPlanCascadeNamesTheSaleAReturnLeavesShort(t *testing.T) {
+	d, _, _ := openStore(t)
+	p1 := boughtAt(t, d, 1, 1, 5, 10)
+	sale := soldAt(t, d, 1, soldLine{itemID: 1, quantity: 5, cost: 50})
+	boughtAt(t, d, 2, 1, 5, 2)
+	returnedAt(t, d, 10, p1, 5)
+
+	rows, err := loadTimeline(t.Context(), d, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = planCascade(1, rows)
+	se, ok := errors.AsType[*ShortfallError](err)
+	if !ok || !errors.Is(err, ErrNotEnoughStock) {
+		t.Fatalf("planCascade = %v, want a *ShortfallError", err)
+	}
+	want := ShortfallError{ItemID: 1, At: time.UnixMilli(1), Stock: -5, DocumentKind: kindSale, DocumentID: sale, LineNo: 1}
+	if *se != want {
+		t.Errorf("shortfall = %+v, want %+v", *se, want)
+	}
+}
+
+func TestPlanCascadeCostsARefundFromItsSale(t *testing.T) {
+	// The worked example: 3 at 10.00 and 4 at 11.00 are 7 worth 7400. The
+	// sales take 2 for round(2 x 7400 / 7) = 2114, leaving 5 worth 5286; 3
+	// for round(3 x 5286 / 5) = 3172, leaving 2 worth 2114; and the last 2
+	// for 2114. Refunds of the second sale are shared out of its 3172.
+	type refund struct{ at, quantity int64 }
+	tests := []struct {
+		name    string
+		refunds []refund
+		third   int64
+		after   costing.Stock
+	}{
+		{
+			// round(1 x 3172 / 3) = 1057.
+			name:    "one unit refunded after the last sale",
+			refunds: []refund{{at: 60, quantity: 1}},
+			third:   2114, after: costing.Stock{Quantity: 1, Value: 1057},
+		},
+		{
+			// 1057, then round(3 x 3172 / 3) - 1057 = 2115: 3172 in all.
+			name:    "the rest refunded by a second refund",
+			refunds: []refund{{at: 60, quantity: 1}, {at: 70, quantity: 2}},
+			third:   2114, after: costing.Stock{Quantity: 3, Value: 3172},
+		},
+		{
+			// round(1 x 3172 / 3) = 1057 makes 3 worth 3171 before the
+			// third sale, which takes 2 for round(2 x 3171 / 3) = 2114, as
+			// stored, leaving 1 worth 1057.
+			name:    "one unit refunded before the last sale",
+			refunds: []refund{{at: 45, quantity: 1}},
+			third:   2114, after: costing.Stock{Quantity: 1, Value: 1057},
+		},
+		{
+			// round(2 x 3172 / 3) = 2115 makes 4 worth 4229 before the
+			// third sale, which takes 2 for round(2 x 4229 / 4) = 2115,
+			// leaving 2 worth 2114.
+			name:    "two units refunded before the last sale",
+			refunds: []refund{{at: 45, quantity: 2}},
+			third:   2115, after: costing.Stock{Quantity: 2, Value: 2114},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, _, _ := openStore(t)
+			boughtAt(t, d, 10, 1, 3, 1000)
+			boughtAt(t, d, 20, 1, 4, 1100)
+			soldAt(t, d, 30, soldLine{itemID: 1, quantity: 2, cost: 2114})
+			second := soldAt(t, d, 40, soldLine{itemID: 1, quantity: 3, cost: 3172})
+			third := soldAt(t, d, 50, soldLine{itemID: 1, quantity: 2, cost: 2114})
+			for _, r := range tt.refunds {
+				refundedAt(t, d, r.at, second, 1, r.quantity)
+			}
+
+			plan := mustPlan(t, d, 1, func(rows []timelineRow) []timelineRow { return rows })
+			want := cascadePlan{ItemID: 1, Recosts: []recost{}, After: tt.after}
+			if tt.third != 2114 {
+				want.Recosts = []recost{{SaleID: third, LineNo: 1, Old: 2114, New: tt.third}}
+			}
+			if !reflect.DeepEqual(plan, want) {
+				t.Errorf("plan = %+v, want %+v", plan, want)
+			}
+		})
+	}
+}
+
+func TestPlanCascadeRefusesARefundOfNoEarlierSale(t *testing.T) {
+	purchase := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 1, Quantity: 3, UnitCost: 1000}
+	sale := timelineRow{Kind: kindSale, DocumentID: 1, LineNo: 1, At: 3, Quantity: 2, LineCost: 2000}
+	refund := timelineRow{Kind: kindRefund, DocumentID: 1, LineNo: 1, At: 2, Quantity: 1, TargetDocumentID: 1, TargetLineNo: 1}
+	tests := []struct {
+		name string
+		rows []timelineRow
+	}{
+		{name: "a refund before its sale", rows: []timelineRow{purchase, refund, sale}},
+		{name: "a refund of a sale not in the timeline", rows: []timelineRow{purchase, refund}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := planCascade(1, tt.rows)
+			_, isShort := errors.AsType[*ShortfallError](err)
+			_, isLimit := errors.AsType[*TimelineLimitError](err)
+			if err == nil || isShort || isLimit {
+				t.Errorf("planCascade = %v, want a plain error", err)
+			}
+			if plan.Recosts == nil || len(plan.Recosts) != 0 {
+				t.Errorf("plan = %+v, want no recosts", plan)
+			}
+		})
 	}
 }

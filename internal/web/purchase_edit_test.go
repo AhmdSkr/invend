@@ -390,3 +390,41 @@ func TestAVoidedPurchaseCannotBeEdited(t *testing.T) {
 		s.wantRefusedTo(t, rec, root, purchasePath(p.ID), purchaseVoidedEdit)
 	})
 }
+
+func TestThePurchaseEditPageWithLiveReturns(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	bulb := s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb", Unit: "box"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "10.00"), line(bulb, 2, "3.00")}})
+	s.returnGoods(t, p.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+	version := s.mustGetPurchase(t, p.ID).Version
+
+	t.Run("the form loads", func(t *testing.T) {
+		rec := s.do(t, http.MethodGet, purchaseEditPath(p.ID), nil, root)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET = %d: %s", rec.Code, rec.Body.String())
+		}
+		wantLinesBack(t, rec.Body.String(), []sentLine{at(lamp, "5", "10.00"), at(bulb, "2", "3.00")})
+	})
+	t.Run("a quantity below what is returned says so on its line", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, purchaseEditPath(p.ID), editForm(version, at(lamp, "1", "10.00"), at(bulb, "2", "3.00")), root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusUnprocessableEntity || !inErrorToast(body, purchaseRefused) {
+			t.Fatalf("POST = %d, want 422 with %q in a toast: %s", rec.Code, purchaseRefused, body)
+		}
+		if want := `data-line-reason>This line has 2 returned; a quantity is at least 2.</p>`; !strings.Contains(body, want) {
+			t.Errorf("the line does not say why: want %q", want)
+		}
+		if got := s.mustGetPurchase(t, p.ID); got.Version != version {
+			t.Errorf("a refused edit changed the purchase: version %d, want %d", got.Version, version)
+		}
+	})
+	t.Run("a removed line with returns says so in the cart's error", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, purchaseEditPath(p.ID), editForm(version, at(bulb, "2", "3.00")), root)
+		body := rec.Body.String()
+		if want := `role="alert" class="text-sm text-error">Item LMP has 2 returned; void its returns before removing it.</p>`; rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, want) {
+			t.Errorf("POST = %d, want 422 with %q: %s", rec.Code, want, body)
+		}
+	})
+}

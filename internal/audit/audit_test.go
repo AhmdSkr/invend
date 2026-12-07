@@ -159,7 +159,9 @@ func TestEveryKnownActionRecords(t *testing.T) {
 		"item.set_image": "items", "item.remove_image": "items",
 		"purchase.create": "purchases", "purchase.edit": "purchases", "purchase.void": "purchases",
 		"purchase.restore": "purchases", "sale.create": "sales", "sale.edit": "sales", "sale.void": "sales",
-		"sale.restore":    "sales",
+		"sale.restore":  "sales",
+		"refund.create": "refunds", "refund.edit": "refunds", "refund.void": "refunds",
+		"return.create": "returns", "return.edit": "returns", "return.void": "returns",
 		"currency.update": "currency",
 	}
 	d := openAudit(t)
@@ -169,7 +171,7 @@ func TestEveryKnownActionRecords(t *testing.T) {
 			if _, err := audit.Record(t.Context(), tx, session, audit.Action{Name: name, Resource: resource, ResourceID: 1}); err != nil {
 				t.Errorf("error %v", err)
 			}
-			for _, other := range []string{"users", "sessions", "tokens", "items", "currency", "purchases", "sales"} {
+			for _, other := range []string{"users", "sessions", "tokens", "items", "currency", "purchases", "refunds", "returns", "sales"} {
 				if other == resource {
 					continue
 				}

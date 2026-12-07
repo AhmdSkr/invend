@@ -52,7 +52,10 @@ type Options struct {
 	Items     *catalog.Items
 	Purchases *ledger.Purchases
 	Sales     *ledger.Sales
-	Audit     *audit.Log
+	Refunds   *ledger.Refunds
+	// PurchaseReturns are the returns of purchases.
+	PurchaseReturns *ledger.PurchaseReturns
+	Audit           *audit.Log
 	// TrustedProxies are the peers whose X-Forwarded-For names the client.
 	TrustedProxies []netip.Prefix
 	Logger         *slog.Logger
@@ -60,22 +63,24 @@ type Options struct {
 
 // site is the state the page handlers share.
 type site struct {
-	users     *auth.Users
-	sessions  *auth.Sessions
-	tokens    *auth.Tokens
-	currency  *catalog.Currency
-	items     *catalog.Items
-	purchases *ledger.Purchases
-	sales     *ledger.Sales
-	audit     *audit.Log
-	limiter   *throttle.Limiter
-	trusted   []netip.Prefix
-	log       *slog.Logger
-	mux       *http.ServeMux
-	setup     *setupState
-	keys      *onceStore[keyPage]
-	newTokens *onceStore[tokenPage]
-	refusals  *onceStore[refusal]
+	users           *auth.Users
+	sessions        *auth.Sessions
+	tokens          *auth.Tokens
+	currency        *catalog.Currency
+	items           *catalog.Items
+	purchases       *ledger.Purchases
+	sales           *ledger.Sales
+	refunds         *ledger.Refunds
+	purchaseReturns *ledger.PurchaseReturns
+	audit           *audit.Log
+	limiter         *throttle.Limiter
+	trusted         []netip.Prefix
+	log             *slog.Logger
+	mux             *http.ServeMux
+	setup           *setupState
+	keys            *onceStore[keyPage]
+	newTokens       *onceStore[tokenPage]
+	refusals        *onceStore[refusal]
 }
 
 // Routes returns every route, wrapped in the protections every response gets.
@@ -97,22 +102,24 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 		return nil, fmt.Errorf("routes: %w", err)
 	}
 	s := &site{
-		users:     o.Users,
-		sessions:  o.Sessions,
-		tokens:    o.Tokens,
-		currency:  o.Currency,
-		items:     o.Items,
-		purchases: o.Purchases,
-		sales:     o.Sales,
-		audit:     o.Audit,
-		limiter:   throttle.New(o.Logger),
-		trusted:   o.TrustedProxies,
-		log:       o.Logger,
-		mux:       http.NewServeMux(),
-		setup:     newSetupState(done),
-		keys:      newKeyStore(maxWaitingKeys),
-		newTokens: newTokenStore(maxWaitingTokens),
-		refusals:  newRefusalStore(maxWaitingRefusals),
+		users:           o.Users,
+		sessions:        o.Sessions,
+		tokens:          o.Tokens,
+		currency:        o.Currency,
+		items:           o.Items,
+		purchases:       o.Purchases,
+		sales:           o.Sales,
+		refunds:         o.Refunds,
+		purchaseReturns: o.PurchaseReturns,
+		audit:           o.Audit,
+		limiter:         throttle.New(o.Logger),
+		trusted:         o.TrustedProxies,
+		log:             o.Logger,
+		mux:             http.NewServeMux(),
+		setup:           newSetupState(done),
+		keys:            newKeyStore(maxWaitingKeys),
+		newTokens:       newTokenStore(maxWaitingTokens),
+		refusals:        newRefusalStore(maxWaitingRefusals),
 	}
 	if !done {
 		o.Logger.Info("no root account yet: open /setup in a browser and enter the setup code", "setup_code", s.setup.code)
@@ -182,6 +189,22 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m.Handle("GET /sales/{id}/edit/lookup", s.requireSession(s.lookupSaleItems))
 	m.Handle("POST /sales/{id}/void", s.requireSession(s.voidSale))
 	m.Handle("POST /sales/{id}/restore", s.requireSession(s.restoreSale))
+	m.Handle("GET /sales/{id}/refunds/new", s.requireSession(s.newRefundForm))
+	m.Handle("POST /sales/{id}/refunds/new", s.requireSession(s.createRefund))
+	m.Handle("GET /sales/{id}/refunds/{rid}", s.requireSession(s.showRefund))
+	m.Handle("GET /sales/{id}/refunds/{rid}/history", s.requireSession(s.refundHistory))
+	m.Handle("GET /sales/{id}/refunds/{rid}/history/{n}", s.requireSession(s.refundVersion))
+	m.Handle("GET /sales/{id}/refunds/{rid}/edit", s.requireSession(s.editRefundForm))
+	m.Handle("POST /sales/{id}/refunds/{rid}/edit", s.requireSession(s.updateRefund))
+	m.Handle("POST /sales/{id}/refunds/{rid}/void", s.requireSession(s.voidRefund))
+	m.Handle("GET /purchases/{id}/returns/new", s.requireSession(s.newPurchaseReturnForm))
+	m.Handle("POST /purchases/{id}/returns/new", s.requireSession(s.createPurchaseReturn))
+	m.Handle("GET /purchases/{id}/returns/{rid}", s.requireSession(s.showPurchaseReturn))
+	m.Handle("GET /purchases/{id}/returns/{rid}/history", s.requireSession(s.purchaseReturnHistory))
+	m.Handle("GET /purchases/{id}/returns/{rid}/history/{n}", s.requireSession(s.purchaseReturnVersion))
+	m.Handle("GET /purchases/{id}/returns/{rid}/edit", s.requireSession(s.editPurchaseReturnForm))
+	m.Handle("POST /purchases/{id}/returns/{rid}/edit", s.requireSession(s.updatePurchaseReturn))
+	m.Handle("POST /purchases/{id}/returns/{rid}/void", s.requireSession(s.voidPurchaseReturn))
 	m.Handle("GET /currency", s.requireRoot(s.currencyPage))
 	m.Handle("POST /currency/code", s.requireRoot(s.setCurrencyCode))
 	m.Handle("POST /currency/symbol", s.requireRoot(s.setCurrencySymbol))

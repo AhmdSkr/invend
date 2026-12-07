@@ -13,8 +13,10 @@
 -- The columns are: the version and the purchase's current one; the header as
 -- held and the one before it; the action that made the version and the one
 -- that made version 1, with that user's name as it is now, NULL where none
--- was recorded; the line as held and the one before it, its item's SKU, name
--- and unit as they are now; and the stored currency, NULL while none is set.
+-- was recorded; the action of the return that made the version, its
+-- resource, resource ID and version, NULL when none did; the line as held and
+-- the one before it, its item's SKU, name and unit as they are now; and the
+-- stored currency, NULL while none is set.
 WITH h AS (
 	SELECT supplier, reference, note, voided_at, version, created_at, updated_at
 	FROM purchases WHERE id = ?1
@@ -48,6 +50,7 @@ lx AS (
 		lead(version) OVER w AS next_version,
 		lag(version) OVER w AS prev_version,
 		lag(quantity) OVER w AS prev_quantity,
+		lag(returned) OVER w AS prev_returned,
 		lag(unit_cost) OVER w AS prev_unit_cost,
 		lag(removed_at) OVER w AS prev_removed_at
 	FROM l
@@ -68,9 +71,10 @@ SELECT page.n, (SELECT max(version) FROM versions),
 	hx.supplier, hx.reference, hx.note, hx.voided_at, hx.version, hx.created_at, hx.updated_at,
 	hx.prev_version, hx.prev_supplier, hx.prev_reference, hx.prev_note, hx.prev_voided_at,
 	a.user_id, a.via, a.at, a.action, mk.user_id, u.name,
+	ra.resource, ra.resource_id, ra.version, ra.user_id, ra.via, ra.at, ra.action,
 	lx.id, lx.line_no, lx.item_id, lx.quantity, lx.returned, lx.unit_cost, lx.cause, lx.version, lx.removed_at,
 	lx.created_at, lx.updated_at,
-	lx.prev_version, lx.prev_quantity, lx.prev_unit_cost, lx.prev_removed_at,
+	lx.prev_version, lx.prev_quantity, lx.prev_returned, lx.prev_unit_cost, lx.prev_removed_at,
 	i.sku, i.name, i.unit,
 	c.code, c.exponent
 FROM page
@@ -81,5 +85,8 @@ LEFT JOIN items AS i ON i.id = lx.item_id
 LEFT JOIN action_audit AS a ON a.resource = 'purchases' AND a.resource_id = ?1 AND a.version = page.n
 LEFT JOIN action_audit AS mk ON mk.resource = 'purchases' AND mk.resource_id = ?1 AND mk.version = 1
 LEFT JOIN users AS u ON u.id = mk.user_id
+LEFT JOIN system_audit AS e ON e.resource = 'purchases' AND e.resource_id = ?1 AND e.version = page.n
+	AND e.effect = 'purchase.returned'
+LEFT JOIN action_audit AS ra ON ra.id = e.action_id
 LEFT JOIN currency AS c ON c.id = 1
 ORDER BY page.n DESC, lx.line_no;

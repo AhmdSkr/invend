@@ -28,6 +28,7 @@ var (
 const (
 	kindPurchase = "purchase"
 	kindSale     = "sale"
+	kindRefund   = "refund"
 )
 
 // recostedEffect is the effect a cascade records on each sale it re-costs.
@@ -40,15 +41,26 @@ var errStaleCascade = errors.New("a sale line changed since its new cost was wor
 // timelineRow is one live line of an item's timeline, in ledger order. At is
 // its document's date in Unix milliseconds, as stored. Quantity is positive;
 // Kind says which way it moves. UnitCost is set on a purchase line, and
-// LineCost, what the units taken out cost as stored, on a sale line.
+// LineCost, what the units taken out cost as stored, on a sale line. A refund
+// line has no stored cost; TargetDocumentID and TargetLineNo name the sale
+// line it brings units back from, and are set on it alone. A purchase line's
+// Quantity is what is left of it after its returns.
 type timelineRow struct {
-	Kind       string
-	DocumentID int64
-	LineNo     int
-	At         int64
-	Quantity   int64
-	UnitCost   int64
-	LineCost   int64
+	Kind             string
+	DocumentID       int64
+	LineNo           int
+	At               int64
+	Quantity         int64
+	UnitCost         int64
+	LineCost         int64
+	TargetDocumentID int64
+	TargetLineNo     int
+}
+
+// saleLineKey names a sale line: its sale's ID and its line number.
+type saleLineKey struct {
+	SaleID int64
+	LineNo int
 }
 
 // recost is a sale line whose cost a cascade changes from Old to New.
@@ -85,7 +97,8 @@ func loadTimeline(ctx context.Context, q db.Querier, itemID int64) ([]timelineRo
 	out := []timelineRow{}
 	for rows.Next() {
 		var r timelineRow
-		if err := rows.Scan(&r.Kind, &r.DocumentID, &r.LineNo, &r.At, &r.Quantity, &r.UnitCost, &r.LineCost); err != nil {
+		err := rows.Scan(&r.Kind, &r.DocumentID, &r.LineNo, &r.At, &r.Quantity, &r.UnitCost, &r.LineCost, &r.TargetDocumentID, &r.TargetLineNo)
+		if err != nil {
 			return nil, fmt.Errorf("read timeline of item %d: %w", itemID, err)
 		}
 		out = append(out, r)
@@ -96,22 +109,44 @@ func loadTimeline(ctx context.Context, q db.Querier, itemID int64) ([]timelineRo
 	return out, nil
 }
 
-// planCascade replays the item's timeline from no stock and returns the sale
-// lines whose stored cost differs from the replayed one, and the stock at the
-// end. A row that takes the stock below zero is a *ShortfallError, and one
-// that takes it over a limit a *TimelineLimitError, each naming that row.
-// rows is only read: it is neither changed nor kept.
-func planCascade(itemID int64, rows []timelineRow) (cascadePlan, error) {
+// costingRows turns the item's timeline rows into the rows costing replays.
+// A refund row names the sale row it brings units back of, which must come
+// before it; one that does not is an error, as is a row of an unknown kind.
+func costingRows(itemID int64, rows []timelineRow) ([]costing.Row, error) {
 	in := make([]costing.Row, 0, len(rows))
-	for _, r := range rows {
+	// sales holds the index of each sale row seen so far.
+	sales := map[saleLineKey]int{}
+	for i, r := range rows {
 		switch r.Kind {
 		case kindPurchase:
 			in = append(in, costing.Row{Incoming: true, Quantity: r.Quantity, UnitCost: r.UnitCost})
 		case kindSale:
+			sales[saleLineKey{SaleID: r.DocumentID, LineNo: r.LineNo}] = i
 			in = append(in, costing.Row{Quantity: r.Quantity})
+		case kindRefund:
+			of, ok := sales[saleLineKey{SaleID: r.TargetDocumentID, LineNo: r.TargetLineNo}]
+			if !ok {
+				return nil, fmt.Errorf("plan item %d: refund %d names line %d of sale %d, which is not before it", itemID, r.DocumentID, r.TargetLineNo, r.TargetDocumentID)
+			}
+			in = append(in, costing.Row{Refund: true, Of: of, Quantity: r.Quantity})
 		default:
-			return cascadePlan{Recosts: []recost{}}, fmt.Errorf("plan item %d: unknown kind %q of document %d", itemID, r.Kind, r.DocumentID)
+			return nil, fmt.Errorf("plan item %d: unknown kind %q of document %d", itemID, r.Kind, r.DocumentID)
 		}
+	}
+	return in, nil
+}
+
+// planCascade replays the item's timeline from no stock and returns the sale
+// lines whose stored cost differs from the replayed one, and the stock at the
+// end. A refund row brings back units of the sale row it names, which comes
+// before it, at its share of that row's replayed cost; it is never re-costed.
+// A row that takes the stock below zero is a *ShortfallError, and one that
+// takes it over a limit a *TimelineLimitError, each naming that row. rows is
+// only read: it is neither changed nor kept.
+func planCascade(itemID int64, rows []timelineRow) (cascadePlan, error) {
+	in, err := costingRows(itemID, rows)
+	if err != nil {
+		return cascadePlan{Recosts: []recost{}}, err
 	}
 	res, err := costing.Replay(in)
 	if err != nil {

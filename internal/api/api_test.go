@@ -23,18 +23,20 @@ import (
 
 // fixture is an API on a fresh database, logging to a buffer.
 type fixture struct {
-	t         *testing.T
-	users     *auth.Users
-	tokens    *auth.Tokens
-	db        *db.DB
-	items     *catalog.Items
-	currency  *catalog.Currency
-	purchases *ledger.Purchases
-	sales     *ledger.Sales
-	audit     *audit.Log
-	log       *bytes.Buffer
-	api       *api
-	rootUser  auth.User
+	t               *testing.T
+	users           *auth.Users
+	tokens          *auth.Tokens
+	db              *db.DB
+	items           *catalog.Items
+	currency        *catalog.Currency
+	purchases       *ledger.Purchases
+	sales           *ledger.Sales
+	refunds         *ledger.Refunds
+	purchaseReturns *ledger.PurchaseReturns
+	audit           *audit.Log
+	log             *bytes.Buffer
+	api             *api
+	rootUser        auth.User
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -45,26 +47,30 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { d.Close() })
 	f := &fixture{
-		t:         t,
-		db:        d,
-		users:     auth.NewUsers(d),
-		tokens:    auth.NewTokens(d),
-		items:     catalog.NewItems(d),
-		currency:  catalog.NewCurrency(d),
-		purchases: ledger.NewPurchases(d),
-		sales:     ledger.NewSales(d),
-		audit:     audit.NewLog(d),
-		log:       &bytes.Buffer{},
+		t:               t,
+		db:              d,
+		users:           auth.NewUsers(d),
+		tokens:          auth.NewTokens(d),
+		items:           catalog.NewItems(d),
+		currency:        catalog.NewCurrency(d),
+		purchases:       ledger.NewPurchases(d),
+		sales:           ledger.NewSales(d),
+		refunds:         ledger.NewRefunds(d),
+		purchaseReturns: ledger.NewPurchaseReturns(d),
+		audit:           audit.NewLog(d),
+		log:             &bytes.Buffer{},
 	}
 	f.api = newAPI(Options{
-		Users:     f.users,
-		Tokens:    f.tokens,
-		Items:     f.items,
-		Currency:  f.currency,
-		Purchases: f.purchases,
-		Sales:     f.sales,
-		Audit:     f.audit,
-		Logger:    slog.New(slog.NewJSONHandler(f.log, nil)),
+		Users:           f.users,
+		Tokens:          f.tokens,
+		Items:           f.items,
+		Currency:        f.currency,
+		Purchases:       f.purchases,
+		Sales:           f.sales,
+		Refunds:         f.refunds,
+		PurchaseReturns: f.purchaseReturns,
+		Audit:           f.audit,
+		Logger:          slog.New(slog.NewJSONHandler(f.log, nil)),
 	})
 	return f
 }
@@ -479,6 +485,8 @@ func TestHandlerRefusesOptionsMissingAStore(t *testing.T) {
 		{"currency", func(o *Options) { o.Currency = nil }},
 		{"purchases", func(o *Options) { o.Purchases = nil }},
 		{"sales", func(o *Options) { o.Sales = nil }},
+		{"refunds", func(o *Options) { o.Refunds = nil }},
+		{"purchase returns", func(o *Options) { o.PurchaseReturns = nil }},
 		{"audit", func(o *Options) { o.Audit = nil }},
 		{"logger", func(o *Options) { o.Logger = nil }},
 	}

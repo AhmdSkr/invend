@@ -66,6 +66,39 @@ func TestLimitsGrowWithAPurchaseBeforeTheSalesButNotAfterThem(t *testing.T) {
 	}
 }
 
+func TestLimitsCountTheUnitsARefundBringsBack(t *testing.T) {
+	d, _, s := openStore(t)
+	sales := workedSales(t, d)
+	// A refund of 2 of the second sale's 3 units, dated 45, between the
+	// second and the third sale. Units left after each row: the purchases Q 3
+	// then 7; sale 1 Q 5; sale 2 Q 2; the refund Q 4; sale 3 Q 2.
+	refundedAt(t, d, 45, sales[1], 1, 2)
+
+	tests := []struct {
+		name string
+		sale int
+		want int64
+	}{
+		// 2 + min(5, 2, 4, 2) = 4.
+		{name: "the first sale", sale: 0, want: 4},
+		// 3 + min(2, 4, 2) = 5: the refund's 2 units count.
+		{name: "the second sale", sale: 1, want: 5},
+		// 2 + min(2) = 4: nothing after it but itself.
+		{name: "the third sale", sale: 2, want: 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := s.Limits(t.Context(), sales[tt.sale], nil)
+			if err != nil {
+				t.Fatalf("Limits = %v", err)
+			}
+			if len(got.Lines) != 1 || got.Lines[0].Units != tt.want {
+				t.Errorf("Limits = %+v, want one line of %d units", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLimitsOfExtraItemsAreWhatCouldBeTakenAtTheSalesPlace(t *testing.T) {
 	d, _, s := openStore(t)
 	sales := workedSales(t, d)

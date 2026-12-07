@@ -1,0 +1,5 @@
+-- Voids the live refund ?3 at version ?2, at ?1 (Unix milliseconds). It
+-- changes nothing unless the header's version is below ?2.
+UPDATE refunds
+SET voided_at = ?1, version = ?2, updated_at = ?1
+WHERE id = ?3 AND voided_at IS NULL AND version < ?2;
