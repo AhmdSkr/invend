@@ -567,3 +567,37 @@ func TestSaleRefundsVoidedWithSaleNamesOnlyWhatItsVoidVoided(t *testing.T) {
 		t.Errorf("RefundsVoidedWithSale after a second void = %v, %v, want none: the first void's refund is not the second's", got, err)
 	}
 }
+
+func TestSaleRefundsVoidedWithSaleLeavesOutARefundVoidedOnItsOwnAfterARestore(t *testing.T) {
+	d, _, s := openStore(t)
+	rs := refundSecondSale(t, d)
+	r := NewRefunds(d)
+
+	if _, err := s.Void(t.Context(), actor, rs.second, 4); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.RefundsVoidedWithSale(t.Context(), rs.second); err != nil || !slices.Equal(got, []int64{rs.live.ID}) {
+		t.Fatalf("RefundsVoidedWithSale after the void = %v, %v, want [%d]", got, err, rs.live.ID)
+	}
+	if _, err := s.Restore(t.Context(), actor, rs.second, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Void(t.Context(), actor, rs.live.ID, mustLoadRefund(t, d, rs.live.ID).Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.RefundsVoidedWithSale(t.Context(), rs.second)
+	if err != nil || len(got) != 0 {
+		t.Errorf("RefundsVoidedWithSale of a live sale whose refund was voided on its own = %v, %v, want none", got, err)
+	}
+
+	// The sale's second void takes only the refund made since; the one voided
+	// on its own stays its own.
+	fresh := mustRefund(t, r, rs.second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	if _, err := s.Void(t.Context(), actor, rs.second, mustLoadSale(t, d, rs.second).Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.RefundsVoidedWithSale(t.Context(), rs.second)
+	if err != nil || !slices.Equal(got, []int64{fresh.ID}) {
+		t.Errorf("RefundsVoidedWithSale after the second void = %v, %v, want [%d]", got, err, fresh.ID)
+	}
+}

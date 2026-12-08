@@ -109,3 +109,39 @@ func TestListPurchaseReturns(t *testing.T) {
 		}
 	})
 }
+
+func TestLinesOfPurchaseAreEveryReturnsLinesRemovedOnesToo(t *testing.T) {
+	d, r, purchaseID := returnShop(t)
+	// The first return loses its second line to an edit; the second is voided.
+	first := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2}, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})
+	first, err := r.Edit(t.Context(), actor, first.ID, first.Version, EditPurchaseReturn{Lines: []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+	if second, err = r.Void(t.Context(), actor, second.ID, second.Version); err != nil {
+		t.Fatal(err)
+	}
+	otherID := mustBuy(t, NewPurchases(d), buy(1, 2, "10.00"))
+	mustReturn(t, r, otherID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+
+	t.Run("each return's lines as Get reads them", func(t *testing.T) {
+		got, err := r.LinesOfPurchase(t.Context(), purchaseID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[int64][]PurchaseReturnLine{first.ID: first.Lines, second.ID: second.Lines}
+		if len(first.Lines) != 2 || first.Lines[1].RemovedAt.IsZero() {
+			t.Fatalf("first return's lines = %+v, want the second removed", first.Lines)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("LinesOfPurchase = %+v; want %+v", got, want)
+		}
+	})
+	t.Run("a purchase with no return has none", func(t *testing.T) {
+		got, err := r.LinesOfPurchase(t.Context(), purchaseID+100)
+		if err != nil || got == nil || len(got) != 0 {
+			t.Errorf("LinesOfPurchase = %+v, %v; want none", got, err)
+		}
+	})
+}

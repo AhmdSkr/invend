@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func (s *testSite) getSalesHTMX(t *testing.T, target, token string) *httptest.Re
 // soldListed finds the IDs of the sales a list shows, in order.
 func soldListed(body string) []string {
 	var ids []string
-	for _, m := range regexp.MustCompile(`<a href="/sales/(\d+)" class="link`).FindAllStringSubmatch(body, -1) {
+	for _, m := range regexp.MustCompile(`<td class="whitespace-nowrap"><div class="flex items-center gap-2"><a href="/sales/(\d+)" class="link`).FindAllStringSubmatch(body, -1) {
 		ids = append(ids, m[1])
 	}
 	return ids
@@ -122,7 +123,7 @@ func TestTheSalesListShowsSalesNewestFirstAndPages(t *testing.T) {
 	if len(ids) != 20 || ids[0] != "22" || ids[19] != "3" {
 		t.Errorf("first page lists %v, want 22 down to 3", ids)
 	}
-	for _, want := range []string{"Showing 1–20 of 22", `name="q"`, ">#0022</a>", "Acme", "<th>Client</th>", "<bdi>$</bdi>&nbsp;3.00", `tabular-nums">1</td>`, "Total (USD)"} {
+	for _, want := range []string{"Showing 1–20 of 22", `name="q"`, ">Sale&nbsp;#0022</a>", "Acme", "<th>Client</th>", "<bdi>$</bdi>&nbsp;3.00", `tabular-nums">1</td>`, "Total (USD)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("first page is missing %q", want)
 		}
@@ -234,7 +235,7 @@ func TestTheSalesListSearchesAndFilters(t *testing.T) {
 	})
 	t.Run("a voided sale is struck through", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, "/sales?voided=include", nil, root).Body.String()
-		if !strings.Contains(body, fmt.Sprintf(`line-through">#%04d</a>`, s4.ID)) || !strings.Contains(body, "(voided)") {
+		if !strings.Contains(body, fmt.Sprintf(`line-through">Sale&nbsp;#%04d</a>`, s4.ID)) || !strings.Contains(body, ">Voided</span>") {
 			t.Error("a voided sale is not struck through")
 		}
 	})
@@ -261,9 +262,9 @@ func TestTheSaleReceiptShowsTheSale(t *testing.T) {
 	for _, want := range []string{
 		`<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
 		fmt.Sprintf(`<span class="sr-only print:not-sr-only">Sale </span>#%04d</p>`, made.ID),
-		fmt.Sprintf(`aria-label="Sale #%04d"`, made.ID), fmt.Sprintf("<li>#%04d</li>", made.ID),
+		fmt.Sprintf(`aria-label="Sale #%04d"`, made.ID), fmt.Sprintf("<li>Sale #%04d</li>", made.ID),
 		fmt.Sprintf("<title>Sale #%04d · Invend</title>", made.ID),
-		`<button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden>`,
+		`<button type="button" id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5">`,
 		`<dt class="opacity-60">Client</dt>`, "Acme", "INV-100", "Collected today", ">clerk</bdi>", `<time datetime="`,
 		"LMP-1", "Desk lamp", "BLB", "Bulb",
 		`<th role="columnheader" class="text-right">Price (USD)</th>`, `<th role="columnheader" class="text-right">Amount (USD)</th>`,
@@ -415,5 +416,154 @@ func TestThePaperPicksTheSaleReceiptsPrintStylesheet(t *testing.T) {
 				t.Errorf("links the 58 mm file = %v, want %v", got, tt.is58)
 			}
 		})
+	}
+}
+
+func TestTheSaleReceiptIsBuiltOfTheDocumentPieces(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp, sale := s.soldLamps(t)
+	noted := s.sell(t, s.actor(t), ledger.NewSale{Note: "Side door.\nBefore noon.", Lines: []ledger.NewSaleLine{saleLine(lamp, 1, "15.00")}})
+	get := func(id int64) string { return s.do(t, http.MethodGet, salePath(id), nil, root).Body.String() }
+
+	t.Run("a live sale with nothing refunded", func(t *testing.T) {
+		body := get(noted.ID)
+		for _, want := range []string{
+			`<span class="badge badge-success badge-soft">Live</span>`, `<th class="text-right">Quantity</th>`,
+			`whitespace-pre-wrap md:text-left"><bdi dir="auto">Side door.` + "\n" + `Before noon.</bdi>`,
+			`class="btn btn-error btn-soft btn-sm ml-auto">Void</button>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the receipt is missing %q", want)
+			}
+		}
+		if strings.Contains(body, `<th class="text-right">Sold</th>`) {
+			t.Error("the receipt has refund columns with nothing refunded")
+		}
+	})
+
+	first := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	t.Run("a refund adds its columns and a row naming its lines", func(t *testing.T) {
+		body := get(sale.ID)
+		for _, want := range []string{
+			`<th class="text-right">Sold</th>`, `<th class="text-right">Refunded</th>`, `<th class="text-right">Net</th>`,
+			`<bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">1&nbsp;`, `badge-success badge-soft badge-sm whitespace-nowrap">Live</span>`,
+			`href="/sales/1/refunds/` + strconv.FormatInt(first.ID, 10) + `" class="link">Refund&nbsp;#`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the receipt is missing %q", want)
+			}
+		}
+	})
+
+	s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 4})
+	t.Run("nothing left to refund takes the button away", func(t *testing.T) {
+		body := get(sale.ID)
+		if strings.Contains(body, `btn-soft btn-primary">Refund</a>`) {
+			t.Error("the receipt offers a Refund with nothing left")
+		}
+		if !strings.Contains(body, "Fully refunded") {
+			t.Error("the fully refunded line is not tagged")
+		}
+	})
+
+	t.Run("a voided sale says who and when and which refunds went with it", func(t *testing.T) {
+		current := s.mustGetSale(t, sale.ID)
+		if _, err := s.sales.Void(t.Context(), s.actor(t), sale.ID, current.Version); err != nil {
+			t.Fatal(err)
+		}
+		body := get(sale.ID)
+		for _, want := range []string{
+			`<span class="badge badge-error badge-soft">Voided</span>`, "This sale is voided.", "Voided <time datetime=",
+			"Refunds #", "were voided with it.", `badge-error badge-soft badge-sm whitespace-nowrap">Voided with sale</span>`,
+			`<button type="button" command="show-modal" commandfor="confirm-restore" class="btn btn-sm">Restore</button>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the voided receipt is missing %q", want)
+			}
+		}
+		if strings.Contains(body, `btn-soft btn-primary">Refund</a>`) {
+			t.Error("the voided receipt offers a Refund")
+		}
+	})
+}
+
+func TestAVoidedSaleSaysWhichRefundWentWithItAndWhichWasVoidedOnItsOwn(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, sale := s.soldLamps(t)
+	early := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	if _, err := s.refunds.Void(t.Context(), s.actor(t), early.ID, early.Version); err != nil {
+		t.Fatal(err)
+	}
+	taken := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	if _, err := s.sales.Void(t.Context(), s.actor(t), sale.ID, s.mustGetSale(t, sale.ID).Version); err != nil {
+		t.Fatal(err)
+	}
+	body := s.do(t, http.MethodGet, salePath(sale.ID), nil, root).Body.String()
+	rowOf := func(id int64) string {
+		_, rest, _ := strings.Cut(body, `href="`+refundPath(sale.ID, id)+`"`)
+		row, _, _ := strings.Cut(rest, "</tr>")
+		return row
+	}
+	if row := rowOf(early.ID); !strings.Contains(row, `whitespace-nowrap">Voided</span>`) || strings.Contains(row, "Voided with") {
+		t.Errorf("the refund voided on its own does not say only Voided: %s", row)
+	}
+	if row := rowOf(taken.ID); !strings.Contains(row, `whitespace-nowrap">Voided with sale</span>`) {
+		t.Errorf("the refund the sale's void took does not say so: %s", row)
+	}
+	if strings.Contains(body, "/refunds/new") {
+		t.Error("a voided sale offers a Refund")
+	}
+}
+
+func TestTheSalesListSaysLiveOrVoidedAndWhatWasRefunded(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	s.stock(t, item, 100)
+	plain := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 1, "5.00")}})
+	part := s.sell(t, s.actor(t), ledger.NewSale{Client: "Acme", Lines: []ledger.NewSaleLine{saleLine(item, 3, "10.00")}})
+	s.refund(t, part.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	full := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 2, "10.00")}})
+	s.refund(t, full.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	gone := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(item, 4, "2.50")}})
+	if _, err := s.sales.Void(t.Context(), s.actor(t), gone.ID, gone.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	row := func(body string, id int64) string {
+		t.Helper()
+		_, rest, found := strings.Cut(body, `<td class="whitespace-nowrap"><div class="flex items-center gap-2"><a href="/sales/`+strconv.FormatInt(id, 10)+`"`)
+		if !found {
+			t.Fatalf("sale %d is not listed", id)
+		}
+		row, _, _ := strings.Cut(rest, "</tr>")
+		return row
+	}
+	body := s.do(t, http.MethodGet, "/sales?voided=include", nil, root).Body.String()
+	for name, c := range map[string]struct {
+		id          int64
+		want, avoid []string
+	}{
+		"a live sale":                     {plain.ID, []string{">Live</span>", "<bdi>$</bdi>&nbsp;5.00"}, []string{"Voided", "refunded", "Fully"}},
+		"a part refunded sale":            {part.ID, []string{">Live</span>", "<bdi>$</bdi>&nbsp;30.00", "&minus;&nbsp;<bdi>$</bdi>&nbsp;10.00 refunded"}, []string{"Voided", "Fully refunded"}},
+		"a fully refunded sale":           {full.ID, []string{">Live</span>", ">Fully refunded</span>", "&minus;&nbsp;<bdi>$</bdi>&nbsp;20.00 refunded"}, []string{"Voided"}},
+		"a voided sale keeps its amounts": {gone.ID, []string{">Voided</span> <time datetime=", "line-through", `tabular-nums">1</td>`, `<div class="line-through"><bdi>$</bdi>&nbsp;10.00</div>`}, []string{">Live</span>"}},
+	} {
+		got := row(body, c.id)
+		for _, want := range c.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: the row is missing %q in %q", name, want, got)
+			}
+		}
+		for _, avoid := range c.avoid {
+			if strings.Contains(got, avoid) {
+				t.Errorf("%s: the row has %q", name, avoid)
+			}
+		}
+	}
+	if !strings.Contains(body, `<ul class="divide-y divide-base-300 md:hidden">`) {
+		t.Error("the list has no stacked rows for a phone")
 	}
 }

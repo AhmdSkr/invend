@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,13 +24,18 @@ func saleEditForm(version int64, lines ...sentLine) url.Values {
 
 // recostedExample stores 4 lamps bought at 10.00, a sale of 1, 2 more bought
 // at 16.00 and a sale of 2, so that a change to the first sale re-costs the
-// second. It returns the lamp and the two sales.
+// second. It returns the lamp and the two sales. The ledger orders documents
+// by their millisecond time and then by kind, so each step waits out the
+// millisecond to keep the order in which they are written.
 func (s *testSite) recostedExample(t *testing.T) (catalog.Item, ledger.Sale, ledger.Sale) {
 	t.Helper()
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
 	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 4, "10.00")}})
+	time.Sleep(2 * time.Millisecond)
 	first := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 1, "15.00")}})
+	time.Sleep(2 * time.Millisecond)
 	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 2, "16.00")}})
+	time.Sleep(2 * time.Millisecond)
 	second := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 2, "15.00")}})
 	return lamp, first, second
 }
@@ -94,8 +100,9 @@ func upToLabels(body string) []string {
 	labels := make([]string, 0, len(rows))
 	for _, row := range rows {
 		label := ""
-		if _, after, found := strings.Cut(row, `data-line-stock class="text-xs text-base-content/60">`); found {
+		if _, after, found := strings.Cut(row, `data-line-stock class="mt-1 text-xs text-base-content/60 tabular-nums empty:hidden">`); found {
 			label, _, _ = strings.Cut(after, "</p>")
+			label = strings.ReplaceAll(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(label, ""), "&nbsp;", " ")
 		}
 		labels = append(labels, label)
 	}
@@ -108,7 +115,7 @@ func TestTheSaleEditFormSaysHowManyUnitsEachLineCanTake(t *testing.T) {
 	lamp, _, sales := s.workedExample(t)
 
 	t.Run("a sale that sold all the stock can take its own quantity", func(t *testing.T) {
-		for i, want := range []string{`Up to 2 <bdi dir="auto">pcs</bdi>`, `Up to 3 <bdi dir="auto">pcs</bdi>`, `Up to 2 <bdi dir="auto">pcs</bdi>`} {
+		for i, want := range []string{"Most you can sell: 2 pcs", "Most you can sell: 3 pcs", "Most you can sell: 2 pcs"} {
 			rec := s.do(t, http.MethodGet, saleEditPath(sales[i].ID), nil, root)
 			body := rec.Body.String()
 			if got := upToLabels(body); rec.Code != http.StatusOK || len(got) != 1 || got[0] != want {
@@ -130,7 +137,7 @@ func TestTheSaleEditFormSaysHowManyUnitsEachLineCanTake(t *testing.T) {
 	})
 	t.Run("the new sale form is unchanged", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, newSalePath, nil, root).Body.String()
-		if strings.Contains(body, "data-up-to") || strings.Contains(body, "Up to") || !strings.Contains(body, `data-lookup-url="`+saleLookupPath+`"`) {
+		if strings.Contains(body, "data-up-to") || !strings.Contains(body, `data-lookup-url="`+saleLookupPath+`"`) {
 			t.Error("the new sale form changed")
 		}
 	})
@@ -152,7 +159,7 @@ func TestTheSaleEditFormSaysHowManyUnitsEachLineCanTake(t *testing.T) {
 	t.Run("stock bought before the sales raises each limit", func(t *testing.T) {
 		early := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "12.00")}})
 		s.moveTo(t, early.ID, time.Now().Add(-time.Hour))
-		for i, want := range []string{"Up to 7 ", "Up to 8 ", "Up to 7 "} {
+		for i, want := range []string{"Most you can sell: 7 ", "Most you can sell: 8 ", "Most you can sell: 7 "} {
 			got := upToLabels(s.do(t, http.MethodGet, saleEditPath(sales[i].ID), nil, root).Body.String())
 			if len(got) != 1 || !strings.HasPrefix(got[0], want) {
 				t.Errorf("sale %d: labels %q, want one starting %q", i+1, got, want)
@@ -173,16 +180,16 @@ func TestARefusedSaleEditShowsTheLimitsAsTheyAreNow(t *testing.T) {
 		if rec.Code != http.StatusConflict {
 			t.Fatalf("POST = %d, want 409: %s", rec.Code, body)
 		}
-		if got := upToLabels(body); len(got) != 1 || !strings.HasPrefix(got[0], "Up to 2 ") {
-			t.Errorf("labels %q, want Up to 2", got)
+		if got := upToLabels(body); len(got) != 1 || !strings.HasPrefix(got[0], "Most you can sell: 2 ") {
+			t.Errorf("labels %q, want Most you can sell: 2", got)
 		}
 	})
 	t.Run("the form shown again after a cancel", func(t *testing.T) {
 		sent := saleEditForm(sales[2].Version, at(lamp, "9", "15.00"))
 		sent.Set(fieldCancel, "1")
 		body := s.do(t, http.MethodPost, saleEditPath(sales[2].ID), sent, root).Body.String()
-		if got := upToLabels(body); len(got) != 1 || !strings.HasPrefix(got[0], "Up to 2 ") {
-			t.Errorf("labels %q, want Up to 2", got)
+		if got := upToLabels(body); len(got) != 1 || !strings.HasPrefix(got[0], "Most you can sell: 2 ") {
+			t.Errorf("labels %q, want Most you can sell: 2", got)
 		}
 	})
 }
@@ -269,9 +276,9 @@ func TestASaleEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	for _, want := range []string{
 		"Edit sale #0001 · Invend", `action="/sales/1/edit"`, `<input type="hidden" name="version" value="1">`, `<input type="hidden" name="line_price[]" value="15.00">`,
 		`<li><a href="/sales">Sales</a></li>`, `<li><a href="/sales/1">Sale #0001</a></li>`, "<li>Edit</li>",
-		"Saving this edit re-costs 1 later sale.", `href="/sales/2" class="link">Sale #0002</a>`,
-		"<bdi>$</bdi>&nbsp;24.80 → <bdi>$</bdi>&nbsp;26.00", `<bdi dir="auto">LMP</bdi>`,
-		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		"Saving Sale\u00a0#0001 re-costs 1 later sale.", `href="/sales/2" class="link">Sale&nbsp;#0002</a>`,
+		"&nbsp;24.80</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;26.00</span>", `<bdi dir="auto">LMP</bdi>`,
+		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)

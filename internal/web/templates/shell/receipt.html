@@ -15,52 +15,57 @@
      where the browser lacks those, and only the Confirm there posts, with
      the version the receipt was read at. A voided purchase shows the lines
      and total it held just before the void, and offers Restore the same
-     way. */}}
+     way. A live receipt lists its returns. */}}
 {{define "purchase-receipt"}}
 {{with .Purchase}}
-<article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Purchase {{purchaseNumber .ID}}">
+{{/* The screen layout is built of the shared document pieces. The paper
+     layout after it is the one the print files lay out: it shows on paper
+     only, and the screen layout is hidden there. */}}
+<article class="no-print card bg-base-100 border border-base-300 shadow-sm" aria-label="Purchase {{purchaseNumber .ID}}">
+  <div class="card-body gap-6 p-4 sm:p-6">
+    {{template "doc-header" $.DocHeader}}
+    {{if $.IsVoided}}{{template "doc-banner-voided" $.DocBanner}}{{end}}
+    {{template "doc-notes" $.DocNotes}}
+    {{template "doc-lines" $.DocLines}}
+    {{template "doc-summary" $.DocSummary}}
+    {{if $.IsLive}}
+    {{template "doc-related" $.DocRelated}}
+    {{if .VoidedAt.IsZero}}
+    <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
+      <div class="modal-box whitespace-normal text-left">
+        <h3 id="confirm-void-title" class="text-lg font-bold">Void purchase {{purchaseNumber .ID}}</h3>
+        <p class="py-4 break-words">Its lines leave stock, and the later sales of their items are re-costed. A voided purchase can't be edited.{{if $.HasLiveReturns}} Its returns are voided too.{{end}}</p>
+        <div class="modal-action">
+          <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
+          <form method="post" action="/purchases/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+    </dialog>
+    {{else}}
+    <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
+      <div class="modal-box whitespace-normal text-left">
+        <h3 id="confirm-restore-title" class="text-lg font-bold">Restore purchase {{purchaseNumber .ID}}</h3>
+        <p class="py-4 break-words">Its lines go back into stock, and the later sales of their items are re-costed.{{if $.HasRestorableReturns}} Its returns are restored too.{{end}}</p>
+        <div class="modal-action">
+          <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
+          <form method="post" action="/purchases/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+    </dialog>
+    {{end}}
+    {{end}}
+  </div>
+</article>
+<article class="receipt card bg-base-100 border border-base-300 shadow-sm hidden print:block" aria-hidden="true">
   <div class="card-body gap-4">
     <header class="receipt-head text-center">
       <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
       <div class="receipt-title">
         <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Purchase </span>{{purchaseNumber .ID}}</p>
         {{with $.Version}}<p class="text-sm">Version {{.}}</p>{{end}}
-        {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="badge badge-error badge-soft">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
-      </div>
-      <div class="flex flex-wrap justify-end gap-2 no-print">
-        {{if $.IsLive}}
-        <a href="/purchases/{{.ID}}/history" class="btn btn-sm gap-1.5"><span class="block size-4">{{template "icon" "clock"}}</span>History</a>
-        {{if .VoidedAt.IsZero}}
-        <a href="/purchases/{{.ID}}/edit" class="btn btn-sm">Edit</a>
-        <a href="/purchases/{{.ID}}/returns/new" class="btn btn-sm">Return</a>
-        <button type="button" command="show-modal" commandfor="confirm-void" class="btn btn-sm">Void</button>
-        <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
-          <div class="modal-box whitespace-normal text-left">
-            <h3 id="confirm-void-title" class="text-lg font-bold">Void purchase {{purchaseNumber .ID}}</h3>
-            <p class="py-4 break-words">Its lines leave stock, and the later sales of their items are re-costed. A voided purchase can't be edited.{{if $.HasLiveReturns}} Its returns are voided too.{{end}}</p>
-            <div class="modal-action">
-              <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
-              <form method="post" action="/purchases/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
-            </div>
-          </div>
-          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-        </dialog>
-        {{else}}
-        <button type="button" command="show-modal" commandfor="confirm-restore" class="btn btn-sm">Restore</button>
-        <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
-          <div class="modal-box whitespace-normal text-left">
-            <h3 id="confirm-restore-title" class="text-lg font-bold">Restore purchase {{purchaseNumber .ID}}</h3>
-            <p class="py-4 break-words">Its lines go back into stock, and the later sales of their items are re-costed.{{if $.HasRestorableReturns}} Its returns are restored too.{{end}}</p>
-            <div class="modal-action">
-              <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
-              <form method="post" action="/purchases/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
-            </div>
-          </div>
-          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-        </dialog>
-        {{end}}
-        {{end}}
-        <button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4">{{template "icon" "print"}}</span>Print</button>
+        {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="font-semibold">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
       </div>
     </header>
 
@@ -69,7 +74,7 @@
       <div class="flex justify-between gap-4"><dt class="opacity-60">Supplier</dt><dd class="text-right wrap-anywhere min-w-0">{{with .Supplier}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
       <div class="flex justify-between gap-4"><dt class="opacity-60">Reference</dt><dd class="text-right wrap-anywhere min-w-0">{{with .Reference}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
       <div class="flex justify-between gap-4"><dt class="opacity-60">Made by</dt><dd class="text-right wrap-anywhere min-w-0">{{with .MadeByName}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
-      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-line"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
+      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-wrap"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
     </dl>
 
     <div class="overflow-x-auto">
@@ -114,74 +119,89 @@
         </tfoot>
       </table>
     </div>
-    {{if and $.IsLive $.Returns}}
-    <section aria-labelledby="receipt-returns-title">
-      <h3 id="receipt-returns-title" class="text-sm font-semibold">Returns</h3>
-      <ul class="flex flex-col gap-2 text-sm">
-        {{range $.Returns}}
-        <li class="flex flex-wrap justify-between gap-x-4">
-          <span><a href="{{$.ReturnPath .}}" class="link">{{$.ReturnNumber .}}</a>{{if not .VoidedAt.IsZero}} <span class="badge badge-error badge-soft">Voided</span>{{end}}</span>
-          <time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time>
-          <span class="tabular-nums">{{if eq .Units 1}}1 unit{{else}}{{.Units}} units{{end}}</span>
-        </li>
-        {{end}}
-      </ul>
-    </section>
-    {{end}}
+    {{if $.IsLive}}{{template "receipt-related" $.DocRelated}}{{end}}
   </div>
 </article>
 {{end}}
 {{end}}
 
-{{/* sale-receipt is a sale's receipt, with the purchase receipt's Edit and
-     Void while it is live; a voided sale shows the lines and total it held
-     just before the void, and offers Restore. It never shows what the goods
+{{/* receipt-related is the refunds of a sale or the returns of a purchase on
+     paper, given a docRelated: for each its number, date, its lines (every
+     item with its quantity and unit, never summed across items), its amount
+     and whether it is live or voided, all as plain text. */}}
+{{define "receipt-related"}}{{if .Rows}}<section aria-labelledby="receipt-related-title">
+      <h3 id="receipt-related-title" class="text-sm font-semibold">{{if .Purchase}}Returns{{else}}Refunds{{end}}</h3>
+      <ul class="flex flex-col gap-2 text-sm">
+        {{range .Rows}}
+        <li class="flex flex-col gap-0.5">
+          <div class="flex flex-wrap justify-between gap-x-4"><span>{{if $.Purchase}}Return{{else}}Refund{{end}}&nbsp;{{.Number}}</span> <time datetime="{{rfc3339 .At}}">{{when .At}}</time></div>
+          {{template "doc-related-lines" .Lines}}
+          <div class="flex flex-wrap justify-between gap-x-4"><span>{{if .IsVoidedWithParent}}Voided with {{if $.Purchase}}purchase{{else}}sale{{end}}{{else if .IsVoided}}Voided{{else}}Live{{end}}</span> <span class="tabular-nums whitespace-nowrap">{{template "price" .Amount}}</span></div>
+        </li>
+        {{end}}
+      </ul>
+    </section>{{end}}{{end}}
+
+{{/* sale-receipt is a sale's receipt, given a saleReceipt, in two halves of
+     one card. The screen half is built of the shared document pieces: the
+     heading with its buttons (Edit, Void and History while the live sale is
+     live, Restore once it is voided, Print alone on a past version), the
+     voided notice, the notes, the lines, the totals and, on the live
+     receipt, the table of its refunds. Void and Restore are confirmed in a
+     modal <dialog>: the button opens it through an invoker command
+     (command/commandfor), or through dialog-commands.js where the browser
+     lacks those, and only the Confirm there posts, with the version the
+     receipt was read at. The paper half is hidden on screen and is the one
+     that prints, with receipt-print.css. A voided sale shows the lines and
+     total it held just before the void. It never shows what the goods
      cost. */}}
 {{define "sale-receipt"}}
 {{with .Sale}}
 <article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Sale {{saleNumber .ID}}">
-  <div class="card-body gap-4">
+  <div class="card-body gap-6 p-4 sm:p-6">
+    <div class="no-print flex flex-col gap-6">
+      {{template "doc-header" $.Header}}
+      {{if not .VoidedAt.IsZero}}{{template "doc-banner-voided" $.Banner}}{{end}}
+      {{template "doc-notes" $.Notes}}
+      {{template "doc-lines" $.DocLines}}
+      {{template "doc-summary" $.Summary}}
+      {{if $.IsLive}}{{template "doc-related" $.Related}}{{end}}
+      {{if $.IsLive}}
+      {{if .VoidedAt.IsZero}}
+      <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
+        <div class="modal-box whitespace-normal text-left">
+          <h3 id="confirm-void-title" class="text-lg font-bold">Void sale {{saleNumber .ID}}</h3>
+          <p class="py-4 break-words">Its goods go back in stock, and later sales of those items are recalculated. A voided sale can't be edited.{{if $.HasLiveRefunds}} Its refunds are voided too.{{end}}</p>
+          <div class="modal-action">
+            <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
+            <form method="post" action="/sales/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+      </dialog>
+      {{else}}
+      <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
+        <div class="modal-box whitespace-normal text-left">
+          <h3 id="confirm-restore-title" class="text-lg font-bold">Restore sale {{saleNumber .ID}}</h3>
+          <p class="py-4 break-words">Its goods leave stock again, and later sales of those items are recalculated.{{if $.HasRestorableRefunds}} Its refunds are restored too.{{end}}</p>
+          <div class="modal-action">
+            <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
+            <form method="post" action="/sales/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+      </dialog>
+      {{end}}
+      {{end}}
+    </div>
+
+    <div class="hidden print:block">
     <header class="receipt-head text-center">
       <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
       <div class="receipt-title">
         <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Sale </span>{{saleNumber .ID}}</p>
         {{with $.Version}}<p class="text-sm">Version {{.}}</p>{{end}}
-        {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="badge badge-error badge-soft">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
-      </div>
-      <div class="flex flex-wrap justify-end gap-2 no-print">
-        {{if $.IsLive}}
-        <a href="/sales/{{.ID}}/history" class="btn btn-sm gap-1.5"><span class="block size-4">{{template "icon" "clock"}}</span>History</a>
-        {{if .VoidedAt.IsZero}}
-        <a href="/sales/{{.ID}}/edit" class="btn btn-sm">Edit</a>
-        <a href="/sales/{{.ID}}/refunds/new" class="btn btn-sm">Refund</a>
-        <button type="button" command="show-modal" commandfor="confirm-void" class="btn btn-sm">Void</button>
-        <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
-          <div class="modal-box whitespace-normal text-left">
-            <h3 id="confirm-void-title" class="text-lg font-bold">Void sale {{saleNumber .ID}}</h3>
-            <p class="py-4 break-words">Its goods go back in stock, and later sales of those items are recalculated. A voided sale can't be edited.{{if $.HasLiveRefunds}} Its refunds are voided too.{{end}}</p>
-            <div class="modal-action">
-              <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
-              <form method="post" action="/sales/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
-            </div>
-          </div>
-          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-        </dialog>
-        {{else}}
-        <button type="button" command="show-modal" commandfor="confirm-restore" class="btn btn-sm">Restore</button>
-        <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
-          <div class="modal-box whitespace-normal text-left">
-            <h3 id="confirm-restore-title" class="text-lg font-bold">Restore sale {{saleNumber .ID}}</h3>
-            <p class="py-4 break-words">Its goods leave stock again, and later sales of those items are recalculated.{{if $.HasRestorableRefunds}} Its refunds are restored too.{{end}}</p>
-            <div class="modal-action">
-              <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
-              <form method="post" action="/sales/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
-            </div>
-          </div>
-          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-        </dialog>
-        {{end}}
-        {{end}}
-        <button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4">{{template "icon" "print"}}</span>Print</button>
+        {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="font-semibold">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
       </div>
     </header>
 
@@ -190,7 +210,7 @@
       <div class="flex justify-between gap-4"><dt class="opacity-60">Client</dt><dd class="text-right wrap-anywhere min-w-0">{{with .Client}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
       <div class="flex justify-between gap-4"><dt class="opacity-60">Reference</dt><dd class="text-right wrap-anywhere min-w-0">{{with .Reference}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
       <div class="flex justify-between gap-4"><dt class="opacity-60">Made by</dt><dd class="text-right wrap-anywhere min-w-0">{{with .MadeByName}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
-      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-line"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
+      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-wrap"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
     </dl>
 
     <div class="overflow-x-auto">
@@ -235,62 +255,53 @@
         </tfoot>
       </table>
     </div>
-    {{if and $.IsLive $.Refunds}}
-    <section aria-labelledby="receipt-refunds-title">
-      <h3 id="receipt-refunds-title" class="text-sm font-semibold">Refunds</h3>
-      <ul class="flex flex-col gap-2 text-sm">
-        {{range $.Refunds}}
-        <li class="flex flex-wrap justify-between gap-x-4">
-          <span><a href="{{$.RefundPath .}}" class="link">{{$.RefundNumber .}}</a>{{if not .VoidedAt.IsZero}} <span class="badge badge-error badge-soft">Voided</span>{{end}}</span>
-          <time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time>
-          <span class="tabular-nums">{{if eq .Units 1}}1 unit{{else}}{{.Units}} units{{end}}</span>
-        </li>
-        {{end}}
-      </ul>
-    </section>
-    {{end}}
+    {{if $.IsLive}}{{template "receipt-related" $.Related}}{{end}}
+    </div>
   </div>
 </article>
 {{end}}
 {{end}}
 
-{{/* refund-receipt is a refund's receipt, given a refundReceipt, as a sale's
-     is: it names its sale, and shows the lines it held with the total as it
-     held them, even when voided. While it and its sale are live it offers
-     Edit and Void, confirmed in a modal <dialog> as on a sale's receipt. A
-     past version says "Version N" and offers only Print. It never shows a
-     cost. */}}
+{{/* refund-receipt is a refund's receipt, given a refundReceipt. On screen it
+     is the refund's page in the document design: its heading with the status,
+     the sale it belongs to and the buttons, the notice of a void, the note,
+     the lines and the total. While it and its sale are live it offers Edit
+     and Void, confirmed in a modal <dialog> as on a sale's receipt. A past
+     version says "Version N" and offers only Print. The paper print is a
+     second copy of the same receipt, hidden on screen, which the print
+     stylesheet lays out as a sale's receipt. It never shows a cost. */}}
 {{define "refund-receipt"}}
-<article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Refund {{.Number}}">
+<article class="card bg-base-100 border border-base-300 shadow-sm print:hidden" aria-label="Refund {{.Number}}">
+  <div class="card-body gap-6 p-4 sm:p-6">
+    {{template "doc-header" .Header}}
+    {{if .IsVoided}}{{template "doc-banner-voided" .VoidedBanner}}{{end}}
+    {{template "doc-notes" .Notes}}
+    {{template "doc-lines" .LinesView}}
+    {{template "doc-summary" .Summary}}
+    {{if .CanChange}}
+    <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
+      <div class="modal-box whitespace-normal text-left">
+        <h3 id="confirm-void-title" class="text-lg font-bold">Void refund {{.Number}}</h3>
+        <p class="py-4 break-words">Its goods leave stock again, and later sales of those items are recalculated. A voided refund can't be edited.</p>
+        <div class="modal-action">
+          <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
+          <form method="post" action="{{.Path}}/void"><input type="hidden" name="version" value="{{.Refund.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+    </dialog>
+    {{end}}
+  </div>
+</article>
+<article class="receipt card bg-base-100 border border-base-300 shadow-sm hidden print:flex" aria-label="Refund {{.Number}}">
   <div class="card-body gap-4">
     <header class="receipt-head text-center">
       <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
       <div class="receipt-title">
         <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Refund </span>{{.Number}}</p>
         {{with $.Version}}<p class="text-sm">Version {{.}}</p>{{end}}
-        {{with .Refund}}{{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="badge badge-error badge-soft">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}{{end}}
+        {{with .Refund}}{{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="font-semibold">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}{{end}}
         {{if .IsVoidedWithSale}}<p class="text-sm">Voided with its sale <a href="{{.SalePath}}" class="link">Sale {{.SaleNumber}}</a></p>{{end}}
-      </div>
-      <div class="flex flex-wrap justify-end gap-2 no-print">
-        {{if .IsLive}}
-        <a href="{{.Path}}/history" class="btn btn-sm gap-1.5"><span class="block size-4">{{template "icon" "clock"}}</span>History</a>
-        {{if .CanChange}}
-        <a href="{{.Path}}/edit" class="btn btn-sm">Edit</a>
-        <button type="button" command="show-modal" commandfor="confirm-void" class="btn btn-sm">Void</button>
-        <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
-          <div class="modal-box whitespace-normal text-left">
-            <h3 id="confirm-void-title" class="text-lg font-bold">Void refund {{.Number}}</h3>
-            <p class="py-4 break-words">Its goods leave stock again, and later sales of those items are recalculated. A voided refund can't be edited.</p>
-            <div class="modal-action">
-              <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
-              <form method="post" action="{{.Path}}/void"><input type="hidden" name="version" value="{{.Refund.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
-            </div>
-          </div>
-          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-        </dialog>
-        {{end}}
-        {{end}}
-        <button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4">{{template "icon" "print"}}</span>Print</button>
       </div>
     </header>
 
@@ -299,7 +310,7 @@
       <div class="flex justify-between gap-4"><dt class="opacity-60">Sale</dt><dd class="text-right"><a href="{{$.SalePath}}" class="link">Sale {{$.SaleNumber}}</a></dd></div>
       <div class="flex justify-between gap-4"><dt class="opacity-60">Date</dt><dd class="text-right"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></dd></div>
       <div class="flex justify-between gap-4"><dt class="opacity-60">Made by</dt><dd class="text-right wrap-anywhere min-w-0">{{with .MadeByName}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
-      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-line"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
+      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-wrap"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
       {{end}}
     </dl>
 
@@ -338,80 +349,87 @@
 {{end}}
 
 {{/* return-receipt is a return's receipt, given a returnReceipt, as a
-     purchase's is, with the same Edit, Void and past version. It shows no
-     cost beyond each line's unit cost. */}}
+     purchase's is, with the same Edit, Void and past version. On screen it is
+     the document card of the shared pieces: the heading with the purchase it
+     belongs to and its buttons, a notice when voided, the note, the lines
+     with their unit cost and the total. A voided return offers Print and
+     History alone. On paper it is the receipt of receipt-print.css, which
+     the card hides and which is hidden on screen. It shows no cost beyond
+     each line's unit cost. */}}
 {{define "return-receipt"}}
 <article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Return {{.Number}}">
-  <div class="card-body gap-4">
-    <header class="receipt-head text-center">
-      <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
-      <div class="receipt-title">
-        <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Return </span>{{.Number}}</p>
-        {{with $.Version}}<p class="text-sm">Version {{.}}</p>{{end}}
-        {{with .Return}}{{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="badge badge-error badge-soft">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}{{end}}
-        {{if .IsVoidedWithPurchase}}<p class="text-sm">Voided with its purchase <a href="{{.PurchasePath}}" class="link">Purchase {{.PurchaseNumber}}</a></p>{{end}}
-      </div>
-      <div class="flex flex-wrap justify-end gap-2 no-print">
-        {{if .IsLive}}
-        <a href="{{.Path}}/history" class="btn btn-sm gap-1.5"><span class="block size-4">{{template "icon" "clock"}}</span>History</a>
-        {{if .CanChange}}
-        <a href="{{.Path}}/edit" class="btn btn-sm">Edit</a>
-        <button type="button" command="show-modal" commandfor="confirm-void" class="btn btn-sm">Void</button>
-        <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
-          <div class="modal-box whitespace-normal text-left">
-            <h3 id="confirm-void-title" class="text-lg font-bold">Void return {{.Number}}</h3>
-            <p class="py-4 break-words">Its goods go back in stock, and later sales of those items are recalculated. A voided return can't be edited.</p>
-            <div class="modal-action">
-              <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
-              <form method="post" action="{{.Path}}/void"><input type="hidden" name="version" value="{{.Return.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
-            </div>
+  <div class="card-body gap-6 p-4 sm:p-6">
+    <div class="flex flex-col gap-6 print:hidden">
+      {{template "doc-header" .DocHeader}}
+      {{if .IsVoided}}{{template "doc-banner-voided" .DocBanner}}{{end}}
+      {{template "doc-notes" .DocNotes}}
+      {{template "doc-lines" .DocLines}}
+      {{template "doc-summary" .DocSummary}}
+      {{if .CanChange}}
+      <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
+        <div class="modal-box whitespace-normal text-left">
+          <h3 id="confirm-void-title" class="text-lg font-bold">Void return {{.Number}}</h3>
+          <p class="py-4 break-words">Its goods go back in stock, and later sales of those items are recalculated. A voided return can't be edited.</p>
+          <div class="modal-action">
+            <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
+            <form method="post" action="{{.Path}}/void"><input type="hidden" name="version" value="{{.Return.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
           </div>
-          <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-        </dialog>
-        {{end}}
-        {{end}}
-        <button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4">{{template "icon" "print"}}</span>Print</button>
-      </div>
-    </header>
-
-    <dl class="receipt-meta grid grid-cols-1 gap-y-2 text-sm">
-      {{with .Return}}
-      <div class="flex justify-between gap-4"><dt class="opacity-60">Purchase</dt><dd class="text-right"><a href="{{$.PurchasePath}}" class="link">Purchase {{$.PurchaseNumber}}</a></dd></div>
-      <div class="flex justify-between gap-4"><dt class="opacity-60">Date</dt><dd class="text-right"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></dd></div>
-      <div class="flex justify-between gap-4"><dt class="opacity-60">Made by</dt><dd class="text-right wrap-anywhere min-w-0">{{with .MadeByName}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
-      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-line"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+      </dialog>
       {{end}}
-    </dl>
+    </div>
 
-    <div class="overflow-x-auto">
-      <table class="receipt-lines table" role="table">
-        <thead class="bg-base-200/60 text-xs uppercase tracking-wide" role="rowgroup">
-          <tr role="row">
-            <th role="columnheader">SKU</th>
-            <th role="columnheader">Name</th>
-            <th role="columnheader" class="text-right">Quantity</th>
-            <th role="columnheader" class="text-right">Unit cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-            <th role="columnheader" class="text-right">Amount{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {{range .Lines}}
-          <tr role="row">
-            <td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.SKU}}</bdi></td>
-            <td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.Name}}</bdi></td>
-            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Quantity}}{{template "unit" .Unit}}</td>
-            <td role="cell" class="line-unit text-right tabular-nums">{{template "price" ($.Money .UnitCost)}}</td>
-            <td role="cell" class="line-cost text-right tabular-nums">{{template "price" ($.AmountShown .)}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-        <tfoot role="rowgroup">
-          <tr role="row" class="receipt-total font-semibold">
-            <th role="rowheader" colspan="4" class="text-right">Total{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-            <td role="cell" class="text-right tabular-nums">{{template "price" $.TotalShown}}</td>
-          </tr>
-        </tfoot>
-      </table>
+    <div class="hidden print:flex print:flex-col print:gap-4">
+      <header class="receipt-head text-center">
+        <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
+        <div class="receipt-title">
+          <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Return </span>{{.Number}}</p>
+          {{with $.Version}}<p class="text-sm">Version {{.}}</p>{{end}}
+          {{with .Return}}{{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="font-semibold">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}{{end}}
+          {{if .IsVoidedWithPurchase}}<p class="text-sm">Voided with its purchase <a href="{{.PurchasePath}}" class="link">Purchase {{.PurchaseNumber}}</a></p>{{end}}
+        </div>
+      </header>
+
+      <dl class="receipt-meta grid grid-cols-1 gap-y-2 text-sm">
+        {{with .Return}}
+        <div class="flex justify-between gap-4"><dt class="opacity-60">Purchase</dt><dd class="text-right"><a href="{{$.PurchasePath}}" class="link">Purchase {{$.PurchaseNumber}}</a></dd></div>
+        <div class="flex justify-between gap-4"><dt class="opacity-60">Date</dt><dd class="text-right"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></dd></div>
+        <div class="flex justify-between gap-4"><dt class="opacity-60">Made by</dt><dd class="text-right wrap-anywhere min-w-0">{{with .MadeByName}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</dd></div>
+        {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-wrap"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
+        {{end}}
+      </dl>
+
+      <div class="overflow-x-auto">
+        <table class="receipt-lines table" role="table">
+          <thead class="bg-base-200/60 text-xs uppercase tracking-wide" role="rowgroup">
+            <tr role="row">
+              <th role="columnheader">SKU</th>
+              <th role="columnheader">Name</th>
+              <th role="columnheader" class="text-right">Quantity</th>
+              <th role="columnheader" class="text-right">Unit cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+              <th role="columnheader" class="text-right">Amount{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {{range .Lines}}
+            <tr role="row">
+              <td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.SKU}}</bdi></td>
+              <td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.Name}}</bdi></td>
+              <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Quantity}}{{template "unit" .Unit}}</td>
+              <td role="cell" class="line-unit text-right tabular-nums">{{template "price" ($.Money .UnitCost)}}</td>
+              <td role="cell" class="line-cost text-right tabular-nums">{{template "price" ($.AmountShown .)}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+          <tfoot role="rowgroup">
+            <tr role="row" class="receipt-total font-semibold">
+              <th role="rowheader" colspan="4" class="text-right">Total{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+              <td role="cell" class="text-right tabular-nums">{{template "price" $.TotalShown}}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     </div>
   </div>
 </article>

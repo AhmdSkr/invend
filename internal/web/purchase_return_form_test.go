@@ -55,6 +55,7 @@ func TestTheReturnFormListsWhatIsLeftToReturn(t *testing.T) {
 		"New return · Invend", `action="/purchases/1/returns/new"`, `<li><a href="/purchases/1">Purchase #0001</a></li>`, "<li>New return</li>",
 		`<input type="hidden" name="key" value="`, `<label for="note" class="fieldset-legend">Note</label>`,
 		`href="/purchases/1" class="btn btn-ghost w-full">Cancel`, `class="btn btn-primary btn-lg w-full">Save return`,
+		"New return of", `class="link font-medium">Purchase&nbsp;#0001</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the form is missing %q", want)
@@ -71,7 +72,7 @@ func TestTheReturnFormListsWhatIsLeftToReturn(t *testing.T) {
 				t.Errorf("the first line is missing %q", want)
 			}
 		}
-		if !strings.Contains(plainText(rows[0]), "3 pcs left to return") || strings.Contains(rows[0], " disabled") {
+		if !strings.Contains(rows[0], `Left to return</dt><dd class="tabular-nums font-semibold">3&nbsp;`) || !strings.Contains(rows[0], `Bought</dt><dd class="tabular-nums">5&nbsp;`) || strings.Contains(rows[0], " disabled") {
 			t.Errorf("the first line does not offer its 3 units: %s", plainText(rows[0]))
 		}
 	})
@@ -211,10 +212,10 @@ func TestAReturnThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	for _, want := range []string{
 		"Return to supplier from purchase #0001 · Invend", `action="/purchases/1/returns/new"`, `<input type="hidden" name="quantity_1" value="5">`,
 		`<input type="hidden" name="key" value="` + returnKey + `">`, `<input type="hidden" name="note" value="damaged">`,
-		`<li><a href="/purchases">Purchases</a></li>`, `<li><a href="/purchases/1">#0001</a></li>`, "<li>Return</li>",
-		"Saving this return re-costs 1 later sale.", `href="/sales/1" class="link">Sale #0001</a>`,
-		"<bdi>$</bdi>&nbsp;30.00 → <bdi>$</bdi>&nbsp;10.00",
-		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		`<li><a href="/purchases">Purchases</a></li>`, `<li><a href="/purchases/1">Purchase #0001</a></li>`, "<li>Return</li>",
+		"Saving a return of Purchase\u00a0#0001 re-costs 1 later sale.", `href="/sales/1" class="link">Sale&nbsp;#0001</a>`,
+		"&nbsp;30.00</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;10.00</span>",
+		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)
@@ -244,6 +245,67 @@ func TestAReturnThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 			t.Errorf("%d returns stored, want 1", s.returnCount(t))
 		}
 	})
+}
+
+func TestAReturnSentTwiceGoesToTheSamePageEvenWhenItTookTheLastUnits(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "10.00")}})
+	target := newPurchaseReturnPath(p.ID)
+	form := returnForm(returnKey, "back", [2]string{"1", "5"})
+
+	wantRedirect(t, s.do(t, http.MethodPost, target, form, root), purchaseReturnPath(p.ID, 1))
+	actions := s.actionCount(t)
+
+	t.Run("the same form again goes to the same page and writes nothing", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, target, form, root), purchaseReturnPath(p.ID, 1))
+		if s.returnCount(t) != 1 || s.actionCount(t) != actions {
+			t.Errorf("%d returns and %d actions, want 1 and %d: a replay writes nothing", s.returnCount(t), s.actionCount(t), actions)
+		}
+		if got := s.mustGetPurchase(t, p.ID); got.Version != 2 || got.Lines[0].Returned != 5 {
+			t.Errorf("purchase at version %d returned %d, want version 2 returned 5: once", got.Version, got.Lines[0].Returned)
+		}
+	})
+	t.Run("the same key for another return is refused", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, target, returnForm(returnKey, "back", [2]string{"1", "1"}), root)
+		if rec.Code != http.StatusUnprocessableEntity || !inErrorToast(rec.Body.String(), returnKeyReused) {
+			t.Errorf("POST = %d, want 422 with %q: %s", rec.Code, returnKeyReused, rec.Body.String())
+		}
+	})
+	t.Run("a new key for the same return is refused as nothing is left", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, target, returnForm("fedcba9876543210fedcba9876543210", "back", [2]string{"1", "5"}), root)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("POST = %d, want 422: %s", rec.Code, rec.Body.String())
+		}
+		if s.returnCount(t) != 1 {
+			t.Error("a refused return was stored")
+		}
+	})
+}
+
+func TestAConfirmedReturnSentTwiceGoesToTheSamePage(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, purchases, _ := s.recostedReturnExample(t)
+	target := newPurchaseReturnPath(purchases[0].ID)
+	form := returnForm(returnKey, "damaged", [2]string{"1", "5"})
+
+	if rec := s.do(t, http.MethodPost, target, form, root); rec.Code != http.StatusOK || s.returnCount(t) != 0 {
+		t.Fatalf("POST = %d with %d returns, want the confirmation and none", rec.Code, s.returnCount(t))
+	}
+	wantRedirect(t, s.do(t, http.MethodPost, target, confirmed(form), root), purchaseReturnPath(purchases[0].ID, 1))
+	actions := s.actionCount(t)
+
+	t.Run("the confirmed form again goes to the same page", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, target, confirmed(form), root), purchaseReturnPath(purchases[0].ID, 1))
+	})
+	t.Run("the first form again goes to the same page, not to the confirmation", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, target, form, root), purchaseReturnPath(purchases[0].ID, 1))
+	})
+	if s.returnCount(t) != 1 || s.actionCount(t) != actions {
+		t.Errorf("%d returns and %d actions, want 1 and %d: a replay writes nothing", s.returnCount(t), s.actionCount(t), actions)
+	}
 }
 
 func TestAReturnThatRunsALaterSaleShortNamesItAndTheDate(t *testing.T) {
@@ -349,4 +411,22 @@ func TestARefusedReturnComesBackWithWhatWasSent(t *testing.T) {
 		rec := s.do(t, http.MethodPost, newPurchaseReturnPath(gone.ID), returnForm(returnKey, "", [2]string{"1", "1"}), root)
 		s.wantRefusedTo(t, rec, root, purchasePath(gone.ID), returnVoidedPurch)
 	})
+}
+
+func TestAReturnNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "10.00")}})
+
+	wantRedirect(t, s.do(t, http.MethodPost, newPurchaseReturnPath(p.ID), returnForm(returnKey, "line one\r\nline two\tend", [2]string{"1", "1"}), root), purchaseReturnPath(p.ID, 1))
+	page := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, 1), nil, root).Body.String()
+	if !strings.Contains(page, "line one\nline two\tend") {
+		t.Errorf("the return page does not show both lines of the note: %s", page)
+	}
+
+	rec := s.do(t, http.MethodPost, newPurchaseReturnPath(p.ID), returnForm("feedfeedfeedfeedfeedfeedfeedfeed", "bell\x07", [2]string{"1", "1"}), root)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(plainText(rec.Body.String()), "A note can't hold control characters other than line breaks and tabs.") {
+		t.Errorf("POST = %d, want 422 with the note refused: %s", rec.Code, rec.Body.String())
+	}
 }

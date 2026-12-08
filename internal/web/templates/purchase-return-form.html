@@ -3,77 +3,66 @@
 {{define "scripts"}}{{if .NamesTime}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* The form that returns some of a purchase's goods to its supplier: one row
-     for each live line of the purchase, with how many units are left to
-     return and a number to ask for, from 0 up to that, and an optional note.
-     A line with nothing left, or of an archived item, takes none: its input
-     is disabled and it says why. The form needs no script. It sends a
-     quantity for each line, named after the line, and a key made when the
-     page was drawn, so sending it twice records one return. A refused form
-     comes back with what was sent, each refused line saying why. The same
-     form changes a return: filled with what it holds, sending its version in
-     place of a key, with a read-only input for a held line of an archived
-     item. */}}
+     for each live line of the purchase, with how many units were bought,
+     already returned and are left to return, and a number to ask for, from 0
+     up to that, and an optional note. A line with nothing left, or of an
+     archived item, takes none: its input is disabled and it says why. The
+     form needs no script. It sends a quantity for each line, named after the
+     line, and a key made when the page was drawn, so sending it twice
+     records one return. A refused form comes back with what was sent, each
+     refused line saying why. The same form changes a return: filled with
+     what it holds, sending its version in place of a key, with a read-only
+     input for a held line of an archived item. */}}
 <div class="mx-auto w-full max-w-3xl">
-<div class="breadcrumbs text-sm mb-5">
-  <ul>
-    <li><a href="/purchases">Purchases</a></li>
-    {{if .IsNew}}
-    <li><a href="{{.CancelPath}}">Purchase {{.PurchaseNumber}}</a></li>
-    <li>New return</li>
-    {{else}}
-    <li><a href="{{.PurchasePath}}">Purchase {{.PurchaseNumber}}</a></li>
-    <li><a href="{{.CancelPath}}">Return {{.ReturnNumber}}</a></li>
-    <li>Edit</li>
-    {{end}}
-  </ul>
-</div>
-
-<form method="post" action="{{.Action}}" class="flex flex-col gap-4">
+{{template "doc-breadcrumbs" .Crumbs}}
+<form method="post" action="{{.Action}}" class="card bg-base-100 border border-base-300 shadow-sm"><div class="card-body gap-6 p-4 sm:p-6">
   {{if .IsNew}}<input type="hidden" name="key" value="{{.Key}}">{{else}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
+  {{template "doc-form-header" .Header}}
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="return-lines-title">
-    <div class="p-4 border-b border-base-300">
-      <h2 id="return-lines-title" class="font-semibold">Units to return</h2>
-      {{with .Reason "lines"}}<p role="alert" class="text-sm text-error">{{.}}</p>{{end}}
-    </div>
-    <ul>
+  <section class="flex flex-col gap-3" aria-labelledby="return-lines-title">
+    <h3 id="return-lines-title" class="font-semibold">Units to return</h3>
+    {{with .Reason "lines"}}<p role="alert" class="text-sm text-error">{{.}}</p>{{end}}
+    <ul class="overflow-hidden rounded-box border border-base-300">
       {{range .Lines}}
-      <li class="flex justify-between gap-4 p-4 border-b border-base-300" data-return-line>
-        <div class="min-w-0 wrap-anywhere">
-          <label for="{{.Field}}" class="block">
-            <span class="block font-mono"><bdi dir="auto">{{.SKU}}</bdi></span>
-            <bdi dir="auto">{{.Name}}</bdi>
-          </label>
-          {{if .CanTake}}
-          <p class="text-xs text-base-content/60">{{.Left}}{{template "unit" .Unit}} left to return</p>
-          {{else}}
-          <p class="text-xs text-base-content/60">{{.WhyNone}}</p>
-          {{end}}
-          {{with .Reason}}<p class="text-xs text-error" data-line-reason>{{template "message" .}}</p>{{end}}
+      <li class="border-b border-base-300 p-4 last:border-b-0{{if not .CanTake}} bg-base-200/50{{end}}" data-return-line>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+          <div class="min-w-0">
+            <label for="{{.Field}}" class="block">
+              <span class="block font-medium wrap-anywhere"><bdi dir="auto">{{.Name}}</bdi></span>
+              <span class="block font-mono text-xs text-base-content/60 wrap-anywhere"><bdi dir="auto">{{.SKU}}</bdi></span>
+            </label>
+            <dl class="mt-2 grid grid-cols-3 gap-3 text-sm">
+              <div><dt class="text-xs text-base-content/60">Bought</dt><dd class="tabular-nums">{{.Bought}}{{template "unit" .Unit}}</dd></div>
+              <div><dt class="text-xs text-base-content/60">Already returned</dt><dd class="tabular-nums">{{.Done}}{{template "unit" .Unit}}</dd></div>
+              <div><dt class="text-xs text-base-content/60">Left to return</dt><dd class="tabular-nums font-semibold{{if eq .Left 0}} text-base-content/60{{end}}">{{.Left}}{{template "unit" .Unit}}</dd></div>
+            </dl>
+          </div>
+          <div class="shrink-0 sm:w-56">
+            <label class="input input-lg w-full tabular-nums{{if .Reason}} input-error{{end}}">
+              <input type="number" id="{{.Field}}" name="{{.Field}}" value="{{.Quantity}}" min="0" max="{{.Left}}" inputmode="numeric" autocomplete="off" aria-label="Quantity: {{.Name}}"{{if .Reason}} aria-invalid="true"{{end}}{{if not .CanTake}}{{if .IsFixed}} readonly{{else}} disabled{{end}}{{end}} class="grow text-right">
+              <span class="label">{{.Unit}}</span>
+            </label>
+            {{if .Reason}}<p class="mt-1 text-sm text-error" role="alert" data-line-reason>{{template "message" .Reason}}</p>
+            {{else if not .CanTake}}<p class="mt-1 flex items-start gap-1.5 text-sm text-base-content/70"><span class="block size-4 shrink-0">{{template "icon" "alert"}}</span><span>{{.WhyNone}}</span></p>
+            {{else}}<p class="mt-1 text-xs text-base-content/60">From 0 to {{.Left}}{{template "unit" .Unit}}</p>{{end}}
+          </div>
         </div>
-        <input type="number" id="{{.Field}}" name="{{.Field}}" value="{{.Quantity}}" min="0" max="{{.Left}}" inputmode="numeric" autocomplete="off"{{if not .CanTake}}{{if .IsFixed}} readonly{{else}} disabled{{end}}{{end}}
-               class="input input-sm w-20 text-right tabular-nums{{if .Reason}} input-error{{end}}"{{if .Reason}} aria-invalid="true"{{end}}>
       </li>
       {{end}}
     </ul>
   </section>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="return-details-title">
-    <div class="card-body gap-4">
-      <h2 id="return-details-title" class="card-title text-base">Details</h2>
-      <fieldset class="fieldset">
-        <label for="note" class="fieldset-legend">Note</label>
-        <textarea id="note" name="note" rows="2" maxlength="500" placeholder="Why the goods go back"
-                  class="textarea w-full max-h-48 resize-y overflow-y-auto{{if .Reason "note"}} textarea-error{{end}}"{{if .Reason "note"}} aria-invalid="true" aria-describedby="note-error"{{end}}>{{.Note}}</textarea>
-        {{with .Reason "note"}}<p id="note-error" class="text-xs text-error">{{.}}</p>{{end}}
-      </fieldset>
-    </div>
-  </section>
+  <fieldset class="fieldset">
+    <label for="note" class="fieldset-legend">Note</label>
+    <textarea id="note" name="note" rows="2" maxlength="500" placeholder="Why the goods go back"
+              class="textarea w-full max-h-48 resize-y overflow-y-auto{{if .Reason "note"}} textarea-error{{end}}"{{if .Reason "note"}} aria-invalid="true" aria-describedby="note-error"{{end}}>{{.Note}}</textarea>
+    {{with .Reason "note"}}<p id="note-error" class="text-xs text-error">{{.}}</p>{{end}}
+  </fieldset>
 
   <div class="flex flex-col gap-2">
     <button type="submit" class="btn btn-primary btn-lg w-full">{{if .IsNew}}Save return{{else}}Save changes{{end}}</button>
     <a href="{{.CancelPath}}" class="btn btn-ghost w-full">Cancel</a>
   </div>
-</form>
+</div></form>
 </div>
 {{end}}

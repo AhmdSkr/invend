@@ -223,6 +223,7 @@ func (r *purchaseReturnVersionRow) addLine(v *PurchaseReturnVersion) {
 		v.PurchaseReturn.Lines = append(v.PurchaseReturn.Lines, PurchaseReturnLine{
 			LineNo: r.lineNo.Int64, PurchaseLineNo: r.purchaseLineNo.Int64, ItemID: r.itemID.Int64,
 			Quantity: r.quantity.Int64, UnitCost: r.unitCost.Int64, LineTotal: total,
+			Version: r.lineVersion.Int64,
 		})
 		v.PurchaseReturn.Total += total
 	}

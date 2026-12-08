@@ -31,6 +31,12 @@ type Sale struct {
 	VoidedAt  time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// VoidedByID is the user of the action that voided the sale, 0 while it
+	// is live or where the audit has no such action, and VoidedByName that
+	// user's name as it is now. After a restore and a new void it is the user
+	// of the new void.
+	VoidedByID   int64
+	VoidedByName string
 	// Total is the sum of quantity times unit price over the lines that are
 	// not removed, in minor units. It is worked out on reading, never stored.
 	Total int64
@@ -78,12 +84,12 @@ func loadSale(ctx context.Context, q db.Querier, id int64) (Sale, error) {
 	var s Sale
 	found := false
 	for rows.Next() {
-		var client, reference, note, cause, madeByName, itemSKU, itemName, itemUnit sql.NullString
-		var voided, madeByID, lastByID, lineID, lineNo, itemID, quantity, refunded, unitPrice, lineVersion, removed, lineCreated, lineUpdated sql.NullInt64
+		var client, reference, note, cause, madeByName, voidedByName, itemSKU, itemName, itemUnit sql.NullString
+		var voided, madeByID, lastByID, voidedByID, lineID, lineNo, itemID, quantity, refunded, unitPrice, lineVersion, removed, lineCreated, lineUpdated sql.NullInt64
 		var created, updated int64
 		var header Sale
 		err := rows.Scan(&header.ID, &client, &reference, &note, &voided, &header.Version, &created, &updated,
-			&madeByID, &madeByName, &lastByID,
+			&madeByID, &madeByName, &lastByID, &voidedByID, &voidedByName,
 			&lineID, &lineNo, &itemID, &quantity, &refunded, &unitPrice, &cause, &lineVersion, &removed,
 			&lineCreated, &lineUpdated, &itemSKU, &itemName, &itemUnit)
 		if err != nil {
@@ -98,6 +104,7 @@ func loadSale(ctx context.Context, q db.Querier, id int64) (Sale, error) {
 			}
 			s.CreatedAt, s.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 			s.MadeByID, s.MadeByName, s.LastChangedByID = madeByID.Int64, madeByName.String, lastByID.Int64
+			s.VoidedByID, s.VoidedByName = voidedByID.Int64, voidedByName.String
 		}
 		if !lineID.Valid {
 			continue // a sale with no lines

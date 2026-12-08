@@ -13,7 +13,7 @@
 @plugin "../../../.css-tools/daisyui" {
   themes: false;
   include: rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
-    alert, badge, breadcrumbs, button, card, drawer, fieldset, fileinput, indicator, input, join, kbd, label, link, list, loading, menu, modal, navbar, select, stat, table, textarea, toast, toggle, tooltip;
+    alert, badge, breadcrumbs, button, card, drawer, dropdown, fieldset, fileinput, indicator, input, join, kbd, label, link, list, loading, menu, modal, navbar, select, stat, table, textarea, toast, toggle, tooltip;
 }
 
 /* The one theme. A soft slate page (base-200) carrying white surfaces

@@ -35,6 +35,11 @@ type PurchaseReturn struct {
 	VoidedAt  time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// VoidedByID is the user of the action that voided the return, or of the
+	// void of its parent that voided it too; 0 while it is live or where the
+	// audit has no such action. VoidedByName is that user's name as it is now.
+	VoidedByID   int64
+	VoidedByName string
 	// Total is the sum of LineTotal over the lines that are not removed, in
 	// minor units. It is worked out on reading, never stored.
 	Total int64
@@ -56,6 +61,9 @@ type PurchaseReturnLine struct {
 	Quantity       int64
 	UnitCost       int64
 	LineTotal      int64
+	// Version is the version that last wrote the line. A void removes the
+	// lines it held at its own version.
+	Version int64
 	// RemovedAt is the zero time while the line is live.
 	RemovedAt time.Time
 }
@@ -71,12 +79,12 @@ func loadPurchaseReturn(ctx context.Context, q db.Querier, id int64) (PurchaseRe
 	var r PurchaseReturn
 	found := false
 	for rows.Next() {
-		var note, madeByName sql.NullString
-		var voided, madeByID, lineNo, purchaseLineNo, itemID, quantity, unitCost, lineVersion, removed sql.NullInt64
+		var note, madeByName, voidedByName sql.NullString
+		var voided, madeByID, voidedByID, lineNo, purchaseLineNo, itemID, quantity, unitCost, lineVersion, removed sql.NullInt64
 		var created, updated int64
 		var header PurchaseReturn
 		err := rows.Scan(&header.ID, &header.PurchaseID, &note, &voided, &header.Version, &created, &updated,
-			&madeByID, &madeByName,
+			&madeByID, &madeByName, &voidedByID, &voidedByName,
 			&lineNo, &purchaseLineNo, &itemID, &quantity, &unitCost, &lineVersion, &removed)
 		if err != nil {
 			return PurchaseReturn{}, fmt.Errorf("read return %d: %w", id, err)
@@ -90,6 +98,7 @@ func loadPurchaseReturn(ctx context.Context, q db.Querier, id int64) (PurchaseRe
 			}
 			r.CreatedAt, r.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 			r.MadeByID, r.MadeByName = madeByID.Int64, madeByName.String
+			r.VoidedByID, r.VoidedByName = voidedByID.Int64, voidedByName.String
 			r.Lines = []PurchaseReturnLine{}
 		}
 		if !lineNo.Valid {
@@ -99,7 +108,7 @@ func loadPurchaseReturn(ctx context.Context, q db.Querier, id int64) (PurchaseRe
 		// held within the limit of a line, so this cannot overflow.
 		l := PurchaseReturnLine{
 			LineNo: lineNo.Int64, PurchaseLineNo: purchaseLineNo.Int64, ItemID: itemID.Int64, Quantity: quantity.Int64,
-			UnitCost: unitCost.Int64, LineTotal: quantity.Int64 * unitCost.Int64,
+			UnitCost: unitCost.Int64, LineTotal: quantity.Int64 * unitCost.Int64, Version: lineVersion.Int64,
 		}
 		if removed.Valid {
 			l.RemovedAt = time.UnixMilli(removed.Int64)

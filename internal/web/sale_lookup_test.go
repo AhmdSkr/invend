@@ -43,12 +43,14 @@ func TestTheSaleEditLookupAnswersWithWhatTheSaleCouldTake(t *testing.T) {
 			t.Errorf("got %d %s, want the lamp with 2", rec.Code, rec.Body.String())
 		}
 	})
-	t.Run("archived items are left out", func(t *testing.T) {
-		if items := itemsFound(t, s.do(t, http.MethodGet, path+"?q=old", nil, root)); len(items) != 0 {
-			t.Errorf("found %+v, want none", items)
+	t.Run("archived items are listed after the active ones, marked", func(t *testing.T) {
+		items := itemsFound(t, s.do(t, http.MethodGet, path+"?q=bulb", nil, root))
+		if len(items) != 2 || items[0].SKU != "BLB" || items[0].Archived || items[1].SKU != "OLD" || !items[1].Archived {
+			t.Errorf("found %+v, want the bulb, then the archived old bulb marked archived", items)
 		}
-		if rec := s.do(t, http.MethodGet, path+"?sku=old", nil, root); rec.Code != http.StatusNotFound {
-			t.Errorf("an archived SKU = %d, want 404", rec.Code)
+		rec := s.do(t, http.MethodGet, path+"?sku=old", nil, root)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"archived":true`) {
+			t.Errorf("an archived SKU = %d %s, want 200 marked archived", rec.Code, rec.Body.String())
 		}
 	})
 	t.Run("an unknown sale is not found", func(t *testing.T) {

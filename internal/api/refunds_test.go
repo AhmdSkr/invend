@@ -18,7 +18,7 @@ import (
 // refundFields are the keys every refund body has.
 var refundFields = []string{
 	"created_at", "id", "lines", "made_by", "note", "sale_id", "total",
-	"updated_at", "version", "voided_at",
+	"updated_at", "version", "voided_at", "voided_by",
 }
 
 // refundRowFields are the keys every row of a list of refunds has.
@@ -144,6 +144,26 @@ func TestRefundRoutesNeedAToken(t *testing.T) {
 			readProblem(t, rec, http.StatusMethodNotAllowed)
 		}
 	})
+}
+
+func TestCreateRefundNoteHoldsLineBreaksAndTabsButNoOtherControlCharacter(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 10, "10.00")
+	sale := s.sell(s.a, 3, "20.00")
+	send := func(note string) *httptest.ResponseRecorder {
+		return s.postRefund(s.secret, fmt.Sprintf(`{"sale_id":%d,"note":"%s","lines":[{"sale_line_no":1,"quantity":1}]}`, sale.ID, note), "")
+	}
+
+	rec := send(`line one\r\nline two\tend`)
+	if got := readCreated(t, rec)["note"]; got != "line one\nline two\tend" {
+		t.Errorf("note = %q, want %q", got, "line one\nline two\tend")
+	}
+	for _, bad := range []string{`a\u0007b`, `a\u0000b`, `a\u000bb`} {
+		got := readFieldErrors(t, send(bad))
+		if _, ok := got["/note"]; !ok || len(got) != 1 {
+			t.Errorf("note %s: errors = %v, want one at /note", bad, got)
+		}
+	}
 }
 
 func TestCreateRefundAnswers201WithTheRefund(t *testing.T) {
@@ -411,6 +431,49 @@ func TestGetVoidedRefundKeepsItsLinesAndTotal(t *testing.T) {
 	}
 }
 
+func TestGetVoidedRefundShowsOnlyTheLinesItsVoidRemoved(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 10, "10.00")
+	s.buy(s.b, 10, "10.00")
+	sale, _, err := s.sales.Create(t.Context(), s.actor(), "", ledger.NewSale{Lines: []ledger.NewSaleLine{
+		{ItemID: s.a.ID, Quantity: 3, UnitPrice: "20.00"}, {ItemID: s.b.ID, Quantity: 3, UnitPrice: "20.00"},
+	}})
+	if err != nil {
+		t.Fatalf("create sale: %v", err)
+	}
+	refund, _, err := s.refunds.Create(t.Context(), s.actor(), "", ledger.NewRefund{SaleID: sale.ID, Lines: []ledger.NewRefundLine{
+		{SaleLineNo: 1, Quantity: 2}, {SaleLineNo: 2, Quantity: 1},
+	}})
+	if err != nil {
+		t.Fatalf("create refund: %v", err)
+	}
+	// The edit removes line 2, then the void removes line 1.
+	if _, err := s.refunds.Edit(t.Context(), s.actor(), refund.ID, 1, ledger.EditRefund{Lines: []ledger.NewRefundLine{{SaleLineNo: 1, Quantity: 2}}}); err != nil {
+		t.Fatalf("edit refund: %v", err)
+	}
+	voided := readJSON(t, s.sendJSON(http.MethodPost, refundPath(refund.ID)+"/void", s.secret, "", `"2"`))
+	// Both removals land in the same millisecond.
+	for _, q := range []string{
+		"DROP TRIGGER refund_lines_version_must_rise",
+		"UPDATE refund_lines SET removed_at = (SELECT voided_at FROM refunds WHERE id = refund_id)",
+	} {
+		if _, err := s.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := readJSON(t, s.get(refundPath(refund.ID), s.secret))
+
+	for _, got := range []map[string]any{voided, read} {
+		lines, _ := got["lines"].([]any)
+		if len(lines) != 1 || lines[0].(map[string]any)["quantity"] != 2.0 {
+			t.Errorf("lines = %v, want only the line the void removed", got["lines"])
+		}
+		if got["total"] != "40.00" || got["version"] != 3.0 {
+			t.Errorf("refund = %v, want the total it held and version 3", got)
+		}
+	}
+}
+
 func TestListRefundsPagesNewestFirstThroughEveryRefund(t *testing.T) {
 	s := newShop(t)
 	s.buy(s.a, 10, "1.00")
@@ -509,42 +572,87 @@ func TestListRefundsRefusesWhatItCannotRead(t *testing.T) {
 	})
 }
 
-func TestListSaleRefundsAnswersOldestFirstWithVoidedOnes(t *testing.T) {
+func TestListSaleRefundsPagesNewestFirstWithVoidedOnes(t *testing.T) {
 	s := newShop(t)
-	s.buy(s.a, 10, "1.00")
-	sale := s.sell(s.a, 5, "5.00")
+	s.buy(s.a, 12, "1.00")
+	sale := s.sell(s.a, 8, "5.00")
 	other := s.sell(s.a, 2, "5.00")
-	first := s.refundUnits(sale, 1)
-	voided := s.refundUnits(sale, 2)
-	if _, err := s.refunds.Void(t.Context(), s.actor(), voided.ID, 1); err != nil {
+	var ids []int64
+	for _, units := range []int64{1, 2, 1, 1, 1} {
+		ids = append(ids, s.refundUnits(sale, units).ID)
+	}
+	if _, err := s.refunds.Void(t.Context(), s.actor(), ids[1], 1); err != nil {
 		t.Fatal(err)
 	}
 	s.refundUnits(other, 1)
+	path := salePath(sale.ID) + "/refunds"
 
-	rec := s.get(salePath(sale.ID)+"/refunds", s.secret)
-	body := readJSON(t, rec)
-	rows, _ := body["items"].([]any)
-	if len(rows) != 2 || rows[0].(map[string]any)["id"] != float64(first.ID) || rows[1].(map[string]any)["id"] != float64(voided.ID) {
-		t.Fatalf("rows = %v, want refunds %d and %d, oldest first", rows, first.ID, voided.ID)
-	}
-	if _, ok := body["next"]; ok {
-		t.Errorf("next = %v, want the list whole", body["next"])
-	}
-	row := rows[1].(map[string]any)
-	if got := slices.Sorted(maps.Keys(row)); !slices.Equal(got, refundRowFields) {
-		t.Errorf("row fields = %v, want %v", got, refundRowFields)
-	}
-	if row["voided_at"] == nil || row["units"] != 2.0 || row["total"] != "10.00" || row["version"] != 2.0 {
-		t.Errorf("voided row = %v, want what it held, voided", row)
-	}
-	if got := costKeys(body); len(got) != 0 {
-		t.Errorf("the list shows %v, want no cost", got)
-	}
-
-	empty := readJSON(t, s.get(salePath(s.sell(s.a, 1, "1.00").ID)+"/refunds", s.secret))
-	if items, ok := empty["items"].([]any); !ok || len(items) != 0 {
-		t.Errorf("items = %v, want []", empty["items"])
-	}
+	t.Run("newest first with the voided one", func(t *testing.T) {
+		body := readJSON(t, s.get(path, s.secret))
+		rows, _ := body["items"].([]any)
+		var got []float64
+		for _, row := range rows {
+			got = append(got, row.(map[string]any)["id"].(float64))
+		}
+		want := []float64{float64(ids[4]), float64(ids[3]), float64(ids[2]), float64(ids[1]), float64(ids[0])}
+		if !slices.Equal(got, want) {
+			t.Fatalf("ids = %v, want %v", got, want)
+		}
+		if _, ok := body["next"]; ok {
+			t.Errorf("next = %v, want the list whole", body["next"])
+		}
+		row := rows[3].(map[string]any)
+		if got := slices.Sorted(maps.Keys(row)); !slices.Equal(got, refundRowFields) {
+			t.Errorf("row fields = %v, want %v", got, refundRowFields)
+		}
+		if row["voided_at"] == nil || row["units"] != 2.0 || row["total"] != "10.00" || row["version"] != 2.0 {
+			t.Errorf("voided row = %v, want what it held, voided", row)
+		}
+		if got := costKeys(body); len(got) != 0 {
+			t.Errorf("the list shows %v, want no cost", got)
+		}
+	})
+	t.Run("pages follow next without repeats or gaps", func(t *testing.T) {
+		first := readJSON(t, s.get(path+"?limit=2", s.secret))
+		items, _ := first["items"].([]any)
+		if len(items) != 2 {
+			t.Fatalf("first page = %v, want two rows", items)
+		}
+		var got []float64
+		for _, row := range items {
+			got = append(got, row.(map[string]any)["id"].(float64))
+		}
+		next, _ := first["next"].(string)
+		if !strings.HasPrefix(next, path+"?") {
+			t.Fatalf("next = %q, want the path of the next page", next)
+		}
+		for next != "" {
+			body := readJSON(t, s.get(next, s.secret))
+			rows, _ := body["items"].([]any)
+			for _, row := range rows {
+				got = append(got, row.(map[string]any)["id"].(float64))
+			}
+			next, _ = body["next"].(string)
+		}
+		want := []float64{float64(ids[4]), float64(ids[3]), float64(ids[2]), float64(ids[1]), float64(ids[0])}
+		if !slices.Equal(got, want) {
+			t.Errorf("ids over the pages = %v, want %v", got, want)
+		}
+	})
+	t.Run("a query that can't be read is 400", func(t *testing.T) {
+		for _, query := range []string{"?limit=0", "?limit=x", "?cursor=x", "?%zz"} {
+			readProblem(t, s.get(path+query, s.secret), http.StatusBadRequest)
+		}
+	})
+	t.Run("an unknown sale is 404", func(t *testing.T) {
+		readProblem(t, s.get(salePath(sale.ID+99)+"/refunds", s.secret), http.StatusNotFound)
+	})
+	t.Run("a sale with none is an empty list", func(t *testing.T) {
+		empty := readJSON(t, s.get(salePath(s.sell(s.a, 1, "1.00").ID)+"/refunds", s.secret))
+		if items, ok := empty["items"].([]any); !ok || len(items) != 0 {
+			t.Errorf("items = %v, want []", empty["items"])
+		}
+	})
 }
 
 func TestPutRefundAnswers200WithTheEditedRefund(t *testing.T) {
@@ -677,6 +785,9 @@ func TestVoidRefundAnswers200WithTheVoidedRefund(t *testing.T) {
 	}
 	if got, _ := body["voided_at"].(string); !utcSecond.MatchString(got) {
 		t.Errorf("voided_at = %v, want an RFC 3339 UTC time", body["voided_at"])
+	}
+	if body["voided_by"] != float64(w.root().ID) {
+		t.Errorf("voided_by = %v, want the user who voided it, %d", body["voided_by"], w.root().ID)
 	}
 	if strings.Contains(raw, "cost") {
 		t.Errorf("the answer %s speaks of a cost", raw)

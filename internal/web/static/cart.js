@@ -39,6 +39,9 @@
   var MAX_INT64 = 9223372036854775807n;
   var MAX_LINES = 200;
 
+  // What is said when an archived item is typed by its SKU, as a scanner does.
+  var ARCHIVED_MESSAGE = "That item is archived and can't be added.";
+
   // ---- Figures (no page needed) ------------------------------------------
 
   function isDigits(text) {
@@ -134,25 +137,39 @@
     return Array.from(trimText(text)).length > max;
   }
 
-  // hasControl says the text holds a control character, a C0 or C1 one.
-  function hasControl(text) {
+  // hasControl says the text holds a control character, a C0 or C1 one; where
+  // lines are allowed, a line break and a tab are not counted.
+  function hasControl(text, allowsLines) {
     return Array.from(trimText(text)).some(function (ch) {
       var code = ch.codePointAt(0);
+      if (allowsLines && (code === 0x0a || code === 0x09)) return false;
       return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
     });
   }
 
+  // withLineBreaks is a text as the server reads one that allows lines: a CRLF
+  // or a lone CR is a line break.
+  function withLineBreaks(text) {
+    return text.replace(/\r\n?/g, "\n");
+  }
+
   // textRules are the two rules of a header text field: a most length, and no
-  // control character. The server tells the first and stops there.
-  function textRules(field, label, max, modes) {
+  // control character (a field that allows lines also takes line breaks and
+  // tabs). The server tells the first and stops there.
+  function textRules(field, label, max, modes, allowsLines) {
+    function read(text) {
+      return allowsLines ? withLineBreaks(text) : text;
+    }
     return [{
       name: field + "-length", scope: "header", modes: modes, field: field, marks: [field],
-      fails: function (c) { return isTooLong(c.text, max); },
+      fails: function (c) { return isTooLong(read(c.text), max); },
       reason: function () { return sentence(label + " is at most " + max + " characters"); },
     }, {
       name: field + "-control", scope: "header", modes: modes, field: field, marks: [field],
-      fails: function (c) { return !isTooLong(c.text, max) && hasControl(c.text); },
-      reason: function () { return sentence(label + " can't hold control characters"); },
+      fails: function (c) { return !isTooLong(read(c.text), max) && hasControl(read(c.text), allowsLines); },
+      reason: function () {
+        return sentence(label + " can't hold control characters" + (allowsLines ? " other than line breaks and tabs" : ""));
+      },
     }];
   }
 
@@ -166,7 +183,7 @@
     textRules("supplier", "a supplier", 200, ["purchase"]),
     textRules("client", "a client", 200, ["sale"]),
     textRules("reference", "a reference", 100, BOTH),
-    textRules("note", "a note", 500, BOTH),
+    textRules("note", "a note", 500, BOTH, true),
     [
       {
         name: "quantity-whole", scope: "line", modes: BOTH, marks: ["quantity"],
@@ -449,10 +466,24 @@
     return count > 0 && (text !== "" || wantsFirst) ? 0 : -1;
   }
 
+  // nextSelectable is the index of the first item that can be chosen, going
+  // from `from` (-1 for before the first, or past the last when stepping back)
+  // by step (1 or -1) and wrapping round; -1 when none can be. An archived item
+  // is shown but never chosen, so the arrow keys pass over it.
+  function nextSelectable(items, from, step) {
+    var count = items.length;
+    var start = from < 0 && step < 0 ? count : from;
+    for (var k = 1; k <= count; k++) {
+      var i = (((start + k * step) % count) + count) % count;
+      if (!items[i].isArchived) return i;
+    }
+    return -1;
+  }
+
   if (typeof module === "object" && module.exports) {
     module.exports = {
       format: format, average: average, parseQuantity: parseQuantity, parseCost: parseCost, figures: figures,
-      parsePrice: parsePrice, saleFigures: saleFigures, money: money, reopened: reopened, firstActive: firstActive,
+      parsePrice: parsePrice, saleFigures: saleFigures, money: money, reopened: reopened, firstActive: firstActive, nextSelectable: nextSelectable,
       checkCart: checkCart, checkHeader: checkHeader, checkLine: checkLine, checkForm: checkForm, saysLimit: saysLimit,
     };
     return;
@@ -503,6 +534,7 @@
     var scanButton = form.querySelector("#cart-scan");
     var body = form.querySelector("#cart-lines");
     var emptyRow = form.querySelector("#cart-empty");
+    var tableBox = form.querySelector("[data-cart-table]");
     var totalCell = form.querySelector("#cart-total");
     var countCell = form.querySelector("#cart-count");
     var template = form.querySelector("#cart-line-template");
@@ -559,7 +591,7 @@
         if (response.status >= 500 || !isJSON) {
           throw fail("server", "The server could not answer. Try again.");
         }
-        if (response.status === 404 && key === "sku") throw fail("nosku", "No active item has this SKU.");
+        if (response.status === 404 && key === "sku") throw fail("nosku", "No item has this SKU.");
         return response.json().then(function (data) {
           if (response.status === 400) {
             var detail = data && typeof data.detail === "string" ? data.detail.slice(0, 200) : "";
@@ -577,12 +609,16 @@
     }
 
     // cleanItem checks one item of an answer; null when it is not one. Its
-    // price is minor units, or null when it has none.
+    // price is minor units, or null when it has none; isArchived says the item
+    // is archived, so it is shown but never added.
     function cleanItem(o) {
       var isCount = function (n) { return typeof n === "number" && Number.isSafeInteger(n) && n >= 0; };
       if (!o || !isCount(o.id) || o.id < 1 || typeof o.sku !== "string" || typeof o.name !== "string" ||
           (o.unit != null && typeof o.unit !== "string") || !isCount(o.quantity) || !isCount(o.value)) return null;
-      return { id: o.id, sku: o.sku, name: o.name, unit: o.unit || "", quantity: o.quantity, value: o.value, price: isCount(o.price) ? o.price : null };
+      return {
+      id: o.id, sku: o.sku, name: o.name, unit: o.unit || "", quantity: o.quantity, value: o.value, price: isCount(o.price) ? o.price : null,
+      isArchived: o.archived === true,
+    };
     }
 
     // ---- Lines ----
@@ -608,17 +644,23 @@
       return isDigits(text) ? BigInt(text) : 0n;
     }
 
+    // boxOf is what draws an input's outline: the label round it when it sits
+    // in one with a unit or a symbol (the boxes of a line), else the input.
+    function boxOf(input) {
+      return input.closest("label.input") || input;
+    }
+
     // mark puts a refusal on an input, or takes off one this script put.
     // A refusal the server drew is only taken off when isForced.
     function mark(input, noteID, isBad, isForced) {
       if (isBad) {
         if (input.tagName === "TEXTAREA") input.classList.add("textarea-error");
-        else input.classList.add("input-error");
+        else boxOf(input).classList.add("input-error");
         input.setAttribute("data-cart-invalid", "");
         input.setAttribute("aria-invalid", "true");
         input.setAttribute("aria-describedby", noteID);
       } else if (isForced || input.hasAttribute("data-cart-invalid")) {
-        input.classList.remove("input-error", "textarea-error");
+        boxOf(input).classList.remove("input-error", "textarea-error");
         input.removeAttribute("data-cart-invalid");
         input.removeAttribute("aria-invalid");
         input.removeAttribute("aria-describedby");
@@ -628,7 +670,7 @@
     function noteOf(row) {
       var note = row.querySelector("[data-line-note]");
       if (!note) {
-        note = el("p", "text-xs text-error");
+        note = el("p", "mt-1 text-sm text-error");
         note.setAttribute("data-line-note", "");
         note.id = "cart-note-" + (++noteCount);
         note.hidden = true;
@@ -736,8 +778,10 @@
       if (row.hasAttribute("data-archived")) return;
       var reason = row.querySelector("[data-line-reason]");
       if (reason) reason.remove();
-      row.querySelectorAll("input.input-error").forEach(function (input) {
-        input.classList.remove("input-error");
+      row.querySelectorAll(".input-error").forEach(function (box) {
+        box.classList.remove("input-error");
+      });
+      row.querySelectorAll("input[aria-invalid]").forEach(function (input) {
         input.removeAttribute("aria-invalid");
         input.removeAttribute("aria-describedby");
       });
@@ -763,6 +807,7 @@
       else totalCell.textContent = "—";
       countCell.textContent = rows.length === 1 ? "1 line" : rows.length + " lines";
       emptyRow.hidden = rows.length > 0;
+      if (tableBox) tableBox.hidden = rows.length === 0;
     }
 
     // fillRow writes an item into a row cloned from the template, as the
@@ -776,12 +821,11 @@
         row.setAttribute("data-unit", item.unit);
         var stock = row.querySelector("[data-line-stock]");
         if (stock) {
-          stock.textContent = (isUpTo ? "Up to " : "") + item.quantity;
+          stock.textContent = "Most you can sell: " + item.quantity;
           if (item.unit) {
-            stock.append(" ");
+            stock.append(" ");
             stock.appendChild(bdi(item.unit));
           }
-          if (!isUpTo) stock.append(" in stock");
         }
       }
       inputOf(row, "line_item[]").value = String(item.id);
@@ -794,15 +838,16 @@
       name.textContent = "";
       name.appendChild(bdi(item.name));
       if (item.unit) {
-        var unit = el("span", "text-base-content/60", "per ");
-        unit.appendChild(bdi(item.unit));
-        name.after(document.createTextNode(" "), unit);
-        var beside = el("span", "whitespace-normal wrap-anywhere text-base-content/60");
-        beside.appendChild(bdi(item.unit));
         var slot = row.querySelector("[data-line-unit]");
         slot.textContent = "";
-        slot.append(" ", beside);
+        slot.appendChild(bdi(item.unit));
       }
+      // The boxes and the remove button name the item for a screen reader.
+      var labelled = [["line_quantity[]", "Quantity"], [moneyName, isSale ? "Unit price" : "Unit cost"]];
+      labelled.forEach(function (pair) {
+        inputOf(row, pair[0]).setAttribute("aria-label", pair[1] + ": " + item.name);
+      });
+      row.querySelector("[data-remove-line]").setAttribute("aria-label", "Remove line: " + item.name);
     }
 
     // addItem puts one more of an item in the cart: a new line, or one more
@@ -898,6 +943,7 @@
     }
 
     function choose(item) {
+      if (item.isArchived) return;
       closeResults();
       search.value = "";
       var added = addItem(item);
@@ -930,6 +976,10 @@
         a.id = results.id + "-" + i;
         a.setAttribute("role", "option");
         a.setAttribute("aria-selected", "false");
+        if (item.isArchived) {
+          a.setAttribute("aria-disabled", "true");
+          a.setAttribute("data-archived", "");
+        }
         var left = el("span", "min-w-0 whitespace-normal break-words wrap-anywhere");
         left.appendChild(el("span", "font-mono font-semibold mr-2 min-w-0 wrap-anywhere", item.sku));
         left.appendChild(bdi(item.name));
@@ -941,17 +991,22 @@
         }
         stock.append("on hand" + (findRow(item.id) ? ", in cart" : ""));
         a.appendChild(stock);
+        if (item.isArchived) a.appendChild(el("span", "badge badge-ghost badge-sm shrink-0", "Archived"));
         a.addEventListener("mousedown", function (e) {
           e.preventDefault(); // keep the focus in the search box
-          choose(item);
+          choose(item); // an archived item is refused there
         });
-        a.addEventListener("mousemove", function () { setActive(i); });
+        a.addEventListener("mousemove", function () {
+          if (!item.isArchived) setActive(i);
+        });
         li.appendChild(a);
         results.appendChild(li);
       });
       results.hidden = false;
       search.setAttribute("aria-expanded", "true");
-      setActive(firstActive(items.length, text, wantsFirst));
+      var first = firstActive(items.length, text, wantsFirst);
+      if (first >= 0 && items[first].isArchived) first = nextSelectable(items, first - 1, 1);
+      setActive(first);
     }
 
     function runSearch(text, wantsFirst) {
@@ -969,7 +1024,8 @@
           var lower = text.toLowerCase();
           var exact = items.filter(function (it) { return it.sku.toLowerCase() === lower; })[0];
           var pick = exact || items[0];
-          if (pick) choose(pick);
+          if (pick && pick.isArchived) showError(ARCHIVED_MESSAGE);
+          else if (pick) choose(pick);
         }
       }).catch(function (err) {
         if ((err && err.name === "AbortError") || mine !== sequence) return;
@@ -1004,7 +1060,8 @@
           var lower = text.toLowerCase();
           var exact = shown.filter(function (it) { return it.sku.toLowerCase() === lower; })[0];
           var pick = exact || shown[active];
-          if (pick) choose(pick);
+          if (pick && pick.isArchived) showError(ARCHIVED_MESSAGE);
+          else if (pick) choose(pick);
         } else if (text !== "") {
           isEnterPending = true; // a scanner types the SKU and Enter at once
           runSearch(text);
@@ -1017,8 +1074,8 @@
           else runSearch(search.value.trim(), e.key === "ArrowDown");
         } else if (shown.length) {
           var step = e.key === "ArrowDown" ? 1 : -1;
-          if (active < 0) setActive(step > 0 ? 0 : shown.length - 1, true);
-          else setActive((active + step + shown.length) % shown.length, true);
+          var next = nextSelectable(shown, active, step);
+          if (next >= 0) setActive(next, true);
         }
       } else if (e.key === "Escape" && !results.hidden) {
         e.stopPropagation();
@@ -1174,13 +1231,17 @@
         var item = cleanItem(data);
         if (!item) throw Object.assign(new Error("The server sent an answer this page could not read."), { kind: "server" });
         if (!isScanning(session)) return;
+        if (item.isArchived) {
+          say("“" + item.name + "” is archived and can't be added.", "error");
+          return;
+        }
         var added = addItem(item);
         if (added.error) say(added.error, "error");
         else say("Added " + item.name, "success");
       }).catch(function (err) {
         if (!isScanning(session)) return;
         if (err.kind === "nosku") {
-          say("No active item has SKU “" + shownCode + "”.", "error");
+          say("No item has SKU “" + shownCode + "”.", "error");
         } else {
           say(err.message, "error");
           showError(err.message);
@@ -1287,7 +1348,7 @@
       var id = name + "-error";
       var note = document.getElementById(id);
       if (!note && reasons.length > 0) {
-        note = el("p", "text-xs text-error");
+        note = el("p", "mt-1 text-sm text-error");
         note.id = id;
         input.closest("fieldset").appendChild(note);
       }

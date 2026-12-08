@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/ledger"
@@ -47,7 +49,7 @@ func documentRowOf(t *testing.T, body string, n int64) string {
 		t.Fatalf("no row for v%d", n)
 	}
 	row, _, _ := strings.Cut(after, `<li id="v`)
-	row, _, _ = strings.Cut(row, "data-feed-day-template")
+	row, _, _ = strings.Cut(row, "data-feed-more-template")
 	return row
 }
 
@@ -75,8 +77,9 @@ func TestPurchaseHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
 		t.Fatalf("history lists versions %s, want 4,3,2,1", got)
 	}
 	for _, want := range []string{
-		"History of purchase #0001 · Invend", fmt.Sprintf(`<a href="/purchases/%d">#0001</a>`, id), "4</span> versions",
-		`<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">Session</span>`,
+		"History of purchase #0001 · Invend", fmt.Sprintf(`<li><a href="/purchases/%d">Purchase #0001</a></li>`, id), "4</span> versions",
+		`<li>History</li>`, `History of Purchase&nbsp;<span class="tabular-nums">#0001</span>`, `Back to Purchase&nbsp;#0001`, `<span class="sr-only">Version </span>v4`, `<del dir="auto"`,
+		`<span class="whitespace-nowrap">Session</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("history is missing %q", want)
@@ -86,21 +89,21 @@ func TestPurchaseHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
 		n    int64
 		want []string
 	}{
-		{n: 4, want: []string{"Voided by ", `title="admin"`, "Changes from v3", `<span class="font-medium">Voided</span> <time datetime="`}},
+		{n: 4, want: []string{`<span class="font-semibold">Voided</span> by `, `title="admin"`, "Changes from v3", `<span class="font-medium">Voided</span> <time datetime="`}},
 		{n: 3, want: []string{
-			"Edited by ", "Changes from v2",
+			`<span class="font-semibold">Edited</span> by `, "Changes from v2",
 			`<span class="font-medium">Removed</span> <span class="font-mono"><bdi dir="auto">BLB</bdi></span> <bdi dir="auto">Bulb</bdi>`,
 			`2&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span> × <bdi>$</bdi>&nbsp;4.00`,
 			`<span class="font-medium">Added</span> <span class="font-mono"><bdi dir="auto">CBL</bdi></span> <bdi dir="auto">Cable</bdi>`,
 			`5&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">m</bdi></span> × <bdi>$</bdi>&nbsp;1.50`,
 		}},
 		{n: 2, want: []string{
-			"Edited by ", "Changes from v1", `<span class="font-medium">Supplier</span>`, ">Acme</del>", ">Bolt &amp; Co</ins>",
+			`<span class="font-semibold">Edited</span> by `, "Changes from v1", `<dt class="text-base-content/60">Supplier</dt>`, "</span>Acme</del>", "</span>Bolt &amp; Co</ins>",
 			`<span class="font-medium">Changed</span> <span class="font-mono"><bdi dir="auto">LMP</bdi></span>`,
-			`<span class="font-medium">Unit cost</span>`, ">$" + noBreakSpace + "10.00</del>", ">$" + noBreakSpace + "12.00</ins>",
+			`<dt class="text-base-content/60">Unit cost</dt>`, "</span>$" + noBreakSpace + "10.00</del>", "</span>$" + noBreakSpace + "12.00</ins>",
 		}},
 		{n: 1, want: []string{
-			"Created by ", "Created with",
+			`<span class="font-semibold">Created</span> by `, "Created with",
 			`<span class="font-medium">Added</span> <span class="font-mono"><bdi dir="auto">LMP</bdi></span>`,
 			`3&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">pcs</bdi></span> × <bdi>$</bdi>&nbsp;10.00`,
 		}},
@@ -113,7 +116,7 @@ func TestPurchaseHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
 					t.Errorf("v%d is missing %q", tt.n, want)
 				}
 			}
-			view := fmt.Sprintf(`<a href="/purchases/%d/history/%d" class="btn btn-sm gap-1">View version`, id, tt.n)
+			view := fmt.Sprintf(`<a href="/purchases/%d/history/%d" class="link link-hover shrink-0 whitespace-nowrap text-sm">View version`, id, tt.n)
 			if !strings.Contains(row, view) {
 				t.Errorf("v%d has no link to its page", tt.n)
 			}
@@ -121,7 +124,7 @@ func TestPurchaseHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
 	}
 	t.Run("a user who is not root sees it too", func(t *testing.T) {
 		rec := s.do(t, http.MethodGet, path, nil, clerk)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Voided by ") {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<span class="font-semibold">Voided</span> by `) {
 			t.Errorf("GET %s as a clerk = %d", path, rec.Code)
 		}
 	})
@@ -148,7 +151,7 @@ func TestPurchaseHistoryPagesByTwenty(t *testing.T) {
 		}
 	}
 	// v2, the page's last row, is compared with v1 from the next page.
-	if row := documentRowOf(t, first, 2); !strings.Contains(row, "Changes from v1") || !strings.Contains(row, ">Note 2</ins>") {
+	if row := documentRowOf(t, first, 2); !strings.Contains(row, "Changes from v1") || !strings.Contains(row, "</span>Note 2</ins>") {
 		t.Error("v2 does not show the note it set")
 	}
 
@@ -183,14 +186,15 @@ func TestPurchaseVersionShowsTheReceiptAsItWas(t *testing.T) {
 		{n: 2, want: []string{
 			"v2 of purchase #0001 · Invend", `<p class="text-sm">Version 2</p>`, "version 2 of 4",
 			`<bdi dir="auto">Bolt &amp; Co</bdi>`, `<bdi dir="auto">LMP</bdi>`, `<bdi dir="auto">BLB</bdi>`, "<bdi>$</bdi>&nbsp;12.00",
-			"Changes from <span class=\"font-mono\">v1</span>", `<span class="font-medium">Unit cost</span>`, "Edited by ",
+			"Changes from <span class=\"font-mono\">v1</span>", `<dt class="text-base-content/60">Unit cost</dt>`, `<span class="font-semibold">Edited</span> by `,
 			link(1, "prev"), link(3, "next"), fmt.Sprintf(`href="/purchases/%d/history#v2"`, id),
 			fmt.Sprintf(`<a href="/purchases/%d" class="btn btn-sm">Go to the current receipt</a>`, id),
 			`<link rel="stylesheet" media="print" href="/static/receipt-print.`,
-		}, absent: []string{"CBL", "Voided by"}},
+			`<span class="badge badge-neutral badge-soft font-mono">Version 2</span>`, `<li>v2</li>`, `class="alert alert-info alert-soft alert-vertical sm:alert-horizontal no-print"`, `Print</button>`,
+		}, absent: []string{"CBL", `font-semibold">Voided</span> by`}},
 		{n: 1, want: []string{"First version", "Previous</button>", `<bdi dir="auto">Acme</bdi>`, "<bdi>$</bdi>&nbsp;10.00"}, absent: []string{`rel="prev"`}},
 		{n: 4, want: []string{
-			"This is the current version", `<span class="badge badge-error badge-soft">Voided</span>`, "Next<svg", `rel="prev"`, "Voided by ",
+			"This is the current version", `<span class="badge badge-error badge-soft">Voided</span>`, "Next<svg", `rel="prev"`, `<span class="font-semibold">Voided</span> by `,
 		}, absent: []string{`rel="next"`}},
 	}
 	for _, tt := range tests {
@@ -245,11 +249,13 @@ func TestReceiptsLinkToTheirHistory(t *testing.T) {
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
 	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00")}})
 	sale := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 1, "15.00")}})
-	for receipt, history := range map[string]string{
-		purchasePath(p.ID): purchasePath(p.ID) + "/history", salePath(sale.ID): salePath(sale.ID) + "/history",
+	for receipt, link := range map[string][2]string{
+		purchasePath(p.ID): {purchasePath(p.ID) + "/history", "btn btn-sm gap-1.5 hidden sm:inline-flex"},
+		salePath(sale.ID):  {salePath(sale.ID) + "/history", "btn btn-sm gap-1.5"},
 	} {
+		history := link[0]
 		body := s.do(t, http.MethodGet, receipt, nil, root).Body.String()
-		if !strings.Contains(body, `<a href="`+history+`" class="btn btn-sm gap-1.5">`) {
+		if !strings.Contains(body, `<a href="`+history+`" class="btn btn-sm gap-1.5`) {
 			t.Errorf("%s does not link to %s", receipt, history)
 		}
 		if rec := s.do(t, http.MethodGet, history, nil, root); rec.Code != http.StatusOK {
@@ -263,7 +269,7 @@ func TestASaleRecostedByAnEditSaysSoWithoutItsCost(t *testing.T) {
 	_, root := s.setUp(t)
 	lamp, p2, sales := s.workedExample(t)
 	s.editPurchase(t, p2.ID, p2.Version, ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 4, "12.00")}})
-	cause := fmt.Sprintf(`Re-cost by the edit of <a href="/purchases/%d/history/%d" class="link link-hover font-medium">Purchase %s</a>`,
+	cause := fmt.Sprintf(`<span class="font-semibold">Re-cost</span> by the edit of <a href="/purchases/%d/history/%d" class="link link-hover font-medium">Purchase %s</a>`,
 		p2.ID, p2.Version+1, purchaseNumber(p2.ID))
 	// What each sale's goods cost before and after the edit.
 	costs := []string{"21.14", "31.72", "22.29", "33.43", "22.28"}
@@ -358,6 +364,48 @@ func TestTheWordsForASaleEditAndVoid(t *testing.T) {
 	}
 }
 
+func TestTheHistoryPageTitlesItsBarAndDropsTheLocationSentence(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00")}})
+	body := s.do(t, http.MethodGet, fmt.Sprintf("/purchases/%d/history", p.ID), nil, root).Body.String()
+	for _, want := range []string{
+		fmt.Sprintf(`truncate">History of Purchase %s</h1>`, purchaseNumber(p.ID)), "Every version of this purchase, newest first.</p>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the history is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "where they were") {
+		t.Error("the history still says where they were")
+	}
+}
+
+func TestARefundOrReturnThatWroteAVersionSaysWhenItVoidedTheDocument(t *testing.T) {
+	tests := []struct {
+		name, resource, action, want string
+	}{
+		{"a created refund", "refunds", "refund.create", ""},
+		{"a voided refund", "refunds", "refund.void", " voided"},
+		{"a created return", "returns", "return.create", ""},
+		{"a voided return", "returns", "return.void", " voided"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			by := ledger.RecostBy{Resource: tt.resource, ResourceID: 2, Version: 3, Action: catalog.VersionAction{Name: tt.action}}
+			parts := recostSentence(document{documentKind: saleDocs, ID: 1}, by)
+			wantLen := 1
+			if tt.want != "" {
+				wantLen = 2
+			}
+			if len(parts) != wantLen || parts[0].Href == "" || (wantLen == 2 && parts[1].Text != tt.want) {
+				t.Errorf("recostSentence = %+v, want a link then %q", parts, tt.want)
+			}
+		})
+	}
+}
+
 func TestAVoidedThenRestoredDocumentSaysSoInItsHistory(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
@@ -386,8 +434,8 @@ func TestAVoidedThenRestoredDocumentSaysSoInItsHistory(t *testing.T) {
 				t.Fatalf("history lists versions %s, want 3,2,1", got)
 			}
 			for n, want := range map[int64][]string{
-				2: {"Voided by ", `<span class="font-medium">Voided</span> <time datetime="`, "Removed"},
-				3: {"Restored by ", `title="admin"`, `<span class="font-medium">Restored</span>`, "Restored</span> <span class=\"font-mono\"><bdi dir=\"auto\">LMP</bdi>", "1 line"},
+				2: {`<span class="font-semibold">Voided</span> by `, `<span class="font-medium">Voided</span> <time datetime="`, "Removed"},
+				3: {`<span class="font-semibold">Restored</span> by `, `title="admin"`, `<span class="font-medium">Restored</span>`, "Restored</span> <span class=\"font-mono\"><bdi dir=\"auto\">LMP</bdi>"},
 			} {
 				row := documentRowOf(t, history, n)
 				for _, w := range append(want, tt.path+"/"+strconv.FormatInt(n, 10)) {
@@ -400,7 +448,7 @@ func TestAVoidedThenRestoredDocumentSaysSoInItsHistory(t *testing.T) {
 				t.Error("the restore row says Changed or Voided")
 			}
 			version := s.do(t, http.MethodGet, tt.path+"/3", nil, root).Body.String()
-			for _, want := range []string{"Restored by ", `<span class="font-medium">Restored</span>`} {
+			for _, want := range []string{`<span class="font-semibold">Restored</span> by `, `<span class="font-medium">Restored</span>`} {
 				if !strings.Contains(version, want) {
 					t.Errorf("the version page is missing %q", want)
 				}
@@ -426,7 +474,7 @@ func TestASaleRecostedByARestoreSaysSoWithoutItsCost(t *testing.T) {
 			if _, err := s.purchases.Restore(t.Context(), s.actor(t), p2.ID, voided.Version); err != nil {
 				t.Fatal(err)
 			}
-			return sale.ID, fmt.Sprintf(`Re-cost by the restore of <a href="/purchases/%d/history/%d" class="link link-hover font-medium">Purchase %s</a>`,
+			return sale.ID, fmt.Sprintf(`<span class="font-semibold">Re-cost</span> by the restore of <a href="/purchases/%d/history/%d" class="link link-hover font-medium">Purchase %s</a>`,
 				p2.ID, voided.Version+1, purchaseNumber(p2.ID))
 		}, []string{"20.00", "21.14"}},
 		{"by a sale restore", func(t *testing.T, s *testSite) (int64, string) {
@@ -435,7 +483,7 @@ func TestASaleRecostedByARestoreSaysSoWithoutItsCost(t *testing.T) {
 			if _, err := s.sales.Restore(t.Context(), s.actor(t), sales[0].ID, voided.Version); err != nil {
 				t.Fatal(err)
 			}
-			return sales[2].ID, fmt.Sprintf(`Re-cost by the restore of <a href="/sales/%d/history/%d" class="link link-hover font-medium">Sale %s</a>`,
+			return sales[2].ID, fmt.Sprintf(`<span class="font-semibold">Re-cost</span> by the restore of <a href="/sales/%d/history/%d" class="link link-hover font-medium">Sale %s</a>`,
 				sales[0].ID, voided.Version+1, saleNumber(sales[0].ID))
 		}, []string{"31.71", "31.72", "21.15", "21.14"}},
 	}
@@ -461,6 +509,120 @@ func TestASaleRecostedByARestoreSaysSoWithoutItsCost(t *testing.T) {
 				if strings.Contains(body, "a change to") {
 					t.Errorf("the %s page says a change to", page)
 				}
+			}
+		})
+	}
+}
+
+// wantRecostBy checks the history page of a later sale, at its versions
+// from the newest down, for a re-cost row that names by, the action's own
+// document, each with its sentence.
+func wantRecostBy(t *testing.T, history string, versions []int64, sentences []string) {
+	t.Helper()
+	for i, n := range versions {
+		row := documentRowOf(t, history, n)
+		for _, want := range []string{sentences[i], "Cost re-calculated"} {
+			if !strings.Contains(row, want) {
+				t.Errorf("v%d's row is missing %q", n, want)
+			}
+		}
+		for _, absent := range []string{`<dt class="text-base-content/60">Refunded</dt>`, "admin", ">Session</span>"} {
+			if strings.Contains(row, absent) {
+				t.Errorf("v%d's row shows %q", n, absent)
+			}
+		}
+	}
+}
+
+func TestASaleRecostedByARefundSaysItWasRecostedByIt(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	// The later sale is dated after the refund, which brings lamps back at the
+	// first purchase's cost and so changes what the later sale cost.
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00")}})
+	parent := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 3, "15.00")}})
+	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 4, "20.00")}})
+	later := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 2, "30.00")}})
+	s.moveSaleTo(t, later.ID, time.Now().Add(time.Hour))
+	made := s.refund(t, parent.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	edited, err := s.refunds.Edit(t.Context(), s.actor(t), made.ID, made.Version, ledger.EditRefund{
+		Lines: []ledger.NewRefundLine{{SaleLineNo: 1, Quantity: 3}},
+	})
+	if err != nil {
+		t.Fatalf("edit refund %d: %v", made.ID, err)
+	}
+	if _, err := s.refunds.Void(t.Context(), s.actor(t), made.ID, edited.Version); err != nil {
+		t.Fatalf("void refund %d: %v", made.ID, err)
+	}
+
+	by := func(cause string, version int64) string {
+		return fmt.Sprintf(`<span class="font-semibold">Re-cost</span> by %s <a href="/sales/%d/refunds/%d/history/%d" class="link link-hover font-medium">Refund #%04d</a>`,
+			cause, parent.ID, made.ID, version, made.ID)
+	}
+	history := s.do(t, http.MethodGet, salePath(later.ID)+"/history", nil, root).Body.String()
+	if got := strings.Join(versionAnchors(history), ","); got != "5,4,3,2,1" {
+		t.Fatalf("history lists versions %s, want 5,4,3,2,1", got)
+	}
+	wantRecostBy(t, history, []int64{3, 4, 5}, []string{by("the creation of", 1), by("the edit of", 2), by("the void of", 3)})
+	version := s.do(t, http.MethodGet, salePath(later.ID)+"/history/5", nil, root).Body.String()
+	if want := by("the void of", 3); !strings.Contains(version, want) {
+		t.Errorf("the version page is missing %q", want)
+	}
+	if strings.Contains(history, fmt.Sprintf("/sales/%d/refunds/", later.ID)) {
+		t.Errorf("the history links to a refund of sale %d", later.ID)
+	}
+}
+
+func TestASaleRecostedByAReturnSaysItWasRecostedByIt(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	// Two earlier sales and a purchase make the IDs of the return's purchase
+	// and of the re-costed sale differ.
+	filler := s.addItem(t, catalog.NewItem{SKU: "FLR", Name: "Filler", Unit: "pcs"})
+	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(filler, 2, "1.00")}})
+	for range 2 {
+		s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(filler, 1, "2.00")}})
+	}
+	_, purchases, sale := s.recostedReturnExample(t)
+	made := s.returnGoods(t, purchases[0].ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 5})
+	if _, err := s.purchaseReturns.Void(t.Context(), s.actor(t), made.ID, made.Version); err != nil {
+		t.Fatalf("void return %d: %v", made.ID, err)
+	}
+
+	by := func(cause string, version int64) string {
+		return fmt.Sprintf(`<span class="font-semibold">Re-cost</span> by %s <a href="/purchases/%d/returns/%d/history/%d" class="link link-hover font-medium">Return #%04d</a>`,
+			cause, purchases[0].ID, made.ID, version, made.ID)
+	}
+	history := s.do(t, http.MethodGet, salePath(sale.ID)+"/history", nil, root).Body.String()
+	if got := strings.Join(versionAnchors(history), ","); got != "4,3,2,1" {
+		t.Fatalf("history lists versions %s, want 4,3,2,1", got)
+	}
+	wantRecostBy(t, history, []int64{3, 4}, []string{by("the creation of", 1), by("the void of", 2)})
+	if strings.Contains(history, fmt.Sprintf("/purchases/%d/returns/", sale.ID)) {
+		t.Errorf("the history links to a return of purchase %d", sale.ID)
+	}
+}
+
+func TestAVersionSentenceSetsItsVerbApart(t *testing.T) {
+	link := sentencePart{Text: "Purchase #0002", Href: "/purchases/2/history/2"}
+	tests := []struct {
+		name  string
+		verb  []sentencePart
+		lead  string
+		parts []sentencePart
+	}{
+		{name: "a verb then a name", verb: []sentencePart{{Text: "Edited by "}, {Text: "admin"}}, lead: "Edited", parts: []sentencePart{{Text: " by "}, {Text: "admin"}}},
+		{name: "a verb alone", verb: []sentencePart{{Text: "Created"}}, lead: "Created", parts: []sentencePart{{Text: ""}}},
+		{name: "a verb then a link", verb: []sentencePart{{Text: "Re-cost by the void of "}, link}, lead: "Re-cost", parts: []sentencePart{{Text: " by the void of "}, link}},
+		{name: "a link alone", verb: []sentencePart{link}, parts: []sentencePart{link}},
+		{name: "nothing", verb: nil, parts: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := documentRow{feedRow: feedRow{Verb: tt.verb}}.Headline()
+			if got.Lead != tt.lead || !slices.Equal(got.Parts, tt.parts) {
+				t.Errorf("Headline() = %+v, want lead %q and parts %+v", got, tt.lead, tt.parts)
 			}
 		})
 	}

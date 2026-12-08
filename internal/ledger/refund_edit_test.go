@@ -90,7 +90,7 @@ func TestEditRefundRaisesAndLowersAQuantity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Edit = %v", err)
 	}
-	wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 3, UnitPrice: 1500, LineTotal: 4500}
+	wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 3, UnitPrice: 1500, LineTotal: 4500, Version: 2}
 	if raised.Version != 2 || raised.Total != 4500 || !slices.Equal(raised.Lines, []RefundLine{wantLine}) {
 		t.Errorf("refund = %+v, want 3 units at version 2", raised)
 	}
@@ -163,7 +163,7 @@ func TestEditRefundRemovesAndAddsLines(t *testing.T) {
 		t.Fatalf("Edit = %v", err)
 	}
 	if got.Version != 2 || got.Total != 3000 || len(got.Lines) != 2 || got.Lines[0].RemovedAt.IsZero() ||
-		got.Lines[1] != (RefundLine{LineNo: 2, SaleLineNo: 2, ItemID: 2, Quantity: 2, UnitPrice: 1500, LineTotal: 3000}) {
+		got.Lines[1] != (RefundLine{LineNo: 2, SaleLineNo: 2, ItemID: 2, Quantity: 2, UnitPrice: 1500, LineTotal: 3000, Version: 2}) {
 		t.Errorf("refund = %+v, want line 1 removed and line 2 bringing back 2 of B", got)
 	}
 	if l := refundLineRow(t, d, created.ID, 1); l != (storedRefundLine{quantity: 3, cause: "edit", version: 2, isRemoved: true}) {
@@ -187,7 +187,7 @@ func TestEditRefundRemovesAndAddsLines(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Edit = %v", err)
 	}
-	if len(got.Lines) != 3 || got.Lines[2] != (RefundLine{LineNo: 3, SaleLineNo: 1, ItemID: 1, Quantity: 1, UnitPrice: 1500, LineTotal: 1500}) {
+	if len(got.Lines) != 3 || got.Lines[2] != (RefundLine{LineNo: 3, SaleLineNo: 1, ItemID: 1, Quantity: 1, UnitPrice: 1500, LineTotal: 1500, Version: 3}) {
 		t.Errorf("lines = %+v, want A added as line 3", got.Lines)
 	}
 	if l := refundLineRow(t, d, created.ID, 2); l.version != 2 {

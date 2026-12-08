@@ -56,7 +56,7 @@ func TestAVoidWithNoLaterSalesVoidsDirectly(t *testing.T) {
 		t.Fatal("the purchase is not voided")
 	}
 	body := s.do(t, http.MethodGet, purchasePath(p.ID), nil, root).Body.String()
-	want := `<span class="badge badge-error badge-soft">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format("2006-01-02T15:04:05Z07:00") + `">` + when(got.VoidedAt) + `</time>`
+	want := `<span class="font-semibold">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format("2006-01-02T15:04:05Z07:00") + `">` + when(got.VoidedAt) + `</time>`
 	if !strings.Contains(body, want) {
 		t.Errorf("the receipt does not say it was voided, and when: want %q", want)
 	}
@@ -119,8 +119,8 @@ func TestAVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Void purchase #0002 · Invend", `action="/purchases/2/void"`, `<input type="hidden" name="version" value="1">`,
-		`href="/sales/1" class="link">Sale #0001</a>`, "<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;20.00",
-		`href="/purchases/2" class="btn btn-ghost">Cancel</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+		`href="/sales/1" class="link">Sale&nbsp;#0001</a>`, "&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;20.00</span>",
+		`href="/purchases/2" class="btn btn-sm">Cancel</a>`, `name="confirm" value="1" class="btn btn-sm btn-error">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)
@@ -169,7 +169,7 @@ func TestAVoidedReceiptShowsTheLinesItHeldBeforeTheVoid(t *testing.T) {
 	wantRedirect(t, s.do(t, http.MethodPost, purchaseVoidPath(p.ID), voidForm(edited.Version), root), purchasePath(p.ID))
 	got := s.mustGetPurchase(t, p.ID)
 	body := s.do(t, http.MethodGet, purchasePath(p.ID), nil, root).Body.String()
-	badge := `<span class="badge badge-error badge-soft">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format("2006-01-02T15:04:05Z07:00") + `">` + when(got.VoidedAt) + `</time>`
+	badge := `<span class="font-semibold">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format("2006-01-02T15:04:05Z07:00") + `">` + when(got.VoidedAt) + `</time>`
 	for _, want := range []string{
 		badge, "LMP", "Desk lamp", "BLB", "Bulb",
 		`3&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">pcs</bdi></span>`,
@@ -221,8 +221,8 @@ func TestAPurchaseVoidListsItsReturnsAndVoidsThem(t *testing.T) {
 			t.Fatalf("POST = %d: %s", rec.Code, body)
 		}
 		for _, want := range []string{
-			"Void purchase #0001 · Invend", "Voiding this purchase also voids 1 return.", "Returns voided",
-			`href="/purchases/1/returns/1" class="link">Return #0001</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+			"Void purchase #0001 · Invend", "Voiding Purchase\u00a0#0001 re-costs no sale.", "Confirm voids Purchase\u00a0#0001 and its 1 return.",
+			`href="/purchases/1/returns/1" class="link">Return&nbsp;#0001</a>`, `name="confirm" value="1" class="btn btn-sm btn-error">Confirm`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the confirmation is missing %q", want)

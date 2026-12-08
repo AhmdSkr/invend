@@ -335,8 +335,8 @@ func TestTheFragmentUpdatesTheItemsBadges(t *testing.T) {
 			if !strings.Contains(body, tt.want) {
 				t.Errorf("the fragment does not carry %q: %s", tt.want, body)
 			}
-			if strings.HasSuffix(tt.want, "</div>") == strings.Contains(body, "Showing only") {
-				t.Errorf("the fragment's \"Showing only\" does not match the filter: %s", body)
+			if strings.HasSuffix(tt.want, "</div>") == strings.Contains(body, "Showing:") {
+				t.Errorf("the fragment's \"Showing:\" does not match the filter: %s", body)
 			}
 		})
 	}
@@ -350,7 +350,7 @@ func TestTheItemsBadgesEachDropOnlyTheirFilter(t *testing.T) {
 
 	body := s.do(t, http.MethodGet, "/items?q=lamp&category=Lamps&archived=include", nil, root).Body.String()
 	for _, want := range []string{
-		"Showing only",
+		"Showing:",
 		`<a href="/items?archived=include&amp;category=Lamps" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Search lamp">`,
 		`<a href="/items?archived=include&amp;q=lamp" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Category Lamps">`,
 		`<a href="/items?category=Lamps&amp;q=lamp" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Archived Included">`,
@@ -376,7 +376,7 @@ func TestAnUnfilteredItemsListHasNoBadgesRow(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
-	if !strings.Contains(body, `<div id="items-badges" class="contents"></div>`) || strings.Contains(body, "Showing only") {
+	if !strings.Contains(body, `<div id="items-badges" class="contents"></div>`) || strings.Contains(body, "Showing:") {
 		t.Errorf("an unfiltered list has a badges row: %s", body)
 	}
 }

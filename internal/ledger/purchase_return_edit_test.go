@@ -77,7 +77,7 @@ func TestEditPurchaseReturnRaisesAndLowersAQuantity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Edit = %v", err)
 	}
-	wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 5, UnitCost: 10, LineTotal: 50}
+	wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 5, UnitCost: 10, LineTotal: 50, Version: 2}
 	if raised.Version != 2 || raised.Total != 50 || !slices.Equal(raised.Lines, []PurchaseReturnLine{wantLine}) {
 		t.Errorf("return = %+v, want 5 units at version 2", raised)
 	}
@@ -155,7 +155,7 @@ func TestEditPurchaseReturnAddsAndRemovesLines(t *testing.T) {
 		t.Fatalf("Edit = %v", err)
 	}
 	if got.Version != 2 || got.Total != 3000 || len(got.Lines) != 2 ||
-		got.Lines[1] != (PurchaseReturnLine{LineNo: 2, PurchaseLineNo: 2, ItemID: 2, Quantity: 2, UnitCost: 1000, LineTotal: 2000}) {
+		got.Lines[1] != (PurchaseReturnLine{LineNo: 2, PurchaseLineNo: 2, ItemID: 2, Quantity: 2, UnitCost: 1000, LineTotal: 2000, Version: 2}) {
 		t.Errorf("return = %+v, want line 2 sending back 2 of B", got)
 	}
 	if l := returnLineRow(t, d, created.ID, 2); l != (storedReturnLine{quantity: 2, cause: "edit", version: 2}) {

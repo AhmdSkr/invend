@@ -33,7 +33,7 @@
         {{- if .You}}<span class="font-medium">You</span>{{else if .Actor.Name}}{{template "feed-name" .Actor}}{{end}}
         {{- range .Verb}}{{template "feed-part" .}}{{end -}}
       </p>
-      {{with .Note}}<p dir="auto" class="mt-1 text-sm text-base-content/80 wrap-anywhere leading-relaxed data-clamped:line-clamp-3" data-clamp>{{.}}</p>{{end}}
+      {{with .Note}}<p dir="auto" class="mt-1 text-sm text-base-content/80 wrap-anywhere whitespace-pre-wrap leading-relaxed data-clamped:line-clamp-3" data-clamp>{{.}}</p>{{end}}
       <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70">
         <span class="sm:hidden">{{template "feed-clock" .At}}</span>
         {{if .ShowVia}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">{{.Via}}</span>{{end}}

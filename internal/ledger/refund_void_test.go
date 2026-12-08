@@ -83,8 +83,8 @@ func TestVoidRefundKeepsItsLines(t *testing.T) {
 		t.Fatalf("refund = %+v, want it voided with its 2 lines", got)
 	}
 	want := []RefundLine{
-		{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 2, UnitPrice: 1500, LineTotal: 3000},
-		{LineNo: 2, SaleLineNo: 2, ItemID: 2, Quantity: 1, UnitPrice: 1500, LineTotal: 1500},
+		{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 2, UnitPrice: 1500, LineTotal: 3000, Version: 2},
+		{LineNo: 2, SaleLineNo: 2, ItemID: 2, Quantity: 1, UnitPrice: 1500, LineTotal: 1500, Version: 2},
 	}
 	for i, l := range got.Lines {
 		if l.RemovedAt.IsZero() {
@@ -97,6 +97,37 @@ func TestVoidRefundKeepsItsLines(t *testing.T) {
 	}
 	if stored := mustLoadSale(t, d, sale.ID); stored.Lines[0].Refunded != 0 || stored.Lines[1].Refunded != 0 {
 		t.Errorf("sale = %+v, want nothing refunded", stored)
+	}
+}
+
+func TestVoidRefundTellsTheLinesItsVoidRemovedByVersion(t *testing.T) {
+	d, _, r, sale := refundShop(t)
+	created := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2}, NewRefundLine{SaleLineNo: 2, Quantity: 1})
+	// The edit removes line 2, then the void removes line 1.
+	if _, err := r.Edit(t.Context(), actor, created.ID, 1, EditRefund{Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 2}}}); err != nil {
+		t.Fatalf("Edit = %v", err)
+	}
+	if _, err := r.Void(t.Context(), actor, created.ID, 2); err != nil {
+		t.Fatalf("Void = %v", err)
+	}
+	// Both removals land in the same millisecond.
+	if _, err := d.ExecContext(t.Context(), "DROP TRIGGER refund_lines_version_must_rise"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(t.Context(), "UPDATE refund_lines SET removed_at = (SELECT voided_at FROM refunds WHERE id = ?) WHERE refund_id = ?", created.ID, created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := r.Get(t.Context(), created.ID)
+	if err != nil {
+		t.Fatalf("Get = %v", err)
+	}
+	if len(got.Lines) != 2 || !got.Lines[0].RemovedAt.Equal(got.Lines[1].RemovedAt) {
+		t.Fatalf("lines = %+v, want 2 removed at the same time", got.Lines)
+	}
+	if got.Version != 3 || got.Lines[0].Version != 3 || got.Lines[1].Version != 2 {
+		t.Errorf("refund at version %d, lines at %d and %d, want the void at 3 and line 1 removed by it, line 2 by the edit at 2",
+			got.Version, got.Lines[0].Version, got.Lines[1].Version)
 	}
 }
 

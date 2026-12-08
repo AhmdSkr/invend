@@ -41,9 +41,9 @@ func TestGetReturnsThePurchaseReturnItsTotalAndWhoMadeIt(t *testing.T) {
 		t.Errorf("made by %d %q, want 2 alice", got.MadeByID, got.MadeByName)
 	}
 	want := []PurchaseReturnLine{
-		{LineNo: 1, PurchaseLineNo: 2, ItemID: 2, Quantity: 3, UnitCost: 250, LineTotal: 750},
-		{LineNo: 2, PurchaseLineNo: 1, ItemID: 1, Quantity: 2, UnitCost: 1000, LineTotal: 2000},
-		{LineNo: 3, PurchaseLineNo: 3, ItemID: 3, Quantity: 1, UnitCost: 125, LineTotal: 125, RemovedAt: got.Lines[2].RemovedAt},
+		{LineNo: 1, PurchaseLineNo: 2, ItemID: 2, Quantity: 3, UnitCost: 250, LineTotal: 750, Version: 1},
+		{LineNo: 2, PurchaseLineNo: 1, ItemID: 1, Quantity: 2, UnitCost: 1000, LineTotal: 2000, Version: 1},
+		{LineNo: 3, PurchaseLineNo: 3, ItemID: 3, Quantity: 1, UnitCost: 125, LineTotal: 125, Version: 2, RemovedAt: got.Lines[2].RemovedAt},
 	}
 	if !slices.Equal(got.Lines, want) {
 		t.Errorf("lines = %+v, want %+v", got.Lines, want)

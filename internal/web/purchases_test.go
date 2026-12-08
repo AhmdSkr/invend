@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,7 @@ func (s *testSite) getPurchasesHTMX(t *testing.T, target, token string) *httptes
 // listed finds the IDs of the purchases a list shows, in order.
 func listed(body string) []string {
 	var ids []string
-	for _, m := range regexp.MustCompile(`<a href="/purchases/(\d+)" class="link`).FindAllStringSubmatch(body, -1) {
+	for _, m := range regexp.MustCompile(`<td class="whitespace-nowrap"><div class="flex items-center gap-2"><a href="/purchases/(\d+)" class="link`).FindAllStringSubmatch(body, -1) {
 		ids = append(ids, m[1])
 	}
 	return ids
@@ -128,7 +129,7 @@ func TestThePurchasesListShowsPurchasesNewestFirstAndPages(t *testing.T) {
 	if len(ids) != 20 || ids[0] != "22" || ids[19] != "3" {
 		t.Errorf("first page lists %v, want 22 down to 3", ids)
 	}
-	for _, want := range []string{"Showing 1–20 of 22", `href="/purchases/new"`, `name="q"`, ">#0022</a>", "<bdi>$</bdi>&nbsp;3.00", `tabular-nums">1</td>`, "Total (USD)"} {
+	for _, want := range []string{"Showing 1–20 of 22", `href="/purchases/new"`, `name="q"`, ">Purchase&nbsp;#0022</a>", "<bdi>$</bdi>&nbsp;3.00", `tabular-nums">1</td>`, "Total (USD)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("first page is missing %q", want)
 		}
@@ -242,7 +243,7 @@ func TestThePurchasesListSearchesAndFilters(t *testing.T) {
 		}.Encode(), nil, root).Body.String()
 		for _, want := range []string{
 			`name="q" value="acme"`, `name="item" value="LMP-1"`, `name="from" value="2026-03-01"`, `name="to" value="2026-03-09"`,
-			`<option value="` + userID + `" selected>clerk</option>`, `name="voided" value="include" checked`, "Showing only",
+			`<option value="` + userID + `" selected>clerk</option>`, `name="voided" value="include" checked`, "Showing:",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the page is missing %q", want)
@@ -260,7 +261,7 @@ func TestAVoidedPurchaseIsStruckThrough(t *testing.T) {
 	s.void(t, voided.ID)
 
 	body := s.do(t, http.MethodGet, "/purchases?voided=include", nil, root).Body.String()
-	rows := regexp.MustCompile(`(?s)<tr class="row-hover">.*?</tr>`).FindAllString(body, -1)
+	rows := regexp.MustCompile(`(?s)<tr class="row-hover[^"]*">.*?</tr>`).FindAllString(body, -1)
 	if len(rows) != 2 {
 		t.Fatalf("%d rows, want 2", len(rows))
 	}
@@ -269,7 +270,7 @@ func TestAVoidedPurchaseIsStruckThrough(t *testing.T) {
 		if got := strings.Contains(row, "line-through"); got != isVoided {
 			t.Errorf("struck through = %v, want %v: %s", got, isVoided, row)
 		}
-		if got := strings.Contains(row, "(voided)"); got != isVoided {
+		if got := strings.Contains(row, ">Voided</span>"); got != isVoided {
 			t.Errorf("says voided = %v, want %v", got, isVoided)
 		}
 	}
@@ -347,11 +348,11 @@ func TestAnUnfilteredPurchasesListHasNoBadgesRow(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
-	if !strings.Contains(body, `<div id="purchases-badges" class="contents"></div>`) || strings.Contains(body, "Showing only") {
+	if !strings.Contains(body, `<div id="purchases-badges" class="contents"></div>`) || strings.Contains(body, "Showing:") {
 		t.Errorf("an unfiltered list has a badges row: %s", body)
 	}
 	body = s.do(t, http.MethodGet, "/purchases?q=acme", nil, root).Body.String()
-	if !strings.Contains(body, "Showing only") || !strings.Contains(body, `<a href="/purchases" class="btn btn-ghost btn-xs">Clear all</a>`) {
+	if !strings.Contains(body, "Showing:") || !strings.Contains(body, `<a href="/purchases" class="btn btn-ghost btn-xs">Clear all</a>`) {
 		t.Errorf("a filtered list has no badges row: %s", body)
 	}
 }
@@ -429,9 +430,9 @@ func TestThePurchasesBadgesEachDropOnlyTheirFilter(t *testing.T) {
 	}
 	body := s.do(t, http.MethodGet, "/purchases?"+all.Encode(), nil, root).Body.String()
 	for _, want := range []string{
-		"Showing only",
+		"Showing:",
 		badge("q", "Search", "acme"), badge("item", "Item", "LMP-1"), badge("made_by", "Made by", "clerk"),
-		badge("from", "From", "2026-03-01"), badge("to", "To", "2026-03-09"), badge("voided", "Voided", "Included"),
+		badge("from", "From", "2026-03-01"), badge("to", "To", "2026-03-09"), badge("voided", "Voided", "included"),
 		`<a href="/purchases" class="btn btn-ghost btn-xs">Clear all</a>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -475,8 +476,8 @@ func TestTheFragmentUpdatesThePurchasesBadges(t *testing.T) {
 			if !strings.Contains(body, open) {
 				t.Fatalf("the fragment does not carry the badges holder: %s", body)
 			}
-			if tt.filtered != strings.Contains(body, "Showing only") {
-				t.Errorf("\"Showing only\" shown = %v, want %v", !tt.filtered, tt.filtered)
+			if tt.filtered != strings.Contains(body, "Showing:") {
+				t.Errorf("\"Showing:\" shown = %v, want %v", !tt.filtered, tt.filtered)
 			}
 			if !tt.filtered && !strings.Contains(body, open+`</div>`) {
 				t.Errorf("the holder is not empty: %s", body)
@@ -509,8 +510,8 @@ func TestTheReceiptShowsThePurchase(t *testing.T) {
 		// The brand is kept for paper; the screen shows the bare number.
 		`<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
 		fmt.Sprintf(`<span class="sr-only print:not-sr-only">Purchase </span>#%04d</p>`, made.ID),
-		fmt.Sprintf(`aria-label="Purchase #%04d"`, made.ID), fmt.Sprintf("<li>#%04d</li>", made.ID),
-		`<button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4"><svg `,
+		fmt.Sprintf(`aria-label="Purchase #%04d"`, made.ID), fmt.Sprintf("<li>Purchase #%04d</li>", made.ID),
+		`id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5"><span class="block size-4 shrink-0"><svg `,
 		fmt.Sprintf("<title>Purchase #%04d · Invend</title>", made.ID),
 		"Acme", "INV-100", "Delivered late", ">clerk</bdi>", `<time datetime="`,
 		"LMP-1", "Floor lamp", "BLB", "Bulb",
@@ -521,13 +522,10 @@ func TestTheReceiptShowsThePurchase(t *testing.T) {
 			t.Errorf("the receipt is missing %q", want)
 		}
 	}
-	// The Print button sits in the card header, with the printer icon, the
-	// last of the header's buttons.
-	head, _, _ := strings.Cut(body, "</header>")
-	_, btn, _ := strings.Cut(head, `<button type="button" id="receipt-print"`)
-	rest := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(btn), "</div>"))
-	if !strings.Contains(btn, `<path d="M6.72 13.829`) || !strings.HasSuffix(rest, "</svg>\n</span>Print</button>") {
-		t.Errorf("the Print button is not in the header with the printer icon: %q", btn)
+	// The Print button leads the header's buttons, with the printer icon.
+	_, btn, _ := strings.Cut(body, `<button type="button" id="receipt-print"`)
+	if i := strings.Index(btn, "Print</button>"); i < 0 || !strings.Contains(btn[:i], `<path d="M6.72 13.829`) {
+		t.Errorf("the Print button is not in the header with the printer icon: %.300q", btn)
 	}
 	if strings.Contains(body, "Desk lamp") {
 		t.Error("the receipt shows the item's old name")
@@ -805,6 +803,8 @@ func TestEveryTextOnTheReceiptWrapsAnywhere(t *testing.T) {
 	holder := regexp.MustCompile(`<(?:td|dd|span)[^>]* class="([^"]*)"[^>]*>(?:<bdi dir="auto">)?$`)
 	classesOf := func(t *testing.T, body, text string) []string {
 		t.Helper()
+		// The paper layout is the one that carries the print classes.
+		_, body, _ = strings.Cut(body, `<article class="receipt card`)
 		i := strings.Index(body, text)
 		if i < 0 {
 			t.Fatalf("the receipt does not show %.10s…", text)
@@ -861,5 +861,55 @@ func TestEveryTextOnTheReceiptWrapsAnywhere(t *testing.T) {
 	narrow, _, _ = strings.Cut(narrow, "@media screen and (min-width:40rem)")
 	if cells := regexp.MustCompile(`\.receipt-lines tbody :is\(td,th\)\{([^}]*)\}`).FindStringSubmatch(narrow); cells == nil || !strings.Contains(cells[1], "min-width:0") {
 		t.Errorf("a cell of the narrow layout cannot shrink: %v", cells)
+	}
+}
+
+func TestThePurchasesListSaysLiveOrVoidedAndWhatWasReturned(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	plain := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 1, "5.00")}})
+	part := s.buy(t, s.actor(t), ledger.NewPurchase{Supplier: "Acme", Lines: []ledger.NewLine{line(item, 3, "10.00")}})
+	s.returnGoods(t, part.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+	full := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 2, "10.00")}})
+	s.returnGoods(t, full.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+	gone := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(item, 4, "2.50")}})
+	if _, err := s.purchases.Void(t.Context(), s.actor(t), gone.ID, gone.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	row := func(body string, id int64) string {
+		t.Helper()
+		_, rest, found := strings.Cut(body, `<td class="whitespace-nowrap"><div class="flex items-center gap-2"><a href="/purchases/`+strconv.FormatInt(id, 10)+`"`)
+		if !found {
+			t.Fatalf("purchase %d is not listed", id)
+		}
+		row, _, _ := strings.Cut(rest, "</tr>")
+		return row
+	}
+	body := s.do(t, http.MethodGet, "/purchases?voided=include", nil, root).Body.String()
+	for name, c := range map[string]struct {
+		id          int64
+		want, avoid []string
+	}{
+		"a live purchase":                     {plain.ID, []string{">Live</span>", "<bdi>$</bdi>&nbsp;5.00"}, []string{"Voided", "returned", "Fully"}},
+		"a part returned purchase":            {part.ID, []string{">Live</span>", "<bdi>$</bdi>&nbsp;30.00", "&minus;&nbsp;<bdi>$</bdi>&nbsp;10.00 returned"}, []string{"Voided", "Fully returned"}},
+		"a fully returned purchase":           {full.ID, []string{">Live</span>", ">Fully returned</span>", "&minus;&nbsp;<bdi>$</bdi>&nbsp;20.00 returned"}, []string{"Voided"}},
+		"a voided purchase keeps its amounts": {gone.ID, []string{">Voided</span>", "line-through", `tabular-nums">1</td>`, `<div class="line-through"><bdi>$</bdi>&nbsp;10.00</div>`}, []string{">Live</span>"}},
+	} {
+		got := row(body, c.id)
+		for _, want := range c.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: the row is missing %q in %q", name, want, got)
+			}
+		}
+		for _, avoid := range c.avoid {
+			if strings.Contains(got, avoid) {
+				t.Errorf("%s: the row has %q", name, avoid)
+			}
+		}
+	}
+	if !strings.Contains(body, `<ul class="divide-y divide-base-300 md:hidden">`) {
+		t.Error("the list has no stacked rows for a phone")
 	}
 }

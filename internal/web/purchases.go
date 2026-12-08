@@ -149,7 +149,7 @@ func (f purchaseFilter) badges(path string, users []choice) []filterBadge {
 		add("to", "To", f.To)
 	}
 	if f.IncludeVoided {
-		add("voided", "Voided", "Included")
+		add("voided", "Voided", "included")
 	}
 	return out
 }
@@ -161,14 +161,16 @@ func (p purchasesPage) BadgeRow() filterBadges {
 
 // purchasePage is the receipt of one purchase. Returns are the returns made of
 // it, voided ones included. VoidedReturns are the IDs of those its void voided
-// with it. Is58 says it is laid out for 58 mm paper rather than 80 mm. Toasts
-// say why a change to it was refused.
+// with it. ReturnLines are the lines each return holds, by the return's ID.
+// Is58 says it is laid out for 58 mm paper rather than 80 mm. Toasts say why
+// a change to it was refused.
 type purchasePage struct {
 	viewer
 	prices
 	Purchase      ledger.Purchase
 	Returns       []ledger.PurchaseReturnRow
 	VoidedReturns []int64
+	ReturnLines   map[int64][]purchaseReturnLine
 	Is58          bool
 	Toasts        []toast
 }
@@ -180,26 +182,35 @@ func (purchasePage) Section() string      { return "purchases" }
 // IsVoided says the purchase was voided.
 func (p purchasePage) IsVoided() bool { return !p.Purchase.VoidedAt.IsZero() }
 
+// Crumbs are the trail above the receipt.
+func (p purchasePage) Crumbs() []docCrumb {
+	return []docCrumb{{Label: "Purchases", Href: purchasesPath}, {Label: "Purchase " + purchaseNumber(p.Purchase.ID)}}
+}
+
 // Receipt is the live receipt, as the receipt partial draws it.
 func (p purchasePage) Receipt() purchaseReceipt {
-	return purchaseReceipt{prices: p.prices, Purchase: p.Purchase, Returns: p.Returns, VoidedReturns: p.VoidedReturns}
+	return purchaseReceipt{prices: p.prices, Purchase: p.Purchase, Returns: p.Returns, VoidedReturns: p.VoidedReturns, ReturnLines: p.ReturnLines}
 }
 
 // purchaseReceipt is a purchase's receipt as the receipt partial draws it.
 // Version is the past version it shows, 0 for the live receipt, which alone
 // leads to the history and offers changes. Returns are the purchase's returns,
-// listed on the live receipt, and VoidedReturns the IDs of those its void
-// voided with it.
+// listed on the live receipt, VoidedReturns the IDs of those its void voided
+// with it and ReturnLines the lines each return holds, by the return's ID.
 type purchaseReceipt struct {
 	prices
 	Purchase      ledger.Purchase
 	Returns       []ledger.PurchaseReturnRow
 	VoidedReturns []int64
+	ReturnLines   map[int64][]purchaseReturnLine
 	Version       int64
 }
 
 // IsLive says this is the live receipt rather than a past version's.
 func (p purchaseReceipt) IsLive() bool { return p.Version == 0 }
+
+// IsVoided says the purchase was voided.
+func (p purchaseReceipt) IsVoided() bool { return !p.Purchase.VoidedAt.IsZero() }
 
 // Lines are the lines the receipt shows, in line order: the lines not
 // removed, or for a voided purchase the lines the void removed, which are
@@ -272,6 +283,95 @@ func (purchaseReceipt) ReturnPath(row ledger.PurchaseReturnRow) string {
 
 func (purchaseReceipt) ReturnNumber(row ledger.PurchaseReturnRow) string {
 	return "Return " + returnNumber(row.ID)
+}
+
+// canReturn says some unit of the purchase's lines is left to return.
+func (p purchaseReceipt) canReturn() bool {
+	return slices.ContainsFunc(p.Lines(), func(l ledger.Line) bool { return l.Returned < l.Quantity })
+}
+
+// DocHeader is the heading of the receipt's screen layout. The live receipt
+// leads to the history and offers Edit, Void or Restore; a past version
+// offers Print alone.
+func (p purchaseReceipt) DocHeader() docHeader {
+	pur := p.Purchase
+	actions := docActions{PrintID: "receipt-print"}
+	if p.IsLive() {
+		isLive := !p.IsVoided()
+		actions = docActions{
+			Base: purchasePath(pur.ID), PrintID: "receipt-print", CanEdit: isLive, CanVoid: isLive,
+			CanRestore: !isLive, HasHistory: true, VoidDialog: "confirm-void", RestoreDialog: "confirm-restore",
+		}
+	}
+	return docHeader{
+		Kind: "Purchase", Number: purchaseNumber(pur.ID), At: pur.CreatedAt, MadeBy: pur.MadeByName,
+		IsVoided: p.IsVoided(), VoidedAt: p.Purchase.VoidedAt, Version: p.Version, Actions: &actions,
+	}
+}
+
+// DocBanner is the notice of a voided purchase: when and by whom, and which
+// of its returns the void took with it.
+func (p purchaseReceipt) DocBanner() docBanner {
+	b := docBanner{Noun: "purchase", VoidedAt: p.Purchase.VoidedAt, VoidedBy: p.Purchase.VoidedByName}
+	switch len(p.VoidedReturns) {
+	case 0:
+	case 1:
+		b.Extra = "Return " + returnNumber(p.VoidedReturns[0]) + " was voided with it."
+	default:
+		b.Extra = "Its " + strconv.Itoa(len(p.VoidedReturns)) + " returns were voided with it."
+	}
+	return b
+}
+
+// DocNotes are the supplier, reference and note of the purchase.
+func (p purchaseReceipt) DocNotes() docNotes {
+	pur := p.Purchase
+	return docNotes{Party: "Supplier", Name: pur.Supplier, Reference: pur.Reference, Note: pur.Note}
+}
+
+// DocLines are the lines the receipt shows, muted when the purchase is voided.
+func (p purchaseReceipt) DocLines() docLines {
+	lines := p.Lines()
+	rows := make([]docLineRow, 0, len(lines))
+	for _, l := range lines {
+		rows = append(rows, docLineRow{
+			Name: l.ItemName, SKU: l.ItemSKU, Unit: l.ItemUnit, Price: p.Money(l.UnitCost),
+			Quantity: l.Quantity, Back: l.Returned, Net: p.NetUnits(l), Amount: p.LineCost(l),
+			IsAllBack: l.Returned > 0 && l.Returned >= l.Quantity,
+		})
+	}
+	return docLines{Purchase: true, HasBack: p.HasReturns(), Muted: p.IsVoided(), Currency: p.CurrencyCode(), Rows: rows}
+}
+
+// DocSummary is the card of totals under the lines.
+func (p purchaseReceipt) DocSummary() docSummary {
+	return docSummary{
+		Purchase: true, HasBack: p.HasReturns(), Muted: p.IsVoided(), Currency: p.CurrencyCode(),
+		Total: p.Total(), Back: p.Returned(), Net: p.Net(),
+	}
+}
+
+// DocRelated is the table of the purchase's returns, each with the lines it
+// holds. The button shows while the purchase is live with units left to
+// return. A return the purchase's void took says it was voided with the
+// purchase; one voided earlier on its own says only Voided.
+func (p purchaseReceipt) DocRelated() docRelated {
+	rows := make([]docRelatedRow, 0, len(p.Returns))
+	for _, r := range p.Returns {
+		lines := make([]docRelatedLine, 0, len(p.ReturnLines[r.ID]))
+		for _, l := range p.ReturnLines[r.ID] {
+			lines = append(lines, docRelatedLine{Name: l.Name, Unit: l.Unit, Quantity: l.Quantity})
+		}
+		rows = append(rows, docRelatedRow{
+			Number: returnNumber(r.ID), Href: purchaseReturnPath(r.PurchaseID, r.ID), At: r.CreatedAt,
+			Amount: p.Money(r.Total), IsVoided: !r.VoidedAt.IsZero(), Lines: lines,
+			IsVoidedWithParent: p.IsVoided() && slices.Contains(p.VoidedReturns, r.ID),
+		})
+	}
+	return docRelated{
+		Purchase: true, CanAdd: p.canReturn() && !p.IsVoided(), ParentVoided: p.IsVoided(),
+		NewHref: newPurchaseReturnPath(p.Purchase.ID), Currency: p.CurrencyCode(), Rows: rows,
+	}
 }
 
 // liveLines are the lines of p not removed, in line order.
@@ -463,6 +563,10 @@ func (s *site) showPurchase(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if p.ReturnLines, err = s.heldPurchaseReturnLines(r.Context(), purchase, p.Returns); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !purchase.VoidedAt.IsZero() {
 		if p.VoidedReturns, err = s.purchases.ReturnsVoidedWithPurchase(r.Context(), id); err != nil {
 			s.fail(w, r, err)
@@ -474,6 +578,20 @@ func (s *site) showPurchase(w http.ResponseWriter, r *http.Request) {
 		p.Toasts = []toast{{Text: re.message, Parts: re.parts, IsError: true}}
 	}
 	s.show(w, r, http.StatusOK, p)
+}
+
+// heldPurchaseReturnLines reads the lines each of the purchase's returns
+// holds, by the return's ID, as the return's own page shows them.
+func (s *site) heldPurchaseReturnLines(ctx context.Context, purchase ledger.Purchase, returns []ledger.PurchaseReturnRow) (map[int64][]purchaseReturnLine, error) {
+	stored, err := s.purchaseReturns.LinesOfPurchase(ctx, purchase.ID)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[int64][]purchaseReturnLine, len(returns))
+	for _, row := range returns {
+		held[row.ID], _ = heldLinesOfReturn(stored[row.ID], !row.VoidedAt.IsZero(), row.Version, purchase)
+	}
+	return held, nil
 }
 
 // purchaseID reads the purchase ID in the path, answering 404 for one that

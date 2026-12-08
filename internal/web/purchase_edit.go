@@ -72,6 +72,10 @@ type purchaseConfirmPage struct {
 	Items      []ledger.PreviewItem
 	Refunds    []int64
 	Returns    []int64
+	// Header names the document the change is to, and RelatedRows are the
+	// refunds or returns a void or restore of it voids or restores too.
+	Header      docHeader
+	RelatedRows []docRelatedRow
 }
 
 func (purchaseConfirmPage) templateName() string { return "purchase-confirm" }
@@ -136,7 +140,7 @@ func (p purchaseConfirmPage) Crumb() string {
 	if p.SaleID != 0 {
 		return "Sale " + saleNumber(p.SaleID)
 	}
-	return purchaseNumber(p.PurchaseID)
+	return "Purchase " + purchaseNumber(p.PurchaseID)
 }
 
 func (p purchaseConfirmPage) Title() string {
@@ -165,22 +169,6 @@ func (p purchaseConfirmPage) Title() string {
 	return "Edit " + p.Noun() + " " + number
 }
 
-// From and To are the places in AllSales, 1-based, of the first and last
-// sale shown.
-func (p purchaseConfirmPage) From() int { return (p.Page-1)*tablePageSize + 1 }
-func (p purchaseConfirmPage) To() int   { return (p.Page-1)*tablePageSize + len(p.Sales) }
-
-// PrevPage and NextPage are the pages before and after the one shown, 0
-// where there is none.
-func (p purchaseConfirmPage) PrevPage() int { return max(p.Page-1, 0) }
-
-func (p purchaseConfirmPage) NextPage() int {
-	if p.Page >= p.Pages {
-		return 0
-	}
-	return p.Page + 1
-}
-
 // Average is the average cost of stock as shown, nil when it holds none.
 func (p purchaseConfirmPage) Average(stock costing.Stock) *shownPrice {
 	average, ok := costing.Average(stock)
@@ -189,25 +177,6 @@ func (p purchaseConfirmPage) Average(stock costing.Stock) *shownPrice {
 	}
 	return p.Money(average)
 }
-
-// SalePath and SaleNumber link a sale and name it as its receipt does.
-func (purchaseConfirmPage) SalePath(id int64) string   { return salePath(id) }
-func (purchaseConfirmPage) SaleNumber(id int64) string { return saleNumber(id) }
-
-// RefundPath and RefundNumber link a refund the change voids or restores with
-// its sale, and name it.
-func (p purchaseConfirmPage) RefundPath(id int64) string { return refundPath(p.SaleID, id) }
-func (purchaseConfirmPage) RefundNumber(id int64) string { return refundNumber(id) }
-
-// PurchasePath and PurchaseNumber link the purchase a return the change is to
-// belongs to, or whose returns a void or restore of it voids or restores too,
-// and name it.
-func (p purchaseConfirmPage) PurchasePath() string   { return purchasePath(p.PurchaseID) }
-func (p purchaseConfirmPage) PurchaseNumber() string { return purchaseNumber(p.PurchaseID) }
-
-// ReturnPath and ReturnNumber link a return of the purchase and name it.
-func (p purchaseConfirmPage) ReturnPath(id int64) string { return purchaseReturnPath(p.PurchaseID, id) }
-func (purchaseConfirmPage) ReturnNumber(id int64) string { return returnNumber(id) }
 
 // editPurchaseForm shows the purchase's cart and fields to change, with the
 // version they were read at. A voided purchase can't be edited, so its
@@ -354,6 +323,10 @@ func (s *site) confirmPurchaseChange(w http.ResponseWriter, r *http.Request, p p
 	p.Items = preview.Items
 	p.Refunds = preview.Refunds
 	p.Returns = preview.Returns
+	if err := s.fillConfirmDocument(r.Context(), &p); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.show(w, r, http.StatusOK, p)
 }
 

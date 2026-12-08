@@ -336,6 +336,59 @@ func TestCartSelectsTheFirstOptionOfAListShown(t *testing.T) {
 	}
 }
 
+// The arrow keys of the cart's list pass over an archived item, which is shown
+// but cannot be chosen.
+func TestCartStepsOverArchivedItems(t *testing.T) {
+	type item struct {
+		IsArchived bool `json:"isArchived"`
+	}
+	list := []item{{false}, {true}, {false}, {true}}
+	cases := []struct {
+		name  string
+		items []item
+		from  int
+		step  int
+		want  int
+	}{
+		{"down from none", list, -1, 1, 0},
+		{"down skips an archived item", list, 0, 1, 2},
+		{"down wraps past the archived end", list, 2, 1, 0},
+		{"up from none", list, -1, -1, 2},
+		{"up skips an archived item", list, 2, -1, 0},
+		{"up wraps", list, 0, -1, 2},
+		{"all archived", []item{{true}, {true}}, -1, 1, -1},
+		{"none shown", []item{}, -1, 1, -1},
+	}
+	jobs := make([]cartJob, len(cases))
+	for i, c := range cases {
+		jobs[i] = cartJob{"nextSelectable", []any{c.items, c.from, c.step}}
+	}
+	for i, raw := range runCart(t, jobs) {
+		var got int
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got != cases[i].want {
+			t.Errorf("%s: nextSelectable = %d, want %d", cases[i].name, got, cases[i].want)
+		}
+	}
+}
+
+// An archived result is an option marked aria-disabled with the word Archived,
+// and neither a click, Enter nor a scan adds it.
+func TestACartResultOfAnArchivedItemCannotBeChosen(t *testing.T) {
+	js := string(embeddedFile(t, "cart.js"))
+	for _, want := range []string{
+		`a.setAttribute("aria-disabled", "true")`, `a.setAttribute("data-archived", "")`, `el("span", "badge badge-ghost badge-sm shrink-0", "Archived")`,
+		"isArchived: o.archived === true", "if (item.isArchived) return;", "nextSelectable(shown, active, step)",
+		"if (!item.isArchived) setActive(i)", "is archived and can't be added",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("cart.js is missing %s", want)
+		}
+	}
+}
+
 // The cart writes a cost as the receipt does: the symbol, a no-break space and
 // the grouped amount.
 func TestCartWritesMoneyAsTheReceiptDoes(t *testing.T) {
@@ -679,13 +732,14 @@ func TestCartChecksAHeaderFieldAsTheServerDoes(t *testing.T) {
 	fields := []struct {
 		mode, field, label string
 		limit              int
+		allowsLines        bool
 	}{
-		{"purchase", "supplier", "a supplier", 200},
-		{"sale", "client", "a client", 200},
-		{"purchase", "reference", "a reference", 100},
-		{"sale", "reference", "a reference", 100},
-		{"purchase", "note", "a note", 500},
-		{"sale", "note", "a note", 500},
+		{"purchase", "supplier", "a supplier", 200, false},
+		{"sale", "client", "a client", 200, false},
+		{"purchase", "reference", "a reference", 100, false},
+		{"sale", "reference", "a reference", 100, false},
+		{"purchase", "note", "a note", 500, true},
+		{"sale", "note", "a note", 500, true},
 	}
 	for _, f := range fields {
 		t.Run(f.mode+" "+f.field, func(t *testing.T) {
@@ -695,6 +749,7 @@ func TestCartChecksAHeaderFieldAsTheServerDoes(t *testing.T) {
 				"  " + strings.Repeat("a", f.limit) + string(rune(0xa0)) + "\t", strings.Repeat(" ", f.limit+5), "\u0085" + strings.Repeat("a", f.limit),
 				"a\x00b", "a\tb", "a\nb", "a\rb", "a\x7fb", "a\u0085b", "a\u009fb", "a" + string(rune(0xa0)) + "b", "a" + string(rune(0x200b)) + "b", "\nabc\n",
 				strings.Repeat("a", f.limit+1) + "\x00", strings.Repeat("a", f.limit-1) + "\x00",
+				strings.Repeat("a\r\n", f.limit/2), strings.Repeat("a\r\n", f.limit/2+1), "a\r\n\tb",
 			}
 			jobs := make([]cartJob, len(texts))
 			for i, text := range texts {
@@ -702,7 +757,7 @@ func TestCartChecksAHeaderFieldAsTheServerDoes(t *testing.T) {
 			}
 			for i, raw := range runCart(t, jobs) {
 				want := []string{}
-				if _, err := fieldcheck.Text(texts[i], fieldcheck.Rule{Label: f.label, MaxLen: f.limit}); err != nil {
+				if _, err := fieldcheck.Text(texts[i], fieldcheck.Rule{Label: f.label, MaxLen: f.limit, AllowsLines: f.allowsLines}); err != nil {
 					want = append(want, sentence(err.Error()))
 				}
 				got := failuresOf(t, raw)

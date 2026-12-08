@@ -2,10 +2,12 @@
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}
 {{define "content"}}
 {{/* The confirmation step of a change to a purchase or a sale that re-costs later
-     sales, an edit, a void, a restore, a new refund or a new return: the sales it re-costs, each linked to its receipt with its cost
-     now and after, a page at a time, and the average cost of each item whose
-     stock it changes, now and after ("none" with no stock). This is the only
-     page that shows a sale's cost.
+     sales or voids or restores refunds or returns with it: an edit, a void, a
+     restore, a new refund or a new return. It names the document, warns what
+     the change does in order, lists the refunds or returns that go with it,
+     the sales it re-costs (each with its cost now and after, a page at a time)
+     and the average cost of each item whose stock it changes ("none" with no
+     stock). This is the only page that shows a sale's cost.
 
      Everything is one form holding, hidden, the form the change was asked
      with. Its buttons send that form again, each adding its own name: page
@@ -14,124 +16,15 @@
      receipt, as it has no form to go back to. Nothing here is a field, so
      Enter sends nothing. */}}
 <div class="mx-auto w-full max-w-3xl">
-<div class="breadcrumbs text-sm mb-5">
-  <ul>
-    <li><a href="{{.ListPath}}">{{.ListLabel}}</a></li>
-    {{if .RefundID}}<li><a href="{{.SalePath .SaleID}}">Sale {{.SaleNumber .SaleID}}</a></li>{{end}}
-    {{if .ReturnID}}<li><a href="{{.PurchasePath}}">Purchase {{.PurchaseNumber}}</a></li>{{end}}
-    <li><a href="{{.DocPath}}">{{.Crumb}}</a></li>
-    <li>{{if .IsRestore}}Restore{{else if .IsVoid}}Void{{else if .IsRefund}}Refund{{else if .IsReturn}}Return{{else}}Edit{{end}}</li>
-  </ul>
-</div>
-
-<form method="post" action="{{.Action}}" class="flex flex-col gap-4">
-  {{range .Sent}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-  <div role="alert" class="alert alert-warning">
-    <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
-    <span>{{if .AllSales}}{{if .IsRestore}}Restoring this {{.Noun}}{{else if .IsVoid}}Voiding this {{.Noun}}{{else if .IsRefund}}Saving this refund{{else if .IsReturn}}Saving this return{{else}}Saving this edit{{end}} re-costs {{if eq .AllSales 1}}1 later sale{{else}}{{.AllSales}} later sales{{end}}. Check the new costs, then confirm.{{else if .Returns}}{{if .IsRestore}}Restoring{{else}}Voiding{{end}} this {{.Noun}} also {{if .IsRestore}}restores{{else}}voids{{end}} {{if eq (len .Returns) 1}}1 return{{else}}{{len .Returns}} returns{{end}}. Check them, then confirm.{{else}}{{if .IsRestore}}Restoring{{else}}Voiding{{end}} this {{.Noun}} also {{if .IsRestore}}restores{{else}}voids{{end}} {{if eq (len .Refunds) 1}}1 refund{{else}}{{len .Refunds}} refunds{{end}}. Check them, then confirm.{{end}}</span>
-  </div>
-
-  {{if .Returns}}
-  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-returns-title">
-    <div class="p-4 border-b border-base-300">
-      <h2 id="confirm-returns-title" class="font-semibold">Returns {{if .IsRestore}}restored{{else}}voided{{end}}</h2>
-    </div>
-    <ul>
-      {{range .Returns}}
-      <li class="p-4 border-b border-base-300" data-confirm-return><a href="{{$.ReturnPath .}}" class="link">Return {{$.ReturnNumber .}}</a></li>
-      {{end}}
-    </ul>
-  </section>
-  {{end}}
-
-  {{if .Refunds}}
-  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-refunds-title">
-    <div class="p-4 border-b border-base-300">
-      <h2 id="confirm-refunds-title" class="font-semibold">Refunds {{if .IsRestore}}restored{{else}}voided{{end}}</h2>
-    </div>
-    <ul>
-      {{range .Refunds}}
-      <li class="p-4 border-b border-base-300" data-confirm-refund><a href="{{$.RefundPath .}}" class="link">Refund {{$.RefundNumber .}}</a></li>
-      {{end}}
-    </ul>
-  </section>
-  {{end}}
-
-  {{if .AllSales}}
-  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-sales-title">
-    <div class="p-4 border-b border-base-300">
-      <h2 id="confirm-sales-title" class="font-semibold">Sales re-costed</h2>
-    </div>
-    <div class="overflow-x-auto">
-      <table class="table">
-        <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
-          <tr>
-            <th class="max-sm:px-3">Sale</th>
-            <th class="max-sm:px-3">Date</th>
-            <th class="max-sm:px-3 text-right">Cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{range .Sales}}
-          <tr data-confirm-sale>
-            <td class="max-sm:px-3"><a href="{{$.SalePath .SaleID}}" class="link">Sale {{$.SaleNumber .SaleID}}</a></td>
-            <td class="max-sm:px-3 whitespace-normal"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
-            <td class="max-sm:px-3 whitespace-normal text-right tabular-nums">{{template "price" ($.Money .Old)}} → {{template "price" ($.Money .New)}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{if gt .Pages 1}}
-    <nav class="flex flex-col items-center gap-3 px-4 py-3 border-t border-base-300 sm:flex-row sm:justify-between" aria-label="Pagination">
-      <span class="text-sm text-base-content/70">Showing {{.From}}–{{.To}} of {{.AllSales}}</span>
-      <div class="join">
-        <button type="submit" name="page" value="{{.PrevPage}}" class="btn btn-sm join-item"{{if not .PrevPage}} disabled{{end}}>{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></button>
-        <button type="submit" name="page" value="{{.NextPage}}" class="btn btn-sm join-item"{{if not .NextPage}} disabled{{end}}><span class="max-sm:sr-only">Next</span>{{template "pager-chevron" "right"}}</button>
-      </div>
-    </nav>
-    {{end}}
-  </section>
-
-  <section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="confirm-items-title">
-    <div class="p-4 border-b border-base-300">
-      <h2 id="confirm-items-title" class="font-semibold">Average cost</h2>
-    </div>
-    <div class="overflow-x-auto">
-      <table class="table">
-        <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
-          <tr>
-            <th>SKU</th>
-            <th>Name</th>
-            <th class="whitespace-normal text-right">Average now → after{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{range .Items}}
-          <tr data-confirm-item>
-            <td class="font-mono whitespace-normal wrap-anywhere"><bdi dir="auto">{{.SKU}}</bdi></td>
-            <td class="whitespace-normal wrap-anywhere"><bdi dir="auto">{{.Name}}</bdi></td>
-            <td class="text-right tabular-nums">{{with $.Average .Now}}{{template "price" .}}{{else}}none{{end}} → {{with $.Average .After}}{{template "price" .}}{{else}}none{{end}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-  </section>
-  {{end}}
-
-  <div class="flex flex-wrap justify-end gap-2">
-    {{if .IsRestore}}
-    <a href="{{.DocPath}}" class="btn btn-ghost">Cancel</a>
-    <button type="submit" name="confirm" value="1" class="btn btn-primary">Confirm</button>
-    {{else if .IsVoid}}
-    <a href="{{.DocPath}}" class="btn btn-ghost">Cancel</a>
-    <button type="submit" name="confirm" value="1" class="btn btn-error">Confirm</button>
-    {{else}}
-    <button type="submit" name="cancel" value="1" class="btn btn-ghost">Cancel</button>
-    <button type="submit" name="confirm" value="1" class="btn btn-primary">Confirm</button>
-    {{end}}
-  </div>
-</form>
+{{template "doc-breadcrumbs" .Crumbs}}
+<form method="post" action="{{.Action}}" class="card bg-base-100 border border-base-300 shadow-sm"><div class="card-body gap-6 p-4 sm:p-6">
+{{range .Sent}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{template "doc-header" .Header}}
+{{template "doc-banner-recost" .Banner}}
+{{if .RelatedRows}}{{template "doc-related" .Related}}{{end}}
+{{if .AllSales}}{{template "confirm-sales" .SalesTable}}
+{{template "confirm-items" .ItemsTable}}{{end}}
+{{template "confirm-bar" .Bar}}
+</div></form>
 </div>
 {{end}}

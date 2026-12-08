@@ -38,10 +38,19 @@ func (s *site) returnDocument(w http.ResponseWriter, r *http.Request) (document,
 	return document{documentKind: returnDocs, ID: id, ParentID: purchaseID}, true
 }
 
-func returnVersions(versions []ledger.PurchaseReturnVersion) []documentVersion {
+// purchaseLineUnits is the unit of each line of purchase, by line number.
+func purchaseLineUnits(purchase ledger.Purchase) map[int64]string {
+	units := make(map[int64]string, len(purchase.Lines))
+	for _, l := range purchase.Lines {
+		units[l.LineNo] = l.ItemUnit
+	}
+	return units
+}
+
+func returnVersions(versions []ledger.PurchaseReturnVersion, units map[int64]string) []documentVersion {
 	out := make([]documentVersion, 0, len(versions))
 	for _, v := range versions {
-		out = append(out, versionOfReturn(v))
+		out = append(out, versionOfReturn(v, units))
 	}
 	return out
 }
@@ -53,16 +62,35 @@ func (s *site) purchaseReturnHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	units, ok := s.returnUnits(w, r, d)
+	if !ok {
+		return
+	}
 	s.showDocumentHistory(w, r, d,
 		func(ctx context.Context, offset, limit int) ([]documentVersion, int, error) {
 			versions, total, err := s.purchaseReturns.Versions(ctx, d.ID, offset, limit)
-			return returnVersions(versions), total, err
+			return returnVersions(versions, units), total, err
 		})
+}
+
+// returnUnits reads the purchase of the return d and answers the unit of each
+// of its lines. ok is false when an error page was answered.
+func (s *site) returnUnits(w http.ResponseWriter, r *http.Request, d document) (map[int64]string, bool) {
+	purchase, err := s.purchases.Get(r.Context(), d.ParentID)
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("read purchase %d for the history of return %d: %w", d.ParentID, d.ID, err))
+		return nil, false
+	}
+	return purchaseLineUnits(purchase), true
 }
 
 // purchaseReturnVersion shows version n of the return in the path.
 func (s *site) purchaseReturnVersion(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.returnDocument(w, r)
+	if !ok {
+		return
+	}
+	units, ok := s.returnUnits(w, r, d)
 	if !ok {
 		return
 	}
@@ -73,10 +101,10 @@ func (s *site) purchaseReturnVersion(w http.ResponseWriter, r *http.Request) {
 				return documentVersion{}, nil, 0, err
 			}
 			if prev == nil {
-				return versionOfReturn(cur), nil, latest, nil
+				return versionOfReturn(cur, units), nil, latest, nil
 			}
-			before := versionOfReturn(*prev)
-			return versionOfReturn(cur), &before, latest, nil
+			before := versionOfReturn(*prev, units)
+			return versionOfReturn(cur, units), &before, latest, nil
 		})
 }
 
@@ -94,5 +122,5 @@ func (s *site) returnReceiptAt(ctx context.Context, cur documentVersion, prev *d
 		return returnReceipt{}, fmt.Errorf("read purchase %d for return %d: %w", held.PurchaseID, held.ID, err)
 	}
 	lines, total := heldReturnLines(held, purchase)
-	return returnReceipt{prices: money, Return: held, Lines: lines, Total: total, Version: held.Version}, nil
+	return returnReceipt{prices: money, Return: held, Lines: lines, Total: total, PurchaseAt: purchase.CreatedAt, Version: held.Version}, nil
 }

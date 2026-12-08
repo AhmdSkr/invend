@@ -26,11 +26,18 @@ var errNoCurrency = errors.New("an amount changed but no currency is set")
 // return that sent goods back from a purchase, or a sale's or a purchase's
 // void or restore that voided or restored its refund or return. It names the
 // resource the action acted on, at the version it made.
+//
+// On a version of a sale, ParentID is the sale a refund belongs to or the
+// purchase a return belongs to, and IsCascade says the version is the cascade's
+// re-costing of this sale, as one of the later ones, rather than a refund
+// writing it onto its own sale. Both are zero and false elsewhere.
 type RecostBy struct {
 	Resource   string
 	ResourceID int64
 	Version    int64
 	Action     catalog.VersionAction
+	ParentID   int64
+	IsCascade  bool
 }
 
 // FieldChange is one field a version changed, named as the API spells it,

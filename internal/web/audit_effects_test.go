@@ -132,7 +132,7 @@ func TestAuditEffectsFiltersByResourceAndID(t *testing.T) {
 	}{
 		{
 			name: "a resource", query: "resource=tokens", rows: 3,
-			want:    []string{"Tokens revoked", "#7", "#9", `<option value="tokens" selected>Tokens</option>`, "Showing only"},
+			want:    []string{"Tokens revoked", "#7", "#9", `<option value="tokens" selected>Tokens</option>`, "Showing:"},
 			absents: []string{"Sessions ended"},
 		},
 		{

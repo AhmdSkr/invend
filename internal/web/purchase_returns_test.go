@@ -62,14 +62,25 @@ func TestThePurchaseReturnPage(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a live return names its purchase in the context bar and shows no voided notice", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
+		for _, want := range []string{"Return of", `<a href="/purchases/1" class="link font-medium">Purchase&nbsp;#0001</a>`, `badge-success badge-soft">Live</span>`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the page is missing %q", want)
+			}
+		}
+		if strings.Contains(body, "This return is voided.") {
+			t.Error("a live return shows the voided notice")
+		}
+	})
 	t.Run("a return prints as a receipt headed with the brand, naming its purchase, with no footer", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
 		for _, want := range []string{
 			`<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
 			`<span class="sr-only print:not-sr-only">Return </span>#0001</p>`, `aria-label="Return #0001"`,
 			`<a href="/purchases/1" class="link">Purchase #0001</a>`,
-			`<div class="flex flex-wrap justify-end gap-2 no-print">`,
-			`<button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4"><svg `,
+			`<button type="button" id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5"><span class="block size-4 shrink-0"><svg `,
+			`<div class="hidden print:flex print:flex-col print:gap-4">`,
 			`<script src="/static/receipt-print.`, `<link rel="stylesheet" media="print" href="/static/receipt-print.`,
 			`>Edit</a>`, `>History</a>`,
 		} {
@@ -89,7 +100,7 @@ func TestThePurchaseReturnPage(t *testing.T) {
 		}
 		// The buttons sit in the header, and the print stylesheet hides them.
 		head, _, _ := strings.Cut(body, "</header>")
-		_, buttons, _ := strings.Cut(head, `justify-end gap-2 no-print">`)
+		_, buttons, _ := strings.Cut(head, `class="no-print flex items-center gap-2">`)
 		for _, want := range []string{"History", "Edit", "Void", "Print"} {
 			if !strings.Contains(buttons, want) {
 				t.Errorf("the header's no-print buttons miss %q", want)
@@ -109,19 +120,35 @@ func TestThePurchaseReturnPage(t *testing.T) {
 		}
 		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
 		text := plainText(body)
-		for _, want := range []string{"Voided", "2 pcs", "$ 10.00", "Total (USD) $ 20.00"} {
+		for _, want := range []string{"This return is voided.", "by " + rootName, "The lines are shown as they were just before.", "2 pcs", "$ 10.00", "Total (USD) $ 20.00"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("the page does not read %q: %s", want, text)
 			}
 		}
-		if !strings.Contains(body, `<span class="badge badge-error badge-soft">Voided</span> <time datetime="`) {
+		if !strings.Contains(body, `<span class="font-semibold">Voided</span> <time datetime="`) {
 			t.Error("the voided badge does not carry the date")
 		}
 		if !strings.Contains(body, `<p class="receipt-voided">`) {
 			t.Error("the voided receipt has no mark to print")
 		}
-		if head, _, _ := strings.Cut(body, "</header>"); strings.Contains(head, ">Edit</a>") || strings.Contains(head, ">Void</button>") {
-			t.Error("a voided return offers Edit or Void")
+		head, _, _ := strings.Cut(body, "</header>")
+		if strings.Contains(head, ">Edit</a>") || strings.Contains(head, ">Void</button>") || strings.Contains(head, ">Restore</button>") {
+			t.Error("a voided return offers Edit, Void or Restore")
+		}
+		for _, want := range []string{">Print</button>", ">History</a>"} {
+			if !strings.Contains(head, want) {
+				t.Errorf("a voided return does not offer %q", want)
+			}
+		}
+		if !strings.Contains(body, "opacity-60") {
+			t.Error("the lines of a voided return are not muted")
+		}
+	})
+	t.Run("a note keeps its line breaks", func(t *testing.T) {
+		noted := s.returnGoods(t, p.ID, "first line\nsecond line", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+		body := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, noted.ID), nil, root).Body.String()
+		if !strings.Contains(body, "whitespace-pre-wrap md:text-left\"><bdi dir=\"auto\">first line\nsecond line</bdi>") {
+			t.Error("the note does not keep its line break")
 		}
 	})
 	t.Run("a return of another purchase or none is not found", func(t *testing.T) {
@@ -150,15 +177,18 @@ func TestThePurchaseReceiptShowsItsReturns(t *testing.T) {
 	t.Run("a purchase with nothing returned reads as it did", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, purchasePath(p.ID), nil, root).Body.String()
 		text := plainText(body)
-		for _, absent := range []string{"returned", "Returned", "Net", "Returns"} {
+		for _, absent := range []string{"returned", "Returned", "Net"} {
 			if strings.Contains(text, absent) {
 				t.Errorf("the receipt mentions %q with nothing returned", absent)
 			}
 		}
+		if !strings.Contains(text, "No returns yet.") {
+			t.Errorf("the receipt does not say there are no returns: %s", text)
+		}
 		if !strings.Contains(text, "5 pcs") || !strings.Contains(text, "Total (USD) $ 50.00") {
 			t.Errorf("the receipt does not read as before: %s", text)
 		}
-		if !strings.Contains(body, `<a href="/purchases/1/returns/new" class="btn btn-sm">Return</a>`) {
+		if !strings.Contains(body, `<a href="/purchases/1/returns/new" class="btn btn-sm btn-soft btn-primary">Return</a>`) {
 			t.Error("the live receipt has no Return button")
 		}
 	})
@@ -179,19 +209,23 @@ func TestThePurchaseReceiptShowsItsReturns(t *testing.T) {
 			}
 		}
 	})
-	t.Run("the returns are listed by number, date and units, a voided one marked", func(t *testing.T) {
+	t.Run("the returns are listed by number, date, lines and amount, a voided one muted and marked", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, purchasePath(p.ID), nil, root).Body.String()
 		for _, want := range []string{
-			`<a href="/purchases/1/returns/1" class="link">Return #0001</a></span>`,
-			`<a href="/purchases/1/returns/2" class="link">Return #0002</a> <span class="badge badge-error badge-soft">Voided</span>`,
-			">1 unit</span>", ">2 units</span>",
+			`<a href="/purchases/1/returns/1" class="link">Return&nbsp;#0001</a>`,
+			`<tr class="opacity-60"><td><a href="/purchases/1/returns/2" class="link">Return&nbsp;#0002</a>`,
+			`<bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">1&nbsp;<span`, `<bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">2&nbsp;<span`,
+			`badge-success badge-soft badge-sm whitespace-nowrap">Live</span>`, `badge-error badge-soft badge-sm whitespace-nowrap">Voided</span>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the receipt is missing %q", want)
 			}
 		}
-		if got := strings.Count(body, `class="link">Return #`); got != 2 {
+		if got := strings.Count(body, `class="link">Return&nbsp;#`); got != 2 {
 			t.Errorf("%d returns listed, want 2", got)
+		}
+		if strings.Contains(body, "Voided with purchase") {
+			t.Error("a live purchase's return says it was voided with the purchase")
 		}
 	})
 	t.Run("another purchase lists none of them", func(t *testing.T) {
@@ -209,16 +243,79 @@ func TestThePurchaseReceiptShowsItsReturns(t *testing.T) {
 		}
 		body := s.do(t, http.MethodGet, purchasePath(voided.ID), nil, root).Body.String()
 		text := plainText(body)
-		for _, want := range []string{"Total (USD) $ 30.00", "Voided"} {
+		for _, want := range []string{"Total (USD) $ 30.00", "This purchase is voided.", "by " + rootName, "Return " + returnNumber(held.ID) + " was voided with it."} {
 			if !strings.Contains(text, want) {
 				t.Errorf("the receipt does not read %q: %s", want, text)
 			}
 		}
-		if !strings.Contains(body, purchaseReturnPath(voided.ID, held.ID)+`" class="link">Return #`) {
+		if !strings.Contains(body, purchaseReturnPath(voided.ID, held.ID)+`" class="link">Return&nbsp;#`) {
 			t.Error("the receipt does not list its return")
+		}
+		if !strings.Contains(body, "Voided with purchase") {
+			t.Error("the return is not marked as voided with the purchase")
 		}
 		if strings.Contains(body, "/returns/new") || strings.Contains(body, ">Return<") {
 			t.Error("a voided purchase offers a return")
+		}
+	})
+	t.Run("a purchase with every unit returned offers no Return", func(t *testing.T) {
+		all := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 2, "10.00")}})
+		s.returnGoods(t, all.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+		body := s.do(t, http.MethodGet, purchasePath(all.ID), nil, root).Body.String()
+		if strings.Contains(body, "/returns/new") {
+			t.Error("a purchase with nothing left to return offers a return")
+		}
+		if !strings.Contains(body, "Fully returned") {
+			t.Error("the line given back in full is not tagged")
+		}
+	})
+	t.Run("a return voided on its own before the purchase says Voided, the other says voided with it", func(t *testing.T) {
+		mixed := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00")}})
+		early := s.returnGoods(t, mixed.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+		if _, err := s.purchaseReturns.Void(t.Context(), s.actor(t), early.ID, early.Version); err != nil {
+			t.Fatal(err)
+		}
+		s.returnGoods(t, mixed.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+		if _, err := s.purchases.Void(t.Context(), s.actor(t), mixed.ID, s.mustGetPurchase(t, mixed.ID).Version); err != nil {
+			t.Fatal(err)
+		}
+		body := s.do(t, http.MethodGet, purchasePath(mixed.ID), nil, root).Body.String()
+		if got := strings.Count(body, `badge-error badge-soft badge-sm whitespace-nowrap">Voided with purchase</span>`); got != 1 {
+			t.Errorf("%d returns marked as voided with the purchase, want 1", got)
+		}
+		if got := strings.Count(body, `badge-error badge-soft badge-sm whitespace-nowrap">Voided</span>`); got != 1 {
+			t.Errorf("%d returns marked Voided, want 1", got)
+		}
+	})
+}
+
+func TestThePurchaseReceiptsPaperListsItsReturns(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	made := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "10.00")}})
+	s.returnGoods(t, made.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+	body := s.do(t, http.MethodGet, purchasePath(made.ID), nil, root).Body.String()
+
+	t.Run("a live purchase", func(t *testing.T) {
+		paper := paperRefunds(t, body)
+		text := plainText(paper)
+		for _, want := range []string{"Returns Return #0001", "Desk lamp 2 pcs Live $ 20.00"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the paper returns do not read %q: %s", want, text)
+			}
+		}
+		for _, absent := range []string{"unit", `class="link"`, "badge"} {
+			if strings.Contains(paper, absent) {
+				t.Errorf("the paper returns show %q", absent)
+			}
+		}
+	})
+	t.Run("a voided purchase", func(t *testing.T) {
+		s.mustVoidPurchase(t, made.ID, s.mustGetPurchase(t, made.ID).Version)
+		body := s.do(t, http.MethodGet, purchasePath(made.ID), nil, root).Body.String()
+		if text := plainText(paperRefunds(t, body)); !strings.Contains(text, "Desk lamp 2 pcs Voided with purchase $ 20.00") {
+			t.Errorf("the voided purchase's paper does not list its return: %s", text)
 		}
 	})
 }

@@ -9,12 +9,7 @@
 {{define "content"}}
 {{/* The receipt is shell/receipt.html's, shared with the pages of past versions. */}}
 <div class="receipt-page">
-<div class="breadcrumbs text-sm mb-2 no-print">
-  <ul>
-    <li><a href="/purchases">Purchases</a></li>
-    <li>{{purchaseNumber .Purchase.ID}}</li>
-  </ul>
-</div>
+{{template "doc-breadcrumbs" .Crumbs}}
 {{template "purchase-receipt" .Receipt}}
 </div>
 {{end}}

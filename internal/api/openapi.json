@@ -1875,15 +1875,21 @@
       "get": {
         "operationId": "listSaleRefunds",
         "summary": "A sale's refunds",
-        "description": "Every refund of the sale, voided ones included, oldest first, in one list that is not paged and so has no `next`. An unknown sale gets 404.",
+        "description": "The refunds of the sale, voided ones included, newest first, without their lines, paged as the list of every refund is. A `limit` or `cursor` that can't be read gets 400. An unknown sale gets 404.",
         "parameters": [
           {
             "$ref": "#/components/parameters/saleID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
           }
         ],
         "responses": {
           "200": {
-            "description": "The refunds.",
+            "description": "A page of refunds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1891,6 +1897,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -2280,15 +2289,21 @@
       "get": {
         "operationId": "listPurchaseReturnsOfPurchase",
         "summary": "A purchase's returns",
-        "description": "Every return of the purchase, voided ones included, oldest first, in one list that is not paged and so has no `next`. An unknown purchase gets 404.",
+        "description": "The returns of the purchase, voided ones included, newest first, without their lines, paged as the list of every return is. A `limit` or `cursor` that can't be read gets 400. An unknown purchase gets 404.",
         "parameters": [
           {
             "$ref": "#/components/parameters/purchaseID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
           }
         ],
         "responses": {
           "200": {
-            "description": "The returns.",
+            "description": "A page of returns.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2296,6 +2311,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -3868,6 +3886,7 @@
           "total",
           "voided_at",
           "made_by",
+          "voided_by",
           "version",
           "created_at",
           "updated_at"
@@ -3920,6 +3939,13 @@
             ],
             "description": "The ID of the user who made the purchase, or null where the audit has no record of it."
           },
+          "voided_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who voided the purchase, or null while it is live or where the audit has no record of it."
+          },
           "version": {
             "type": "integer",
             "description": "The version in the `ETag`."
@@ -3944,6 +3970,7 @@
           "reference",
           "line_count",
           "total",
+          "returned",
           "voided_at",
           "made_by",
           "created_at"
@@ -3971,6 +3998,10 @@
           "total": {
             "type": "string",
             "description": "A decimal string in the stored currency."
+          },
+          "returned": {
+            "type": "string",
+            "description": "What was returned of the lines that are not removed, the number of units times the unit cost, a decimal string worked out on reading; zero when none. A voided purchase shows what it held."
           },
           "voided_at": {
             "type": [
@@ -4119,6 +4150,7 @@
           "total",
           "voided_at",
           "made_by",
+          "voided_by",
           "version",
           "created_at",
           "updated_at"
@@ -4171,6 +4203,13 @@
             ],
             "description": "The ID of the user who made the sale, or null where the audit has no record of it."
           },
+          "voided_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who voided the sale, or null while it is live or where the audit has no record of it."
+          },
           "version": {
             "type": "integer",
             "description": "The version in the `ETag`."
@@ -4195,6 +4234,7 @@
           "reference",
           "line_count",
           "total",
+          "refunded",
           "voided_at",
           "made_by",
           "created_at"
@@ -4222,6 +4262,10 @@
           "total": {
             "type": "string",
             "description": "A decimal string in the stored currency."
+          },
+          "refunded": {
+            "type": "string",
+            "description": "What was refunded of the lines that are not removed, the number of units times the unit price, a decimal string worked out on reading; zero when none. A voided sale shows what it held."
           },
           "voided_at": {
             "type": [
@@ -4452,6 +4496,7 @@
           "total",
           "voided_at",
           "made_by",
+          "voided_by",
           "version",
           "created_at",
           "updated_at"
@@ -4494,6 +4539,13 @@
               "null"
             ],
             "description": "The ID of the user who made the refund, or null where the audit has no record of it."
+          },
+          "voided_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who voided the refund, or null while it is live or where the audit has no record of it."
           },
           "version": {
             "type": "integer",
@@ -4867,6 +4919,7 @@
           "total",
           "voided_at",
           "made_by",
+          "voided_by",
           "version",
           "created_at",
           "updated_at"
@@ -4909,6 +4962,13 @@
               "null"
             ],
             "description": "The ID of the user who made the return, or null where the audit has no record of it."
+          },
+          "voided_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who voided the return, or null while it is live or where the audit has no record of it."
           },
           "version": {
             "type": "integer",

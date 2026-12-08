@@ -58,6 +58,43 @@ func refundShop(t *testing.T) (*db.DB, *Sales, *Refunds, Sale) {
 	return d, s, NewRefunds(d), mustSell(t, s, sell(1, 3, "15.00"), sell(2, 2, "15.00"))
 }
 
+func TestRefundStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	d, _, _ := openStore(t)
+	r := NewRefunds(d)
+	boughtAt(t, d, 1000, 1, 3, 1000)
+	boughtAt(t, d, 2000, 1, 4, 1100)
+	soldAt(t, d, 3000, soldLine{itemID: 1, quantity: 2, cost: 2114})
+	saleID := soldAt(t, d, 4000, soldLine{itemID: 1, quantity: 3, cost: 3172})
+	fits, over := notesAtTheLimit()
+	lines := []NewRefundLine{{SaleLineNo: 1, Quantity: 1}}
+
+	made, _, err := r.Create(t.Context(), actor, "key-1", NewRefund{SaleID: saleID, Note: noteSent, Lines: lines})
+	if err != nil || made.Note != noteKept {
+		t.Fatalf("Create = %q, %v, want the note %q", made.Note, err, noteKept)
+	}
+	again, replayed, err := r.Create(t.Context(), actor, "key-1", NewRefund{SaleID: saleID, Note: noteKept, Lines: lines})
+	if err != nil || !replayed || again.ID != made.ID {
+		t.Errorf("Create of the same note with LF = %d, replayed %t, %v, want the first refund replayed", again.ID, replayed, err)
+	}
+	for _, bad := range []string{"a\x00b", "a\x07b", "a\vb", over} {
+		_, _, err := r.Create(t.Context(), actor, "", NewRefund{SaleID: saleID, Note: bad, Lines: lines})
+		if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+			t.Errorf("Create with note %q = %v, want the note refused", bad, err)
+		}
+	}
+
+	edited, err := r.Edit(t.Context(), actor, made.ID, 1, EditRefund{Note: " " + fits + " ", Lines: lines})
+	if err != nil || edited.Note != strings.Replace(fits, "\r\n", "\n", 1) {
+		t.Fatalf("Edit = %q, %v, want the note of 500 code points with an LF", edited.Note, err)
+	}
+	for _, bad := range []string{"a\x00b", "a\x07b", "a\vb", over} {
+		_, err := r.Edit(t.Context(), actor, made.ID, 2, EditRefund{Note: bad, Lines: lines})
+		if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+			t.Errorf("Edit with note %q = %v, want the note refused", bad, err)
+		}
+	}
+}
+
 func TestCreateRefundOfTheWorkedExample(t *testing.T) {
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
@@ -75,7 +112,7 @@ func TestCreateRefundOfTheWorkedExample(t *testing.T) {
 	if err != nil || replayed {
 		t.Fatalf("Create = %v, replayed %t", err, replayed)
 	}
-	wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 1, UnitPrice: 1500, LineTotal: 1500}
+	wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 1, UnitPrice: 1500, LineTotal: 1500, Version: 1}
 	if refund.SaleID != second || refund.Note != "damaged" || refund.Version != 1 || refund.Total != 1500 ||
 		!refund.VoidedAt.IsZero() || refund.MadeByID != actor.UserID || !slices.Equal(refund.Lines, []RefundLine{wantLine}) {
 		t.Fatalf("refund = %+v, want 1 unit of sale %d at 15.00, version 1, by the actor", refund, second)
@@ -164,7 +201,7 @@ func TestCreateRefundRecostsTheLaterSales(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := refundWrites(t, d)
-	pv, err := r.PreviewCreate(t.Context(), in)
+	pv, err := r.PreviewCreate(t.Context(), actor, "", in)
 	if err != nil {
 		t.Fatalf("PreviewCreate = %v", err)
 	}
@@ -379,7 +416,7 @@ func TestCreateRefundRefusals(t *testing.T) {
 			if got := refundWrites(t, d); got != before {
 				t.Errorf("writes = %+v, want %+v: nothing, key included", got, before)
 			}
-			if _, err := r.PreviewCreate(t.Context(), tt.in(sale.ID)); err == nil {
+			if _, err := r.PreviewCreate(t.Context(), actor, "", tt.in(sale.ID)); err == nil {
 				t.Error("PreviewCreate accepted what Create refused")
 			}
 		})
@@ -402,7 +439,7 @@ func TestCreateRefundOverAStockLimitIsRefused(t *testing.T) {
 	if got := refundWrites(t, d); got != before {
 		t.Errorf("writes = %+v, want %+v", got, before)
 	}
-	_, err = r.PreviewCreate(t.Context(), refundOf(saleID, 1, 1))
+	_, err = r.PreviewCreate(t.Context(), actor, "", refundOf(saleID, 1, 1))
 	if le, ok := errors.AsType[*TimelineLimitError](err); !ok || le.Limit != LimitQuantity || le.DocumentID != pendingRefundID {
 		t.Errorf("preview error = %v, want the quantity limit passed at the refund to be", err)
 	}
@@ -425,6 +462,47 @@ func TestCreateRefundReplaysAKeyUsedForTheSameRequest(t *testing.T) {
 	}
 	if got := refundWrites(t, d); got != before {
 		t.Errorf("writes = %+v, want %+v: a replay writes nothing and records no action", got, before)
+	}
+}
+
+func TestPreviewCreateRefundOfAKeyUsedForTheSameRequest(t *testing.T) {
+	tests := []struct {
+		name       string
+		key        string
+		in         func(saleID int64) NewRefund
+		wantErr    error
+		wantFields []string
+	}{
+		{"the same request is empty", "key-1", func(saleID int64) NewRefund { return refundOf(saleID, 1, 3) }, nil, nil},
+		{"another request is refused", "key-1", func(saleID int64) NewRefund { return refundOf(saleID, 1, 2) }, idempotency.ErrKeyReused, nil},
+		{"a new key is refused as the units are gone", "key-2", func(saleID int64) NewRefund { return refundOf(saleID, 1, 3) }, nil, []string{"lines/0/quantity"}},
+		{"no key is refused as the units are gone", "", func(saleID int64) NewRefund { return refundOf(saleID, 1, 3) }, nil, []string{"lines/0/quantity"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, _, r, sale := refundShop(t)
+			// The first refund takes the last units of the sale's first line.
+			if _, _, err := r.Create(t.Context(), actor, "key-1", refundOf(sale.ID, 1, 3)); err != nil {
+				t.Fatal(err)
+			}
+			before := refundWrites(t, d)
+			pv, err := r.PreviewCreate(t.Context(), actor, tt.key, tt.in(sale.ID))
+			switch {
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("PreviewCreate = %v, want %v", err, tt.wantErr)
+				}
+			case tt.wantFields != nil:
+				if got := fieldNames(t, err); !slices.Equal(got, tt.wantFields) {
+					t.Errorf("refused fields = %v, want %v", got, tt.wantFields)
+				}
+			case err != nil || !reflect.DeepEqual(pv, Preview{}):
+				t.Errorf("PreviewCreate = %+v, %v; want an empty preview and no error", pv, err)
+			}
+			if got := refundWrites(t, d); got != before {
+				t.Errorf("writes = %+v, want %+v: a preview writes nothing", got, before)
+			}
+		})
 	}
 }
 

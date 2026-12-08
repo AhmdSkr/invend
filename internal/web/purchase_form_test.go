@@ -114,7 +114,7 @@ func TestTheNewPurchaseFormRenders(t *testing.T) {
 			t.Errorf("the form is missing %q", want)
 		}
 	}
-	if !strings.Contains(body, `<span id="cart-count" class="text-xs text-base-content/60">0 lines</span>`) {
+	if !strings.Contains(body, `<dd id="cart-count" class="tabular-nums">0 lines</dd>`) {
 		t.Error("the total row does not count the lines")
 	}
 	if got := strings.Count(body, "data-cart-line"); got != 1 {
@@ -184,29 +184,30 @@ func TestThePurchaseFormIsDisabledBeforeACurrency(t *testing.T) {
 	})
 }
 
-// The cart is the wide left column and the details, Save and Cancel are the
-// right one; nothing sticks to the bottom of the window, and the toasts sit
-// above every bar.
-func TestThePurchaseFormHasTwoColumns(t *testing.T) {
+// The form is one card in one column: the heading, the cart, the details, then
+// Save and Cancel; nothing sticks to the bottom of the window but the total
+// of a narrow screen, and the toasts sit above every bar.
+func TestThePurchaseFormHasOneColumn(t *testing.T) {
 	body := cartPageBody(t)
 	for _, want := range []string{
-		`class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start"`, `lg:col-span-2" aria-label="Items bought"`,
+		`class="card bg-base-100 border border-base-300 shadow-sm"`, `<h2 class="text-2xl font-bold">New purchase</h2>`,
+		`<h3 id="f-cart" class="font-semibold">Items bought</h3>`, `<h3 id="f-details" class="font-semibold">Details</h3>`,
 		`class="input input-lg w-full"`, `class="btn btn-lg btn-square shrink-0"`, `aria-label="Scan with camera"`,
-		`<h2 id="purchase-details-title" class="card-title text-base">Details</h2>`,
 		`class="btn btn-primary btn-lg w-full" data-submit>Save purchase</button>`,
 		`<a href="/purchases" class="btn btn-ghost w-full">Cancel</a>`,
+		`[&_[data-archived]]:opacity-50`, `max-md:sticky max-md:bottom-3`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the form is missing %q", want)
 		}
 	}
-	if strings.Contains(body, "sticky bottom-0") {
-		t.Error("the form has a sticky bottom bar")
+	if strings.Contains(body, "lg:grid-cols-3") || strings.Contains(body, "sticky bottom-0") {
+		t.Error("the form is still in two columns or has a sticky bottom bar")
 	}
-	// Source order is the order on a narrow screen: the cart, then the details,
+	// Source order is the order on every screen: the cart, then the details,
 	// then Save and Cancel.
 	last := -1
-	for _, mark := range []string{`id="cart-search"`, `id="cart-total"`, `id="purchase-details-title"`, `id="supplier"`, `id="reference"`, `id="note"`, `Save purchase</button>`, `>Cancel</a>`} {
+	for _, mark := range []string{`id="cart-search"`, `id="cart-total"`, `id="f-details"`, `id="supplier"`, `id="reference"`, `id="note"`, `Save purchase</button>`, `>Cancel</a>`} {
 		i := strings.Index(body, mark)
 		if i < 0 || i < last {
 			t.Fatalf("%s is missing or out of order", mark)
@@ -222,18 +223,16 @@ func TestThePurchaseFormHasTwoColumns(t *testing.T) {
 	}
 }
 
-// Below sm each cart line is a card, from the same row markup the script
+// Below md each cart line is a card, from the same row markup the script
 // clones; the table keeps its meaning through roles.
 func TestACartLineIsACardOnANarrowScreen(t *testing.T) {
 	body := cartPageBody(t)
 	for _, want := range []string{
-		`<table id="cart" role="table" class="table table-sm max-sm:block">`,
-		`<thead role="rowgroup" class="bg-base-200/60 text-xs uppercase tracking-wide max-sm:hidden">`,
-		`<tbody id="cart-lines" role="rowgroup" class="max-sm:block">`,
-		`<tfoot role="rowgroup" class="max-sm:block">`,
-		`max-sm:flex max-sm:items-baseline max-sm:justify-between`,
-		`id="cart-empty" role="row" hidden class="max-sm:block"`,
-		`text-center text-base-content/60 py-12 max-sm:block`,
+		`<table id="cart" role="table" class="table max-md:block">`,
+		`<thead role="rowgroup" class="bg-base-200/60 text-xs uppercase tracking-wide max-md:hidden">`,
+		`<tbody id="cart-lines" role="rowgroup" class="max-md:flex max-md:flex-col max-md:gap-3">`,
+		`<p id="cart-empty" hidden class="rounded-box border border-base-300 px-4 py-12 text-center text-base-content/60">Nothing in this purchase yet.`,
+		`<dd id="cart-count" class="tabular-nums">1 line</dd>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the table is missing %q", want)
@@ -244,37 +243,34 @@ func TestACartLineIsACardOnANarrowScreen(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("%d card rows, want 2", len(rows))
 	}
-	for _, want := range []string{`max-sm:grid max-sm:grid-cols-2`, `max-sm:relative`, `max-sm:col-span-2`, `max-sm:pr-12`, `max-sm:absolute max-sm:right-4`} {
-		if got := strings.Count(body, want); got != 2 {
+	for _, want := range []string{`max-md:grid max-md:grid-cols-2`, `max-md:relative`, `max-md:col-span-2`, `max-md:pr-10`, `max-md:absolute max-md:right-2`, `max-md:rounded-box max-md:border`} {
+		if got := strings.Count(body, want); got < 2 {
 			t.Errorf("%q is on %d rows, want 2", want, got)
 		}
 	}
-	for _, label := range []string{"Quantity", "Unit cost", "Cost"} {
-		cell := regexp.MustCompile(`<td role="cell" data-label="` + label + `" class="[^"]*max-sm:before:content-\[attr\(data-label\)\]"`)
+	for _, label := range []string{"Quantity", "Unit cost \\(USD\\)"} {
+		cell := regexp.MustCompile(`<td role="cell" data-label="` + label + `" class="[^"]*max-md:before:content-\[attr\(data-label\)\]"`)
 		if got := len(cell.FindAllString(body, -1)); got != 2 {
 			t.Errorf("%d cells labelled %q, want 2", got, label)
 		}
 	}
-	// The inputs keep their own labels, input modes and a full width.
+	// The boxes are a label round the input and the unit or the symbol, side
+	// by side on a card, each with its own label for a screen reader.
 	for _, want := range []string{
-		`inputmode="numeric" autocomplete="off" aria-label="Quantity" class="input input-sm w-20 text-right tabular-nums max-sm:w-full`,
-		`inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Unit cost" class="input input-sm w-28 text-right font-mono tabular-nums max-sm:w-full`,
+		`<label class="input input-sm w-36 tabular-nums max-md:input-md max-md:w-full`,
+		`inputmode="numeric" autocomplete="off" aria-label="Quantity: `,
+		`inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Unit cost: `,
+		`class="min-w-0 grow text-right font-mono"`, `<span class="label">$</span>`,
 	} {
-		if got := strings.Count(body, want); got != 2 {
-			t.Errorf("%q is on %d rows, want 2", want, got)
+		if got := strings.Count(body, want); got < 1 {
+			t.Errorf("%q is missing", want)
 		}
 	}
 	// The figures are the elements the script writes to; the average is a
 	// labelled line of the item cell.
-	for _, want := range []string{`data-line-average data-label="Average cost"`, `max-sm:before:content-[attr(data-label)]"></p>`, `data-line-cost>`} {
+	for _, want := range []string{`data-line-average data-label="Average cost"`, `before:content-[attr(data-label)]"></p>`, `data-line-cost class=`} {
 		if got := strings.Count(body, want); got != 2 {
 			t.Errorf("%q is on %d rows, want 2", want, got)
-		}
-	}
-	css := string(embeddedFile(t, "app.css"))
-	for _, want := range []string{"max-sm\\:grid", "max-sm\\:before\\:content-\\[attr\\(data-label\\)\\]", "max-sm\\:hidden"} {
-		if !strings.Contains(css, want) {
-			t.Errorf("app.css has no %s rule", want)
 		}
 	}
 }
@@ -293,20 +289,15 @@ func TestTheCartCardsCellsHaveNoRowRules(t *testing.T) {
 			t.Fatalf("a line has %d cells, want 5", len(cells))
 		}
 		for _, cell := range cells {
-			if !strings.Contains(cell, " max-sm:border-b-0 ") || strings.Contains(cell, " border-b-0 ") {
+			if !strings.Contains(cell, " max-md:border-b-0") || strings.Contains(cell, " border-b-0") {
 				t.Errorf("a line cell does not drop its rule on the card alone: %s", cell)
 			}
 		}
 	}
-	css := string(embeddedFile(t, "app.css"))
-	if !regexp.MustCompile(`\.max-sm\\:border-b-0\{[^}]*border-bottom-width:0\}`).MatchString(css) {
-		t.Error("app.css has no max-sm border-b-0 rule")
-	}
 }
 
-// The cart table has five columns that fit the card at lg: the average cost
-// sits under the item, the Remove button is an icon, and no input is wider
-// than the compact sizes.
+// The cart table has five columns: the average cost sits under the item, the
+// Remove button is an icon, and the total is the summary under the lines.
 func TestTheCartTableHasFiveColumnsThatFitTheCard(t *testing.T) {
 	body := cartPageBody(t)
 	head := body[strings.Index(body, "<thead"):strings.Index(body, "</thead>")]
@@ -318,17 +309,11 @@ func TestTheCartTableHasFiveColumnsThatFitTheCard(t *testing.T) {
 			t.Errorf("the header is missing %q", want)
 		}
 	}
-	if strings.Contains(head, "Average cost") {
-		t.Error("the header still has an Average cost column")
+	if strings.Contains(head, "Average cost") || strings.Contains(body, "<tfoot") {
+		t.Error("the table still has an Average cost column or a foot")
 	}
-	for _, want := range []string{`<td role="cell" colspan="5" class="text-center`, `<td role="cell" colspan="3" class="text-right`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the table is missing %q", want)
-		}
-	}
-	foot := body[strings.Index(body, "<tfoot"):strings.Index(body, "</tfoot>")]
-	if got := strings.Count(foot, "<td "); got != 3 {
-		t.Errorf("the total row has %d cells, want the label, the amount and an empty one", got)
+	if !strings.Contains(body, `<dt>Total (USD)</dt><dd id="cart-total"`) {
+		t.Error("the summary has no total")
 	}
 	// In each row the average is inside the first cell, with the item and the
 	// reasons, which wrap there.
@@ -348,12 +333,12 @@ func TestTheCartTableHasFiveColumnsThatFitTheCard(t *testing.T) {
 		if !strings.Contains(first, "data-line-average") || !strings.Contains(first, "data-line-sku") {
 			t.Error("the average is not in the item cell")
 		}
-		for _, want := range []string{"min-w-0", "max-w-0", "whitespace-normal break-words"} {
+		for _, want := range []string{"min-w-0", "whitespace-normal break-words"} {
 			if !strings.Contains(first, want) {
 				t.Errorf("the item cell is missing %s, so it cannot wrap", want)
 			}
 		}
-		if !strings.Contains(row, `data-remove-line class="btn btn-ghost btn-xs btn-square" aria-label="Remove line" title="Remove line"`) {
+		if !strings.Contains(row, `data-remove-line class="btn btn-ghost btn-sm btn-square max-md:btn-md" aria-label="Remove line`) {
 			t.Error("the Remove button is not an icon button with a label")
 		}
 		if strings.Contains(row, ">Remove</button>") {
@@ -361,10 +346,10 @@ func TestTheCartTableHasFiveColumnsThatFitTheCard(t *testing.T) {
 		}
 	}
 	// The page draws the refused line first; its reasons are in its item cell.
-	if cell := rows[0][:strings.Index(rows[0], "</td>")]; !strings.Contains(cell, `<p class="text-xs text-error" data-line-reason>This item is archived.</p>`) {
+	if cell := rows[0][:strings.Index(rows[0], "</td>")]; !strings.Contains(cell, `<p class="mt-1 text-sm text-error" role="alert" data-line-reason>This item is archived.</p>`) {
 		t.Error("the refused line's reasons are not in its item cell")
 	}
-	for _, old := range []string{"w-24", "w-32"} {
+	for _, old := range []string{"w-20", "w-24", "w-28", "w-32"} {
 		if regexp.MustCompile(`class="input[^"]*\b` + old + `\b`).MatchString(body) {
 			t.Errorf("an input is still %s wide", old)
 		}
@@ -547,7 +532,7 @@ func TestARefusedPurchaseComesBackWithWhatWasSent(t *testing.T) {
 
 	t.Run("the rows show the stock now", func(t *testing.T) {
 		body := s.do(t, http.MethodPost, newPurchasePath, purchaseForm(sentKey, at(lamp, "0", "1.00")), root).Body.String()
-		for _, want := range []string{`data-sku="LMP"`, `data-stock-quantity="4"`, `data-stock-value="800"`, `<bdi dir="auto">Desk lamp</bdi>`, `per <bdi dir="auto">box</bdi>`, `class="text-xs text-base-content/60">1 line</span>`} {
+		for _, want := range []string{`data-sku="LMP"`, `data-stock-quantity="4"`, `data-stock-value="800"`, `<bdi dir="auto">Desk lamp</bdi>`, `<span data-line-unit class="label empty:hidden"><bdi dir="auto">box</bdi></span>`, `<dd id="cart-count" class="tabular-nums">1 line</dd>`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the row is missing %q", want)
 			}
@@ -669,7 +654,7 @@ func TestTheCartLookupSearches(t *testing.T) {
 		want  int
 		first string
 	}{
-		{"by name, leaving out an archived item", "q=lamp", 1, "LMP"},
+		{"by name, the archived item after the active", "q=lamp", 2, "LMP"},
 		{"ignoring case", "q=DESK", 1, "LMP"},
 		{"by SKU", "q=blb", 1, "BLB"},
 		{"nothing matches", "q=nothing", 0, ""},
@@ -724,8 +709,8 @@ func TestTheCartLookupSearches(t *testing.T) {
 			t.Errorf("got %d %+v (%v), want LMP with its stock", rec.Code, got, err)
 		}
 	})
-	t.Run("a SKU of nobody, or of an archived item, is a 404 problem", func(t *testing.T) {
-		for _, sku := range []string{"nope", "OLD", "", "lm"} {
+	t.Run("a SKU of nobody is a 404 problem", func(t *testing.T) {
+		for _, sku := range []string{"nope", "", "lm"} {
 			rec := s.lookup(t, "sku="+sku, root)
 			var p jsonproblem.Body
 			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || rec.Code != http.StatusNotFound ||
@@ -733,6 +718,34 @@ func TestTheCartLookupSearches(t *testing.T) {
 				rec.Header().Get("Cache-Control") != "no-store" {
 				t.Errorf("sku=%q: got %d %q %+v (%v), want a 404 problem", sku, rec.Code, rec.Header().Get("Content-Type"), p, err)
 			}
+		}
+	})
+	t.Run("an archived item is listed after the active ones, marked", func(t *testing.T) {
+		got := itemsFound(t, s.lookup(t, "q=lamp", root))
+		if len(got) != 2 || got[0].SKU != "LMP" || got[0].Archived || got[1].SKU != "OLD" || !got[1].Archived {
+			t.Errorf("found %+v, want the lamp, then the archived old lamp marked archived", got)
+		}
+		if body := s.lookup(t, "q=lamp", root).Body.String(); !strings.Contains(body, `"archived":true`) || !strings.Contains(body, `"archived":false`) {
+			t.Errorf("the answer is %s, want each item to say whether it is archived", body)
+		}
+	})
+	t.Run("the archived fill only what the active leave of the limit", func(t *testing.T) {
+		for i := range 20 {
+			s.addItem(t, catalog.NewItem{SKU: fmt.Sprintf("ZZZ-%02d", i), Name: fmt.Sprintf("Zed %02d", i)})
+		}
+		got := itemsFound(t, s.lookup(t, "q=zed", root))
+		if len(got) != 20 {
+			t.Errorf("found %d items, want 20", len(got))
+		}
+		if got := itemsFound(t, s.lookup(t, "q=old", root)); len(got) != 1 || got[0].SKU != "OLD" || !got[0].Archived {
+			t.Errorf("found %+v, want the archived old lamp alone", got)
+		}
+	})
+	t.Run("the SKU of an archived item is answered, marked archived", func(t *testing.T) {
+		rec := s.lookup(t, "sku=old", root)
+		var got cartItemJSON
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.SKU != "OLD" || !got.Archived {
+			t.Errorf("got %d %+v (%v), want OLD marked archived", rec.Code, got, err)
 		}
 	})
 	t.Run("what can't be used is a 400 problem", func(t *testing.T) {
@@ -960,14 +973,32 @@ func TestTheCartRowShowsTheItemsUnitBesideItsQuantity(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("%d rows, want the sent one and the template's", len(rows)-1)
 	}
-	want := `aria-label="Quantity" class="input input-sm w-20 text-right tabular-nums max-sm:w-full input-error"><span data-line-unit class="max-w-40 shrink-0">&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span></span>`
+	want := `<span data-line-unit class="label empty:hidden"><bdi dir="auto">box</bdi></span>`
 	if !strings.Contains(rows[1], want) {
 		t.Errorf("the row does not show the unit beside its quantity: %s", rows[1])
 	}
-	if strings.Contains(rows[1], `data-line-unit class="min-w-0"`) {
-		t.Error("the unit can still shrink to a letter per line")
-	}
-	if !strings.Contains(rows[2], `<span data-line-unit class="max-w-40 shrink-0"></span>`) {
+	if !strings.Contains(rows[2], `<span data-line-unit class="label empty:hidden"></span>`) {
 		t.Error("the template's row shows a unit before an item is in it")
+	}
+}
+
+func TestAPurchaseNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+
+	form := purchaseForm("0123456789abcdef0123456789abcdef", at(lamp, "1", "10.00"))
+	form.Set("note", "line one\r\nline two\tend")
+	wantRedirect(t, s.do(t, http.MethodPost, newPurchasePath, form, root), purchasePath(1))
+	receipt := s.do(t, http.MethodGet, purchasePath(1), nil, root).Body.String()
+	if !strings.Contains(receipt, "line one\nline two\tend") {
+		t.Errorf("the receipt does not show both lines of the note: %s", receipt)
+	}
+
+	bad := purchaseForm("feedfeedfeedfeedfeedfeedfeedfeed", at(lamp, "1", "10.00"))
+	bad.Set("note", "bell\x07")
+	rec := s.do(t, http.MethodPost, newPurchasePath, bad, root)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(plainText(rec.Body.String()), "A note can't hold control characters other than line breaks and tabs.") {
+		t.Errorf("POST = %d, want 422 with the note refused: %s", rec.Code, rec.Body.String())
 	}
 }

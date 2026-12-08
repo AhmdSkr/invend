@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AhmdSkr/invend/internal/idempotency"
 	"github.com/AhmdSkr/invend/internal/ledger"
@@ -36,14 +37,16 @@ const (
 )
 
 // refundFormLine is a line of the refund form: a live line of the sale, how
-// many of its units are Left to refund, and the Quantity the form holds, as
-// text, 0 on a new form or what a refused one sent. Reason says why the line
-// was refused.
+// many of its units were Sold, how many of them other refunds took (Done),
+// how many are Left to refund, and the Quantity the form holds, as text, 0 on
+// a new form or what a refused one sent. Reason says why the line was refused.
 type refundFormLine struct {
 	LineNo     int64
 	SKU        string
 	Name       string
 	Unit       string
+	Sold       int64
+	Done       int64
 	Left       int64
 	IsArchived bool
 	Quantity   string
@@ -55,6 +58,13 @@ type refundFormLine struct {
 
 // Field is the name of the line's quantity, and its input's ID.
 func (l refundFormLine) Field() string { return fieldRefundQuantity + strconv.FormatInt(l.LineNo, 10) }
+
+// IsText says what the form holds is not a whole number, as a refused one may
+// send, so its input shows it as typed.
+func (l refundFormLine) IsText() bool {
+	_, err := strconv.ParseInt(l.Quantity, 10, 64)
+	return err != nil
+}
 
 // CanTake says the line takes units: it has some left, and its item is not
 // archived.
@@ -94,9 +104,10 @@ func (l *refundFormLine) addReason(reason ...messagePart) {
 	l.Reason = append(l.Reason, parts...)
 }
 
-// refundFormPage is the form that makes a refund of the sale SaleID, or when
-// RefundID is set changes that refund, read at Version. Lines are the sale's
-// live lines, and Note what the note holds. Reasons say why the note was
+// refundFormPage is the form that makes a refund of the sale SaleID, made at
+// SaleAt, or when RefundID is set changes that refund, read at Version, which
+// was made at MadeAt by MadeBy. Lines are the sale's live lines, and Note what
+// the note holds. Reasons say why the note was
 // refused, by its name, and why the lines as a whole were. Key is the
 // idempotency key a new refund's form sends. Toasts are as on itemsPage.
 type refundFormPage struct {
@@ -104,6 +115,9 @@ type refundFormPage struct {
 	SaleID   int64
 	RefundID int64
 	Version  int64
+	SaleAt   time.Time
+	MadeAt   time.Time
+	MadeBy   string
 	Note     string
 	Lines    []refundFormLine
 	Reasons  map[string]string
@@ -155,6 +169,31 @@ func (p refundFormPage) SalePath() string { return salePath(p.SaleID) }
 // SaleNumber names the sale as its receipt does.
 func (p refundFormPage) SaleNumber() string { return saleNumber(p.SaleID) }
 
+// Header is the heading of the form: its title, for a change the refund's
+// date and maker, and the sale it is of.
+func (p refundFormPage) Header() docFormHeader {
+	sale := docRef{Kind: "Sale", Number: p.SaleNumber(), Href: p.SalePath()}
+	if p.IsNew() {
+		return docFormHeader{
+			Title:   "New refund",
+			Context: &docContext{Verb: "New refund of", Icon: "sales", Ref: sale, At: p.SaleAt},
+		}
+	}
+	return docFormHeader{
+		Title: "Edit Refund", Number: p.RefundNumber(), At: p.MadeAt, MadeBy: p.MadeBy,
+		Context: &docContext{Verb: "Refund of", Icon: "sales", Ref: sale, At: p.SaleAt},
+	}
+}
+
+// Crumbs is the trail above the form.
+func (p refundFormPage) Crumbs() []docCrumb {
+	crumbs := []docCrumb{{Label: "Sales", Href: "/sales"}, {Label: "Sale " + p.SaleNumber(), Href: p.SalePath()}}
+	if p.IsNew() {
+		return append(crumbs, docCrumb{Label: "New refund"})
+	}
+	return append(crumbs, docCrumb{Label: "Refund " + p.RefundNumber(), Href: p.RefundPath()}, docCrumb{Label: "Edit"})
+}
+
 // Reason is why field was refused, or "" when it was not.
 func (p refundFormPage) Reason(field string) string { return p.Reasons[field] }
 
@@ -205,6 +244,9 @@ func (s *site) refundFormOf(r *http.Request, sale ledger.Sale, held ledger.Refun
 		SaleID:   sale.ID,
 		RefundID: held.ID,
 		Version:  held.Version,
+		SaleAt:   sale.CreatedAt,
+		MadeAt:   held.CreatedAt,
+		MadeBy:   held.MadeByName,
 		Note:     held.Note,
 		Lines:    make([]refundFormLine, len(live)),
 		Reasons:  map[string]string{},
@@ -218,6 +260,7 @@ func (s *site) refundFormOf(r *http.Request, sale ledger.Sale, held ledger.Refun
 	for i, l := range live {
 		p.Lines[i] = refundFormLine{
 			LineNo: l.LineNo, SKU: l.ItemSKU, Name: l.ItemName, Unit: l.ItemUnit,
+			Sold: l.Quantity, Done: l.Refunded - own[l.LineNo],
 			Left: l.Quantity - l.Refunded + own[l.LineNo], IsArchived: archived[l.ItemID],
 			Quantity: strconv.FormatInt(own[l.LineNo], 10), itemID: l.ItemID, isHeld: own[l.LineNo] > 0,
 		}
@@ -291,7 +334,7 @@ func (s *site) createRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isConfirmed(r) {
-		preview, err := s.refunds.PreviewCreate(r.Context(), in)
+		preview, err := s.refunds.PreviewCreate(r.Context(), s.actorOf(r), p.Key, in)
 		if err != nil {
 			s.refuseRefund(w, r, refused, err)
 			return

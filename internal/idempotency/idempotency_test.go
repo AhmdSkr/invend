@@ -64,6 +64,42 @@ var (
 	hashB = NewHash("buy").String("b").Sum()
 )
 
+func TestSeen(t *testing.T) {
+	tests := []struct {
+		name     string
+		userID   int64
+		key      string
+		resource string
+		hash     []byte
+		wantID   int64
+		wantErr  error
+	}{
+		{"same request", 1, "k1", "purchases", hashA, 42, nil},
+		{"key not used", 1, "k2", "purchases", hashA, 0, nil},
+		{"key of another user", 2, "k1", "purchases", hashA, 0, nil},
+		{"no key", 1, "", "purchases", hashA, 0, nil},
+		{"different hash", 1, "k1", "purchases", hashB, 0, ErrKeyReused},
+		{"different resource", 1, "k1", "sales", hashA, 0, ErrKeyReused},
+		{"bad key", 1, "a b", "purchases", hashA, 0, ErrBadKey},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := openDB(t)
+			var calls int
+			if _, _, err := run(t.Context(), d, 1, "k1", "purchases", hashA, creator(42, &calls)); err != nil {
+				t.Fatal(err)
+			}
+			id, found, err := Seen(t.Context(), d, tt.userID, tt.key, tt.resource, tt.hash)
+			if !errors.Is(err, tt.wantErr) || id != tt.wantID || found != (tt.wantID != 0) {
+				t.Errorf("Seen = %d, %t, %v; want %d, %t, %v", id, found, err, tt.wantID, tt.wantID != 0, tt.wantErr)
+			}
+			if n := keyCount(t, d); n != 1 {
+				t.Errorf("%d keys stored, want 1: Seen writes nothing", n)
+			}
+		})
+	}
+}
+
 func TestReplayReturnsStoredIDWithoutCreating(t *testing.T) {
 	d := openDB(t)
 	var calls int

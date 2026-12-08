@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AhmdSkr/invend/internal/idempotency"
 	"github.com/AhmdSkr/invend/internal/ledger"
@@ -36,7 +37,8 @@ const (
 )
 
 // purchaseReturnFormLine is a line of the return form: a live line of the
-// purchase, how many of its units are Left to return, and the Quantity the
+// purchase, how many units were Bought, how many were Done, returned by
+// other returns, how many are Left to return, and the Quantity the
 // form holds, as text, 0 on a new form or what a refused one sent. Reason
 // says why the line was refused.
 type purchaseReturnFormLine struct {
@@ -44,6 +46,8 @@ type purchaseReturnFormLine struct {
 	SKU        string
 	Name       string
 	Unit       string
+	Bought     int64
+	Done       int64
 	Left       int64
 	IsArchived bool
 	Quantity   string
@@ -100,13 +104,17 @@ func (l *purchaseReturnFormLine) addReason(reason ...messagePart) {
 // PurchaseID, or when ReturnID is set changes that return, read at Version.
 // Lines are the purchase's live lines, and Note what the note holds. Reasons
 // say why the note was refused, by its name, and why the lines as a whole
-// were. Key is the idempotency key a new return's form sends. Toasts are as
+// were. PurchaseAt is when the purchase was made, and ReturnAt and MadeBy
+// when the return was and who made it, on an edit. Key is the idempotency key a new return's form sends. Toasts are as
 // on itemsPage.
 type purchaseReturnFormPage struct {
 	viewer
 	PurchaseID int64
 	ReturnID   int64
 	Version    int64
+	PurchaseAt time.Time
+	ReturnAt   time.Time
+	MadeBy     string
 	Note       string
 	Lines      []purchaseReturnFormLine
 	Reasons    map[string]string
@@ -135,11 +143,11 @@ func (p purchaseReturnFormPage) ReturnNumber() string { return returnNumber(p.Re
 // PurchasePath links the purchase.
 func (p purchaseReturnFormPage) PurchasePath() string { return purchasePath(p.PurchaseID) }
 
-// NamesTime says a toast or a line's reason names a time, for local-time.js
+// NamesTime says the heading, a toast or a line's reason names a time, for local-time.js
 // to show in the viewer's own zone.
 func (p purchaseReturnFormPage) NamesTime() bool {
 	inToast := slices.ContainsFunc(p.Toasts, func(t toast) bool { return namesTime(t.Parts) })
-	return inToast || slices.ContainsFunc(p.Lines, func(l purchaseReturnFormLine) bool { return namesTime(l.Reason) })
+	return !p.PurchaseAt.IsZero() || inToast || slices.ContainsFunc(p.Lines, func(l purchaseReturnFormLine) bool { return namesTime(l.Reason) })
 }
 
 // Action is where the form is sent, and CancelPath where Cancel leads.
@@ -155,6 +163,32 @@ func (p purchaseReturnFormPage) CancelPath() string {
 		return purchasePath(p.PurchaseID)
 	}
 	return purchaseReturnPath(p.PurchaseID, p.ReturnID)
+}
+
+// Crumbs is the trail above the form.
+func (p purchaseReturnFormPage) Crumbs() []docCrumb {
+	purchase := docCrumb{Label: "Purchase " + p.PurchaseNumber(), Href: p.PurchasePath()}
+	if p.IsNew() {
+		return []docCrumb{{Label: "Purchases", Href: "/purchases"}, purchase, {Label: "New return"}}
+	}
+	return []docCrumb{
+		{Label: "Purchases", Href: "/purchases"}, purchase,
+		{Label: "Return " + p.ReturnNumber(), Href: p.ReturnPath()}, {Label: "Edit"},
+	}
+}
+
+// Header is the heading of the form: its title and the purchase it is for,
+// and on an edit the return's number, date and maker.
+func (p purchaseReturnFormPage) Header() docFormHeader {
+	context := &docContext{
+		Verb: "New return of", Icon: "purchases", At: p.PurchaseAt,
+		Ref: docRef{Kind: "Purchase", Number: p.PurchaseNumber(), Href: p.PurchasePath()},
+	}
+	if p.IsNew() {
+		return docFormHeader{Title: "New return", Context: context}
+	}
+	context.Verb = "Return of"
+	return docFormHeader{Title: "Edit Return", Number: p.ReturnNumber(), At: p.ReturnAt, MadeBy: p.MadeBy, Context: context}
 }
 
 // PurchaseNumber names the purchase as its receipt does.
@@ -210,6 +244,9 @@ func (s *site) returnFormOf(r *http.Request, purchase ledger.Purchase, held ledg
 		PurchaseID: purchase.ID,
 		ReturnID:   held.ID,
 		Version:    held.Version,
+		PurchaseAt: purchase.CreatedAt,
+		ReturnAt:   held.CreatedAt,
+		MadeBy:     held.MadeByName,
 		Note:       held.Note,
 		Lines:      make([]purchaseReturnFormLine, len(live)),
 		Reasons:    map[string]string{},
@@ -223,7 +260,7 @@ func (s *site) returnFormOf(r *http.Request, purchase ledger.Purchase, held ledg
 	for i, l := range live {
 		p.Lines[i] = purchaseReturnFormLine{
 			LineNo: l.LineNo, SKU: l.ItemSKU, Name: l.ItemName, Unit: l.ItemUnit,
-			Left: l.Quantity - l.Returned + own[l.LineNo], IsArchived: archived[l.ItemID],
+			Bought: l.Quantity, Done: l.Returned - own[l.LineNo], Left: l.Quantity - l.Returned + own[l.LineNo], IsArchived: archived[l.ItemID],
 			Quantity: strconv.FormatInt(own[l.LineNo], 10), itemID: l.ItemID, isHeld: own[l.LineNo] > 0,
 		}
 	}
@@ -296,7 +333,7 @@ func (s *site) createPurchaseReturn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isConfirmed(r) {
-		preview, err := s.purchaseReturns.PreviewCreate(r.Context(), in)
+		preview, err := s.purchaseReturns.PreviewCreate(r.Context(), s.actorOf(r), p.Key, in)
 		if err != nil {
 			s.refuseReturn(w, r, refused, err)
 			return

@@ -176,8 +176,8 @@ var samplePages = []struct {
 	}, want: []string{
 		`href="/purchases"`, "menu-active", "Purchases · Invend", `id="table-purchases"`, `href="/purchases/new"`, `name="q"`, `name="item"`,
 		`name="from" value="2026-03-01"`, `name="to"`, `<option value="2" selected>`, `name="voided" value="include" checked`,
-		`href="/purchases/7"`, ">#0007</a>", "<bdi>&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89", `datetime="2026-03-01T09:30:00Z"`,
-		`line-through`, `(voided)`, "Total (USD)", "days in UTC", `hx-get="/purchases"`, `hx-target="#table-purchases"`, `hx-push-url="true"`,
+		`href="/purchases/7"`, ">Purchase&nbsp;#0007</a>", "<bdi>&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89", `datetime="2026-03-01T09:30:00Z"`,
+		`line-through`, `>Voided</span>`, "Total (USD)", "days in UTC", `hx-get="/purchases"`, `hx-target="#table-purchases"`, `hx-push-url="true"`,
 		`<div id="purchases-toasts">`, toastStack, "Showing 1–2 of 2",
 		`<noscript><button type="submit" class="btn btn-sm">Search</button></noscript>`,
 	}},
@@ -196,8 +196,8 @@ var samplePages = []struct {
 		},
 	}, want: []string{
 		`href="/purchases"`, "menu-active", "Purchase #0007 · Invend", `<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
-		`<span class="sr-only print:not-sr-only">Purchase </span>#0007</p>`, `aria-label="Purchase #0007"`, "<li>#0007</li>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;",
-		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", `datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4"><svg `,
+		`<span class="sr-only print:not-sr-only">Purchase </span>#0007</p>`, `aria-label="Purchase #0007"`, "<li>Purchase #0007</li>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;",
+		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", `datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5"><span class="block size-4 shrink-0"><svg `,
 		`<link rel="stylesheet" media="print" href="/static/receipt-print.`,
 	}},
 	{name: "purchase voided", page: purchasePage{
@@ -216,8 +216,8 @@ var samplePages = []struct {
 		Sales:    []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2000}},
 		AllSales: 1, Page: 1, Pages: 1,
 	}, want: []string{
-		"Void purchase #0007 · Invend", `action="/purchases/7/void"`, "<li>Void</li>", "Voiding this purchase re-costs 1 later sale.",
-		`href="/purchases/7" class="btn btn-ghost">Cancel</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+		"Void purchase #0007 · Invend", `action="/purchases/7/void"`, "<li>Void</li>", " re-costs 1 later sale.",
+		`href="/purchases/7" class="btn btn-sm">Cancel</a>`, `name="confirm" value="1" class="btn btn-sm btn-error">Confirm`,
 	}},
 	{name: "sales", page: salesPage{
 		viewer: viewer{Username: hostile},
@@ -233,8 +233,8 @@ var samplePages = []struct {
 	}, want: []string{
 		`href="/sales"`, "menu-active", "Sales · Invend", `id="table-sales"`, `name="q"`, `name="item"`,
 		`name="from" value="2026-03-01"`, `name="to"`, `<option value="2" selected>`, `name="voided" value="include" checked`,
-		`href="/sales/7"`, ">#0007</a>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89", `datetime="2026-03-01T09:30:00Z"`,
-		`line-through`, `(voided)`, "Total (USD)", "<th>Client</th>", `hx-get="/sales"`, `hx-target="#table-sales"`, `hx-push-url="true"`,
+		`href="/sales/7"`, ">Sale&nbsp;#0007</a>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89", `datetime="2026-03-01T09:30:00Z"`,
+		`line-through`, `>Voided</span>`, "Total (USD)", "<th>Client</th>", `hx-get="/sales"`, `hx-target="#table-sales"`, `hx-push-url="true"`,
 		`<div id="sales-toasts">`, toastStack, "Showing 1–2 of 2",
 	}},
 	{name: "sales, none yet", page: salesPage{
@@ -252,8 +252,8 @@ var samplePages = []struct {
 		},
 	}, want: []string{
 		`href="/sales"`, "menu-active", "Sale #0007 · Invend", `<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
-		`<span class="sr-only print:not-sr-only">Sale </span>#0007</p>`, `aria-label="Sale #0007"`, "<li>#0007</li>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;",
-		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", `datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4"><svg `,
+		`<span class="sr-only print:not-sr-only">Sale </span>#0007</p>`, `aria-label="Sale #0007"`, "<li>Sale #0007</li>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;",
+		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", `datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5"><span class="block size-4 shrink-0"><svg `,
 		`<link rel="stylesheet" media="print" href="/static/receipt-print.`,
 	}},
 	{name: "sale voided", page: salePage{
@@ -272,17 +272,19 @@ var samplePages = []struct {
 		Sales:    []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2000}},
 		AllSales: 1, Page: 1, Pages: 1,
 	}, want: []string{
-		"Void sale #0007 · Invend", `action="/sales/7/void"`, "<li>Void</li>", "Voiding this sale re-costs 1 later sale.",
-		`href="/sales/7" class="btn btn-ghost">Cancel</a>`, `<li><a href="/sales">Sales</a></li>`,
+		"Void sale #0007 · Invend", `action="/sales/7/void"`, "<li>Void</li>", " re-costs 1 later sale.",
+		`href="/sales/7" class="btn btn-sm">Cancel</a>`, `<li><a href="/sales">Sales</a></li>`,
 	}},
 	{name: "sale void of refunds to confirm", page: purchaseConfirmPage{
 		viewer: viewer{Username: "root"},
 		SaleID: 7, IsVoid: true, Action: "/sales/7/void",
 		Sent:    []sentField{{Name: "version", Value: "3"}},
 		Refunds: []int64{3, 4}, Page: 1, Pages: 1,
+		Header:      docHeader{Kind: "Sale", Number: "#0007", At: signedIn},
+		RelatedRows: []docRelatedRow{{Number: "#0003", Href: "/sales/7/refunds/3", At: signedIn}, {Number: "#0004", Href: "/sales/7/refunds/4", At: signedIn}},
 	}, want: []string{
-		"Void sale #0007 · Invend", "Voiding this sale also voids 2 refunds.", "Refunds voided",
-		`href="/sales/7/refunds/3" class="link">Refund #0003</a>`, `href="/sales/7/refunds/4" class="link">Refund #0004</a>`,
+		"Void sale #0007 · Invend", "re-costs no sale.", "Confirm voids",
+		`href="/sales/7/refunds/3" class="link">Refund&nbsp;#0003</a>`, `href="/sales/7/refunds/4" class="link">Refund&nbsp;#0004</a>`,
 	}},
 	{name: "refund void to confirm", page: purchaseConfirmPage{
 		viewer: viewer{Username: "root"},
@@ -293,7 +295,7 @@ var samplePages = []struct {
 		AllSales: 1, Page: 1, Pages: 1,
 	}, want: []string{
 		"Void refund #0003 · Invend", `action="/sales/7/refunds/3/void"`, `<li><a href="/sales/7">Sale #0007</a></li>`,
-		"<li><a href=\"/sales/7/refunds/3\">Refund #0003</a></li>", "Voiding this refund re-costs 1 later sale.",
+		"<li><a href=\"/sales/7/refunds/3\">Refund #0003</a></li>", " re-costs 1 later sale.",
 	}},
 	{name: "edit refund", page: refundFormPage{
 		viewer: viewer{Username: hostile}, SaleID: 7, RefundID: 3, Version: 2, Note: hostile,
@@ -315,9 +317,9 @@ var samplePages = []struct {
 			{ID: 4, SaleID: 7, Units: 2, CreatedAt: signedIn, VoidedAt: signedIn},
 		},
 	}, want: []string{
-		`href="/sales/7/refunds/new" class="btn btn-sm">Refund</a>`, `refunded, net 2`, "Refunded (USD)", "<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;20.00",
-		`href="/sales/7/refunds/3" class="link">Refund #0003</a>`, `href="/sales/7/refunds/4" class="link">Refund #0004</a> <span class="badge badge-error badge-soft">Voided</span>`,
-		">1 unit</span>", ">2 units</span>",
+		`href="/sales/7/refunds/new" class="btn btn-sm btn-soft btn-primary">Refund</a>`, `refunded, net 2`, "Refunded (USD)", "<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;20.00",
+		`href="/sales/7/refunds/3" class="link">Refund&nbsp;#0003</a>`, `href="/sales/7/refunds/4" class="link">Refund&nbsp;#0004</a>`,
+		`<section aria-labelledby="receipt-related-title">`, `<span>Refund&nbsp;#0004</span>`, `<span>Voided</span>`,
 	}},
 	{name: "refund", page: refundPage{
 		viewer: viewer{Username: hostile},
@@ -355,7 +357,7 @@ var samplePages = []struct {
 		AllSales: 1, Page: 1, Pages: 1,
 	}, want: []string{
 		"Refund sale #0007 · Invend", `action="/sales/7/refunds/new"`, `<input type="hidden" name="quantity_1" value="2">`, "<li>Refund</li>",
-		"Saving this refund re-costs 1 later sale.", "<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;21.15", `name="cancel" value="1"`,
+		" re-costs 1 later sale.", "&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;21.15</span>", `name="cancel" value="1"`,
 	}},
 	{name: "purchase with returns", page: purchasePage{
 		viewer: viewer{Username: "root"},
@@ -365,13 +367,17 @@ var samplePages = []struct {
 			Lines: []ledger.Line{{LineNo: 1, ItemID: 4, ItemSKU: "LMP", ItemName: hostile, ItemUnit: "pcs", Quantity: 3, Returned: 1, UnitCost: 1000}},
 		},
 		Returns: []ledger.PurchaseReturnRow{
-			{ID: 3, PurchaseID: 7, Units: 1, CreatedAt: signedIn},
-			{ID: 4, PurchaseID: 7, Units: 2, CreatedAt: signedIn, VoidedAt: signedIn},
+			{ID: 3, PurchaseID: 7, Units: 1, Total: 1000, CreatedAt: signedIn},
+			{ID: 4, PurchaseID: 7, Units: 2, Total: 2000, CreatedAt: signedIn, VoidedAt: signedIn},
+		},
+		ReturnLines: map[int64][]purchaseReturnLine{
+			3: {{SKU: "LMP", Name: "Desk lamp", Unit: "pcs", Quantity: 1}},
+			4: {{SKU: "LMP", Name: "Desk lamp", Unit: "pcs", Quantity: 2}},
 		},
 	}, want: []string{
-		`href="/purchases/7/returns/new" class="btn btn-sm">Return</a>`, `returned, net 2`, "Returned (USD)", "<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;20.00",
-		`href="/purchases/7/returns/3" class="link">Return #0003</a>`, `href="/purchases/7/returns/4" class="link">Return #0004</a> <span class="badge badge-error badge-soft">Voided</span>`,
-		">1 unit</span>", ">2 units</span>",
+		`href="/purchases/7/returns/new" class="btn btn-sm btn-soft btn-primary">Return</a>`, `returned, net 2`, "Returned (USD)", "<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;20.00",
+		`href="/purchases/7/returns/3" class="link">Return&nbsp;#0003</a>`, `<tr class="opacity-60"><td><a href="/purchases/7/returns/4" class="link">Return&nbsp;#0004</a>`,
+		`<bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">1&nbsp;<span`, `<bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">2&nbsp;<span`,
 	}},
 	{name: "purchase return", page: purchaseReturnPage{
 		viewer: viewer{Username: hostile},
@@ -402,9 +408,11 @@ var samplePages = []struct {
 		PurchaseID: 7, IsVoid: true, Action: "/purchases/7/void",
 		Sent:    []sentField{{Name: "version", Value: "3"}},
 		Returns: []int64{3, 4}, Page: 1, Pages: 1,
+		Header:      docHeader{Kind: "Purchase", Number: "#0007", At: signedIn},
+		RelatedRows: []docRelatedRow{{Number: "#0003", Href: "/purchases/7/returns/3", At: signedIn}, {Number: "#0004", Href: "/purchases/7/returns/4", At: signedIn}},
 	}, want: []string{
-		"Void purchase #0007 · Invend", "Voiding this purchase also voids 2 returns.", "Returns voided",
-		`href="/purchases/7/returns/3" class="link">Return #0003</a>`, `href="/purchases/7/returns/4" class="link">Return #0004</a>`,
+		"Void purchase #0007 · Invend", "re-costs no sale.", "Confirm voids",
+		`href="/purchases/7/returns/3" class="link">Return&nbsp;#0003</a>`, `href="/purchases/7/returns/4" class="link">Return&nbsp;#0004</a>`,
 	}},
 	{name: "return void to confirm", page: purchaseConfirmPage{
 		viewer:     viewer{Username: "root"},
@@ -415,7 +423,7 @@ var samplePages = []struct {
 		AllSales: 1, Page: 1, Pages: 1,
 	}, want: []string{
 		"Void return #0003 · Invend", `action="/purchases/7/returns/3/void"`, `<li><a href="/purchases/7">Purchase #0007</a></li>`,
-		"<li><a href=\"/purchases/7/returns/3\">Return #0003</a></li>", "Voiding this return re-costs 1 later sale.",
+		"<li><a href=\"/purchases/7/returns/3\">Return #0003</a></li>", " re-costs 1 later sale.",
 	}},
 	{name: "edit return", page: purchaseReturnFormPage{
 		viewer: viewer{Username: hostile}, PurchaseID: 7, ReturnID: 3, Version: 2, Note: hostile,
@@ -450,7 +458,7 @@ var samplePages = []struct {
 		AllSales: 1, Page: 1, Pages: 1,
 	}, want: []string{
 		"Return to supplier from purchase #0007 · Invend", `action="/purchases/7/returns/new"`, `<input type="hidden" name="quantity_1" value="2">`,
-		"<li>Return</li>", "Saving this return re-costs 1 later sale.", "<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;21.15", `name="cancel" value="1"`,
+		"<li>Return</li>", " re-costs 1 later sale.", "&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;21.15</span>", `name="cancel" value="1"`,
 	}},
 	{name: "purchase history", page: documentHistoryPage{
 		viewer: viewer{Username: hostile},
@@ -471,10 +479,10 @@ var samplePages = []struct {
 		}},
 		Pager: pager{Table: "history", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
 	}, want: []string{
-		"History of purchase #0007 · Invend", `href="/purchases"`, "menu-active", `<a href="/purchases/7">#0007</a>`, "<li>History</li>",
-		`id="table-history"`, `<li id="v2"`, "Edited by ", `<bdi dir="auto">&#34;&gt;&lt;script&gt;`, ">Session</span>",
+		"History of purchase #0007 · Invend", `href="/purchases"`, "menu-active", `<li><a href="/purchases/7">Purchase #0007</a></li>`, "<li>History</li>",
+		`id="table-history"`, `<li id="v2"`, `<span class="font-semibold">Edited</span> by `, `<bdi dir="auto">&#34;&gt;&lt;script&gt;`, ">Session</span>",
 		`<span class="font-medium">Voided</span> <time datetime="2026-03-01T09:30:00Z"`, "Changes from v1",
-		`href="/purchases/7/history/2" class="btn btn-sm gap-1">View version`,
+		`href="/purchases/7/history/2" class="link link-hover shrink-0 whitespace-nowrap text-sm">View version`,
 	}},
 	{name: "sale version", page: documentVersionPage{
 		viewer: viewer{Username: hostile},
@@ -535,8 +543,8 @@ var samplePages = []struct {
 		},
 		Toasts: []toast{{Text: hostile, IsError: true}},
 	}, want: []string{
-		"Edit purchase #0007 · Invend", `action="/purchases/7/edit"`, `data-average-now`, `name="version" value="3"`, `href="/purchases/7">#0007</a>`,
-		`max-sm:before:content-[attr(data-label)]">10.57</p>`, `data-submit>Save changes`, `href="/purchases/7" class="btn btn-ghost w-full">Cancel`, toastStack,
+		"Edit purchase #0007 · Invend", `action="/purchases/7/edit"`, `data-average-now`, `name="version" value="3"`, `href="/purchases/7">Purchase #0007</a>`,
+		`before:content-[attr(data-label)]">10.57</p>`, `data-submit>Save changes`, `href="/purchases/7" class="btn btn-ghost w-full">Cancel`, toastStack,
 	}},
 	{name: "edit purchase short of stock", page: purchaseFormPage{
 		viewer:     viewer{Username: "root"},
@@ -562,9 +570,9 @@ var samplePages = []struct {
 		AllSales: 41, Page: 2, Pages: 3,
 	}, want: []string{
 		"Edit purchase #0007 · Invend", `action="/purchases/7/edit"`, `<input type="hidden" name="supplier" value="&#34;&gt;&lt;script&gt;`,
-		`<input type="hidden" name="version" value="3">`, `href="/sales/3" class="link">Sale #0003</a>`, `datetime="2026-03-01T09:30:00Z"`,
-		"<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;22.29", "<bdi>$</bdi>&nbsp;11.15 → none", "Showing 21–21 of 41",
-		`name="page" value="1"`, `name="page" value="3"`, `name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		`<input type="hidden" name="version" value="3">`, `href="/sales/3" class="link">Sale&nbsp;#0003</a>`, `datetime="2026-03-01T09:30:00Z"`,
+		"&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;22.29</span>", `<span class="whitespace-nowrap"><bdi>$</bdi>&nbsp;11.15</span> &rarr; none`, "Showing 21–21 of 41",
+		`name="page" value="1"`, `name="page" value="3"`, `name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	}},
 	{name: "new purchase, no currency", page: purchaseFormPage{
 		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Key: "0123456789abcdef0123456789abcdef",
@@ -599,7 +607,7 @@ var samplePages = []struct {
 		Toasts: []toast{{Text: hostile, IsError: true}},
 	}, want: []string{
 		"Edit sale #0007 · Invend", `action="/sales/7/edit"`, `data-sale-form`, `name="version" value="3"`, `href="/sales/7">Sale #0007</a>`,
-		`data-submit>Save changes`, `href="/sales/7" class="btn btn-ghost w-full">Cancel`, `data-up-to`, `data-lookup-url="/sales/7/edit/lookup"`, `Up to 7 <bdi dir="auto">`, toastStack,
+		`data-submit>Save changes`, `href="/sales/7" class="btn btn-ghost w-full">Cancel`, `data-up-to`, `data-lookup-url="/sales/7/edit/lookup"`, `Most you can sell: 7&nbsp;`, toastStack,
 	}},
 	{name: "edit sale short of stock", page: saleFormPage{
 		viewer: viewer{Username: "root"},
@@ -625,8 +633,8 @@ var samplePages = []struct {
 		AllSales: 1, Page: 1, Pages: 1,
 	}, want: []string{
 		"Edit sale #0007 · Invend", `action="/sales/7/edit"`, `<input type="hidden" name="client" value="&#34;&gt;&lt;script&gt;`,
-		`<li><a href="/sales/7">Sale #0007</a></li>`, "<li>Edit</li>", `href="/sales/3" class="link">Sale #0003</a>`,
-		"<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;22.29", `name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		`<li><a href="/sales/7">Sale #0007</a></li>`, "<li>Edit</li>", `href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
+		"&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;22.29</span>", `name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	}},
 	{name: "new sale, no currency", page: saleFormPage{
 		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Key: "0123456789abcdef0123456789abcdef",
@@ -740,7 +748,7 @@ var samplePages = []struct {
 		Toasts:    []toast{{Text: hostile, IsError: true}},
 	}, want: []string{
 		"No actions match these filters", `<a href="/audit" class="btn btn-sm">Clear all filters</a>`, `<option value="2" selected>`,
-		`<option value="items" selected>Items</option>`, `value="9999"`, "Showing only", `href="/audit?resource=items&amp;resource_id=9999"`,
+		`<option value="items" selected>Items</option>`, `value="9999"`, "Showing:", `href="/audit?resource=items&amp;resource_id=9999"`,
 		`href="/audit?user=2"`, "0</span> actions", toastStack,
 	}},
 	{name: "audit effects", page: auditEffectsPage{

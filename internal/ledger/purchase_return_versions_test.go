@@ -80,7 +80,7 @@ func TestPurchaseReturnVersionsShowACreateAnEditAndAVoid(t *testing.T) {
 		if edited.Action == nil || edited.Action.UserID != 3 || edited.Action.Name != "return.edit" {
 			t.Errorf("version 2 action = %+v, want return.edit by 3", edited.Action)
 		}
-		wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 2, UnitCost: 10, LineTotal: 20}
+		wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 2, UnitCost: 10, LineTotal: 20, Version: 2}
 		if !edited.PurchaseReturn.VoidedAt.IsZero() || edited.PurchaseReturn.Total != 20 ||
 			!slices.Equal(edited.PurchaseReturn.Lines, []PurchaseReturnLine{wantLine}) {
 			t.Errorf("version 2 return = %+v, want it live with 2 units at 10", edited.PurchaseReturn)
@@ -102,7 +102,7 @@ func TestPurchaseReturnVersionsShowACreateAnEditAndAVoid(t *testing.T) {
 		if made.Action == nil || made.Action.UserID != actor.UserID || made.Action.Name != "return.create" {
 			t.Errorf("version 1 action = %+v, want return.create by %d", made.Action, actor.UserID)
 		}
-		wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 1, UnitCost: 10, LineTotal: 10}
+		wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 1, UnitCost: 10, LineTotal: 10, Version: 1}
 		if made.PurchaseReturn.Total != 10 || !slices.Equal(made.PurchaseReturn.Lines, []PurchaseReturnLine{wantLine}) || len(made.Header) != 0 {
 			t.Errorf("version 1 return = %+v, header changes %+v; want 1 unit at 10 and no change", made.PurchaseReturn, made.Header)
 		}

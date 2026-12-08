@@ -1,10 +1,12 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/AhmdSkr/invend/internal/ledger"
 )
@@ -107,14 +109,15 @@ func (s *site) listSales(w http.ResponseWriter, r *http.Request) {
 }
 
 // salePage is the receipt of one sale. Refunds are the refunds made of it,
-// voided ones included. VoidedRefunds are the IDs of those its void voided
-// with it. Is58 says it is laid out for 58 mm paper rather than 80 mm. Toasts
+// voided ones included, and RefundLines the lines each held by refund ID.
+// VoidedRefunds are the IDs of those its void voided with it. Is58 says it is laid out for 58 mm paper rather than 80 mm. Toasts
 // say why a change to it was refused.
 type salePage struct {
 	viewer
 	prices
 	Sale          ledger.Sale
 	Refunds       []ledger.RefundRow
+	RefundLines   map[int64][]refundLine
 	VoidedRefunds []int64
 	Is58          bool
 	Toasts        []toast
@@ -129,17 +132,24 @@ func (p salePage) IsVoided() bool { return !p.Sale.VoidedAt.IsZero() }
 
 // Receipt is the live receipt, as the receipt partial draws it.
 func (p salePage) Receipt() saleReceipt {
-	return saleReceipt{prices: p.prices, Sale: p.Sale, Refunds: p.Refunds, VoidedRefunds: p.VoidedRefunds}
+	return saleReceipt{prices: p.prices, Sale: p.Sale, Refunds: p.Refunds, RefundLines: p.RefundLines, VoidedRefunds: p.VoidedRefunds}
+}
+
+// Crumbs is the trail above the receipt.
+func (p salePage) Crumbs() []docCrumb {
+	return []docCrumb{{Label: "Sales", Href: salesPath}, {Label: "Sale " + saleNumber(p.Sale.ID)}}
 }
 
 // saleReceipt is a sale's receipt as the receipt partial draws it. Version
 // is the past version it shows, 0 for the live receipt, which alone leads to
-// the history. Refunds are the sale's refunds, listed on the live receipt, and
-// VoidedRefunds the IDs of those its void voided with it.
+// the history. Refunds are the sale's refunds, listed on the live receipt,
+// RefundLines the lines each held by refund ID, and VoidedRefunds the IDs of
+// those its void voided with it.
 type saleReceipt struct {
 	prices
 	Sale          ledger.Sale
 	Refunds       []ledger.RefundRow
+	RefundLines   map[int64][]refundLine
 	VoidedRefunds []int64
 	Version       int64
 }
@@ -226,6 +236,106 @@ func (saleReceipt) RefundNumber(row ledger.RefundRow) string {
 	return "Refund " + refundNumber(row.ID)
 }
 
+// Header is the heading of the receipt: the live receipt leads to the sale's
+// history and, while the sale is live, to Edit and Void, or once voided to
+// Restore. A past version offers Print alone.
+func (p saleReceipt) Header() docHeader {
+	isVoided := !p.Sale.VoidedAt.IsZero()
+	actions := &docActions{PrintID: "receipt-print"}
+	if p.IsLive() {
+		actions = &docActions{
+			Base: salePath(p.Sale.ID), PrintID: "receipt-print", CanEdit: !isVoided, CanVoid: !isVoided,
+			CanRestore: isVoided, HasHistory: true, VoidDialog: "confirm-void", RestoreDialog: "confirm-restore",
+		}
+	}
+	return docHeader{
+		Kind: "Sale", Number: saleNumber(p.Sale.ID), At: p.Sale.CreatedAt, MadeBy: p.Sale.MadeByName,
+		IsVoided: isVoided, VoidedAt: p.Sale.VoidedAt, Version: p.Version, Actions: actions,
+	}
+}
+
+// Banner is the notice of a voided sale: who voided it and when, and the
+// refunds that went with it.
+func (p saleReceipt) Banner() docBanner {
+	return docBanner{
+		Noun: "sale", VoidedAt: p.Sale.VoidedAt, VoidedBy: p.Sale.VoidedByName,
+		Extra: voidedRefundsSentence(p.VoidedRefunds),
+	}
+}
+
+// voidedRefundsSentence names the refunds a sale's void voided with it, or is
+// empty when it voided none.
+func voidedRefundsSentence(ids []int64) string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, refundNumber(id))
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return "Refund " + names[0] + " was voided with it."
+	}
+	last := len(names) - 1
+	return "Refunds " + strings.Join(names[:last], ", ") + " and " + names[last] + " were voided with it."
+}
+
+// Notes are the client, the reference and the note.
+func (p saleReceipt) Notes() docNotes {
+	return docNotes{Party: "Client", Name: p.Sale.Client, Reference: p.Sale.Reference, Note: p.Sale.Note}
+}
+
+// DocLines are the lines the receipt shows, as the shared lines piece takes
+// them; the refunded columns come with the first refunded unit.
+func (p saleReceipt) DocLines() docLines {
+	lines := p.Lines()
+	rows := make([]docLineRow, 0, len(lines))
+	for _, l := range lines {
+		rows = append(rows, docLineRow{
+			Name: l.ItemName, SKU: l.ItemSKU, Unit: l.ItemUnit, Price: p.Money(l.UnitPrice),
+			Quantity: l.Quantity, Back: l.Refunded, Net: p.NetUnits(l), Amount: p.LineAmount(l),
+			IsAllBack: l.Quantity > 0 && l.Refunded == l.Quantity,
+		})
+	}
+	return docLines{HasBack: p.HasRefunds(), Muted: !p.Sale.VoidedAt.IsZero(), Currency: p.CurrencyCode(), Rows: rows}
+}
+
+// Summary is the card of totals under the lines.
+func (p saleReceipt) Summary() docSummary {
+	return docSummary{
+		HasBack: p.HasRefunds(), Muted: !p.Sale.VoidedAt.IsZero(), Currency: p.CurrencyCode(),
+		Total: p.Total(), Back: p.Refunded(), Net: p.Net(),
+	}
+}
+
+// HasUnitsLeft says some unit of the lines the receipt shows is not refunded.
+func (p saleReceipt) HasUnitsLeft() bool {
+	return slices.ContainsFunc(p.Lines(), func(l ledger.SaleLine) bool { return l.Refunded < l.Quantity })
+}
+
+// Related is the table of the sale's refunds. Its Refund button is for a live
+// sale with units left to refund. A refund the sale's void took says it was
+// voided with the sale; one voided earlier on its own says only Voided.
+func (p saleReceipt) Related() docRelated {
+	isVoided := !p.Sale.VoidedAt.IsZero()
+	rows := make([]docRelatedRow, 0, len(p.Refunds))
+	for _, r := range p.Refunds {
+		lines := make([]docRelatedLine, 0, len(p.RefundLines[r.ID]))
+		for _, l := range p.RefundLines[r.ID] {
+			lines = append(lines, docRelatedLine{Name: l.Name, Unit: l.Unit, Quantity: l.Quantity})
+		}
+		rows = append(rows, docRelatedRow{
+			Number: refundNumber(r.ID), Href: refundPath(r.SaleID, r.ID), At: r.CreatedAt,
+			Amount: p.Money(r.Total), IsVoided: !r.VoidedAt.IsZero(), Lines: lines,
+			IsVoidedWithParent: isVoided && slices.Contains(p.VoidedRefunds, r.ID),
+		})
+	}
+	return docRelated{
+		CanAdd: p.HasUnitsLeft(), ParentVoided: isVoided,
+		NewHref: salePath(p.Sale.ID) + "/refunds/new", Currency: p.CurrencyCode(), Rows: rows,
+	}
+}
+
 // showSale shows the receipt of the sale in the path, laid out for 58 mm
 // paper when the address says paper=58, with why a change to it was refused
 // in a toast when one waits to be shown.
@@ -252,6 +362,10 @@ func (s *site) showSale(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if p.RefundLines, err = s.heldRefundLinesOf(r.Context(), sale, p.Refunds); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !sale.VoidedAt.IsZero() {
 		if p.VoidedRefunds, err = s.sales.RefundsVoidedWithSale(r.Context(), id); err != nil {
 			s.fail(w, r, err)
@@ -263,6 +377,20 @@ func (s *site) showSale(w http.ResponseWriter, r *http.Request) {
 		p.Toasts = []toast{{Text: re.message, Parts: re.parts, IsError: true}}
 	}
 	s.show(w, r, http.StatusOK, p)
+}
+
+// heldRefundLinesOf reads the lines each of the sale's refunds holds, by
+// refund ID, each named by the item of the sale line it brings back.
+func (s *site) heldRefundLinesOf(ctx context.Context, sale ledger.Sale, rows []ledger.RefundRow) (map[int64][]refundLine, error) {
+	stored, err := s.refunds.LinesOfSale(ctx, sale.ID)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[int64][]refundLine, len(rows))
+	for _, row := range rows {
+		held[row.ID], _ = heldLinesOfRefund(stored[row.ID], !row.VoidedAt.IsZero(), row.Version, sale)
+	}
+	return held, nil
 }
 
 // saleID reads the sale ID in the path, answering 404 for one that cannot

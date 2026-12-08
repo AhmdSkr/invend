@@ -34,8 +34,9 @@ type CartItem struct {
 	Price      *int64
 }
 
-// SearchItems returns up to limit active items whose SKU or name holds q,
-// ignoring ASCII case, after trimming, by name and then ID; % _ and \ match
+// SearchItems returns up to limit items whose SKU or name holds q, ignoring
+// ASCII case, after trimming: the active ones first, then the archived, each by
+// name and then ID, so the archived fill only what the active leave; % _ and \ match
 // themselves, and an empty q matches every item. Each comes with the stock it
 // has now, all in one statement. A q over 200 characters is refused with
 // ErrSearchTooLong.
@@ -58,8 +59,8 @@ func (s *Purchases) SearchItems(ctx context.Context, q string, limit int) ([]Car
 	return items, nil
 }
 
-// ItemBySKU returns the active item whose SKU is sku, ignoring ASCII case,
-// with the stock it has now, or ErrNoItem. An SKU over 200 characters is
+// ItemBySKU returns the item, archived or not, whose SKU is sku, ignoring ASCII
+// case, with the stock it has now, or ErrNoItem. An SKU over 200 characters is
 // refused with ErrSearchTooLong.
 func (s *Purchases) ItemBySKU(ctx context.Context, sku string) (CartItem, error) {
 	sku = strings.TrimSpace(sku)

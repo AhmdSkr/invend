@@ -79,7 +79,7 @@ func TestRefundVersionsShowACreateAnEditAndAVoid(t *testing.T) {
 		if edited.Action == nil || edited.Action.UserID != 3 || edited.Action.Name != "refund.edit" {
 			t.Errorf("version 2 action = %+v, want refund.edit by 3", edited.Action)
 		}
-		wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 2, UnitPrice: 1500, LineTotal: 3000}
+		wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 2, UnitPrice: 1500, LineTotal: 3000, Version: 2}
 		if !edited.Refund.VoidedAt.IsZero() || edited.Refund.Total != 3000 || !slices.Equal(edited.Refund.Lines, []RefundLine{wantLine}) {
 			t.Errorf("version 2 refund = %+v, want it live with 2 units at 1500", edited.Refund)
 		}
@@ -100,7 +100,7 @@ func TestRefundVersionsShowACreateAnEditAndAVoid(t *testing.T) {
 		if made.Action == nil || made.Action.UserID != actor.UserID || made.Action.Name != "refund.create" {
 			t.Errorf("version 1 action = %+v, want refund.create by %d", made.Action, actor.UserID)
 		}
-		wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 1, UnitPrice: 1500, LineTotal: 1500}
+		wantLine := RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 1, UnitPrice: 1500, LineTotal: 1500, Version: 1}
 		if made.Refund.Total != 1500 || !slices.Equal(made.Refund.Lines, []RefundLine{wantLine}) || len(made.Header) != 0 {
 			t.Errorf("version 1 refund = %+v, header changes %+v; want 1 unit at 1500 and no change", made.Refund, made.Header)
 		}

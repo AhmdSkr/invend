@@ -40,6 +40,7 @@ func TestThePurchaseReturnEditFormShowsTheReturnAsItIsNow(t *testing.T) {
 		`<li><a href="/purchases/1">Purchase #0001</a></li>`, `<li><a href="/purchases/1/returns/1">Return #0001</a></li>`, "<li>Edit</li>",
 		`id="quantity_1" name="quantity_1" value="2" min="0" max="5"`, ">damaged</textarea>",
 		`href="/purchases/1/returns/1" class="btn btn-ghost w-full">Cancel`, `class="btn btn-primary btn-lg w-full">Save changes`,
+		"Edit Return&nbsp;#0001", "Made by " + rootName, "Return of",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the edit form is missing %q", want)
@@ -48,7 +49,7 @@ func TestThePurchaseReturnEditFormShowsTheReturnAsItIsNow(t *testing.T) {
 	if strings.Contains(body, `name="key"`) {
 		t.Error("the edit form carries a key")
 	}
-	if rows := returnRows(body); len(rows) != 1 || !strings.Contains(plainText(rows[0]), "5 pcs left to return") {
+	if rows := returnRows(body); len(rows) != 1 || !strings.Contains(rows[0], `Left to return</dt><dd class="tabular-nums font-semibold">5&nbsp;`) {
 		t.Errorf("the line does not count its own units as left: %v", rows)
 	}
 
@@ -169,8 +170,8 @@ func TestAPurchaseReturnEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 		"Edit return #0001 · Invend", `action="/purchases/1/returns/1/edit"`, `<input type="hidden" name="quantity_1" value="5">`,
 		`<input type="hidden" name="version" value="1">`, `<input type="hidden" name="note" value="damaged">`,
 		`<li><a href="/purchases/1">Purchase #0001</a></li>`, `<li><a href="/purchases/1/returns/1">Return #0001</a></li>`, "<li>Edit</li>",
-		"Saving this edit re-costs 1 later sale.", `href="/sales/1" class="link">Sale #0001</a>`,
-		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		"Saving Return\u00a0#0001 re-costs 1 later sale.", `href="/sales/1" class="link">Sale&nbsp;#0001</a>`,
+		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)

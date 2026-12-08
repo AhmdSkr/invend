@@ -47,7 +47,9 @@ type purchaseBody struct {
 	Total     string             `json:"total"`
 	VoidedAt  *string            `json:"voided_at"`
 	// MadeBy is null when the audit holds no first action for the purchase.
-	MadeBy    *int64 `json:"made_by"`
+	MadeBy *int64 `json:"made_by"`
+	// VoidedBy is null while the purchase is live and where the audit holds no void action for it.
+	VoidedBy  *int64 `json:"voided_by"`
 	Version   int64  `json:"version"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
@@ -97,6 +99,7 @@ type purchaseRowBody struct {
 	Reference *string `json:"reference"`
 	LineCount int     `json:"line_count"`
 	Total     string  `json:"total"`
+	Returned  string  `json:"returned"`
 	VoidedAt  *string `json:"voided_at"`
 	MadeBy    *int64  `json:"made_by"`
 	CreatedAt string  `json:"created_at"`
@@ -331,12 +334,17 @@ func (a *api) listPurchases(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
+		returned, err := formatMoney(cur, row.Returned)
+		if err != nil {
+			return err
+		}
 		bodies = append(bodies, purchaseRowBody{
 			ID:        row.ID,
 			Supplier:  optionalText(row.Supplier),
 			Reference: optionalText(row.Reference),
 			LineCount: row.Lines,
 			Total:     total,
+			Returned:  returned,
 			VoidedAt:  optionalTimestamp(row.VoidedAt),
 			MadeBy:    optionalID(row.MadeByID),
 			CreatedAt: timestamp(row.CreatedAt),
@@ -486,6 +494,7 @@ func newPurchaseBody(p ledger.Purchase, cur *currency.Currency) (purchaseBody, e
 		Lines:     make([]purchaseLineBody, 0, len(p.Lines)),
 		VoidedAt:  optionalTimestamp(p.VoidedAt),
 		MadeBy:    optionalID(p.MadeByID),
+		VoidedBy:  optionalID(p.VoidedByID),
 		Version:   p.Version,
 		CreatedAt: timestamp(p.CreatedAt),
 		UpdatedAt: timestamp(p.UpdatedAt),

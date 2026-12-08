@@ -167,6 +167,8 @@ func TestListRowsCarryTheFieldsALineShows(t *testing.T) {
 	l := openListShop(t)
 	// A removed line neither counts nor adds to the total.
 	exec(t, l.d, "UPDATE purchase_lines SET removed_at = 9, version = 2 WHERE purchase_id = ? AND line_no = 2", l.p2)
+	// A void removes the lines the purchase held, at the version it makes; the row keeps them.
+	exec(t, l.d, "UPDATE purchase_lines SET removed_at = 9, version = (SELECT version FROM purchases WHERE id = ?) WHERE purchase_id = ?", l.p4, l.p4)
 
 	rows, _, err := l.s.List(t.Context(), Filter{IncludeVoided: true}, 0, 50)
 	if err != nil {
@@ -192,6 +194,64 @@ func TestListRowsCarryTheFieldsALineShows(t *testing.T) {
 			g.MadeByName != want[i].MadeByName || !g.CreatedAt.Equal(want[i].CreatedAt) || !g.VoidedAt.Equal(want[i].VoidedAt) {
 			t.Errorf("row %d = %+v, want %+v", i, g, want[i])
 		}
+	}
+}
+
+// returnedOf is the list's row of the purchase.
+func returnedOf(t *testing.T, p *Purchases, id int64) PurchaseRow {
+	t.Helper()
+	rows, _, err := p.List(t.Context(), Filter{IncludeVoided: true}, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("purchase %d is not listed", id)
+	return PurchaseRow{}
+}
+
+func TestListRowsCarryWhatWasReturned(t *testing.T) {
+	d, p := openShop(t)
+	r := NewPurchaseReturns(d)
+	id := mustBuy(t, p, buy(1, 5, "10.00"), buy(2, 5, "10.00"))
+	none := mustBuy(t, p, buy(1, 1, "10.00"))
+
+	if got := returnedOf(t, p, none); got.Returned != 0 || got.IsFullyReturned {
+		t.Errorf("purchase with no return = %d, fully %t; want 0, false", got.Returned, got.IsFullyReturned)
+	}
+
+	first := mustReturn(t, r, id, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
+	if got := returnedOf(t, p, id); got.Returned != 2000 || got.IsFullyReturned {
+		t.Errorf("part returned = %d, fully %t; want 2000, false", got.Returned, got.IsFullyReturned)
+	}
+
+	mustReturn(t, r, id, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 3}, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 5})
+	if got := returnedOf(t, p, id); got.Returned != 10000 || !got.IsFullyReturned {
+		t.Errorf("all returned = %d, fully %t; want 10000, true", got.Returned, got.IsFullyReturned)
+	}
+
+	if _, err := r.Void(t.Context(), actor, first.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := returnedOf(t, p, id); got.Returned != 8000 || got.IsFullyReturned {
+		t.Errorf("a return voided = %d, fully %t; want 8000, false", got.Returned, got.IsFullyReturned)
+	}
+
+	live, err := p.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Void(t.Context(), actor, id, live.Version); err != nil {
+		t.Fatal(err)
+	}
+	if got := returnedOf(t, p, id); got.Returned != 8000 || got.IsFullyReturned {
+		t.Errorf("a voided purchase = %d, fully %t; want 8000 kept, false", got.Returned, got.IsFullyReturned)
+	}
+	if got := returnedOf(t, p, id); got.Lines != 2 || got.Total != 10000 {
+		t.Errorf("a voided purchase = %d lines, total %d; want the 2 lines and 10000 it held", got.Lines, got.Total)
 	}
 }
 

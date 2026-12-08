@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,13 +58,14 @@ func (d document) Parent() *document {
 	return &document{documentKind: *d.parent, ID: d.ParentID}
 }
 
-// Crumb names the document in a breadcrumb: its number, led by its label
-// when it belongs to another document.
-func (d document) Crumb() string {
-	if d.parent == nil {
-		return d.Number()
+// crumbs is the trail to the document: its list, the document it belongs to
+// when it belongs to one, and the document itself.
+func (d document) crumbs() []docCrumb {
+	out := []docCrumb{{Label: d.Plural, Href: d.ListHref()}}
+	if parent := d.Parent(); parent != nil {
+		out = append(out, docCrumb{Label: parent.Label + " " + parent.Number(), Href: parent.Href()})
 	}
-	return d.Label + " " + d.Number()
+	return append(out, docCrumb{Label: d.Label + " " + d.Number(), Href: d.Href()})
 }
 
 // Number is the document's number as the pages show it.
@@ -143,10 +145,12 @@ func versionOfSale(v ledger.SaleVersion) documentVersion {
 	}
 }
 
-func versionOfRefund(v ledger.RefundVersion) documentVersion {
+// versionOfRefund is version v of a refund; units are the units of its sale's
+// items by sale line number, which name the unit of each refunded line.
+func versionOfRefund(v ledger.RefundVersion, units map[int64]string) documentVersion {
 	live := make(map[int64]documentLine, len(v.Refund.Lines))
 	for _, l := range v.Refund.Lines {
-		live[l.LineNo] = documentLine{quantity: l.Quantity, amount: l.UnitPrice}
+		live[l.LineNo] = documentLine{unit: units[l.SaleLineNo], quantity: l.Quantity, amount: l.UnitPrice}
 	}
 	return documentVersion{
 		number: v.Refund.Version, at: v.Refund.UpdatedAt, action: v.Action, madeWith: v.By,
@@ -154,10 +158,12 @@ func versionOfRefund(v ledger.RefundVersion) documentVersion {
 	}
 }
 
-func versionOfReturn(v ledger.PurchaseReturnVersion) documentVersion {
+// versionOfReturn is version v of a return; units are the units of its
+// purchase's items by purchase line number.
+func versionOfReturn(v ledger.PurchaseReturnVersion, units map[int64]string) documentVersion {
 	live := make(map[int64]documentLine, len(v.PurchaseReturn.Lines))
 	for _, l := range v.PurchaseReturn.Lines {
-		live[l.LineNo] = documentLine{quantity: l.Quantity, amount: l.UnitCost}
+		live[l.LineNo] = documentLine{unit: units[l.PurchaseLineNo], quantity: l.Quantity, amount: l.UnitCost}
 	}
 	return documentVersion{
 		number: v.PurchaseReturn.Version, at: v.PurchaseReturn.UpdatedAt, action: v.Action, madeWith: v.By,
@@ -419,6 +425,12 @@ type documentHistoryPage struct {
 }
 
 func (documentHistoryPage) templateName() string { return "document-history" }
+
+// Crumbs is the trail above the history.
+func (p documentHistoryPage) Crumbs() []docCrumb {
+	return append(p.Doc.crumbs(), docCrumb{Label: "History"})
+}
+
 func (p documentHistoryPage) Title() string {
 	return "History of " + p.Doc.Noun + " " + p.Doc.Number()
 }
@@ -451,6 +463,19 @@ type documentVersionPage struct {
 }
 
 func (documentVersionPage) templateName() string { return "document-version" }
+
+// Crumbs is the trail above the version: the history it is one of leads back.
+func (p documentVersionPage) Crumbs() []docCrumb {
+	return append(p.Doc.crumbs(),
+		docCrumb{Label: "History", Href: p.Doc.HistoryHref()},
+		docCrumb{Label: "v" + strconv.FormatInt(p.Number, 10)})
+}
+
+// Banner is the notice on a past version.
+func (p documentVersionPage) Banner() docBanner {
+	return docBanner{Version: p.Number, Versions: p.Latest, CurrentHref: p.Doc.Href()}
+}
+
 func (p documentVersionPage) Title() string {
 	return "v" + strconv.FormatInt(p.Number, 10) + " of " + p.Doc.Noun + " " + p.Doc.Number()
 }
@@ -472,6 +497,28 @@ type documentRow struct {
 	// Restored says the version took the document out of the void.
 	Restored bool
 	Lines    []lineChangeRow
+}
+
+// documentHeadline is a version's sentence split for the page: Lead is its
+// first word, shown in semibold, and Parts the rest.
+type documentHeadline struct {
+	Lead  string
+	Parts []sentencePart
+}
+
+// Headline is the version's sentence with its verb set apart. A sentence
+// that opens with a link has no verb to set apart.
+func (r documentRow) Headline() documentHeadline {
+	if len(r.Verb) == 0 || r.Verb[0].Href != "" {
+		return documentHeadline{Parts: r.Verb}
+	}
+	lead, rest, _ := strings.Cut(r.Verb[0].Text, " ")
+	parts := slices.Clone(r.Verb)
+	parts[0].Text = ""
+	if rest != "" || len(r.Verb) > 1 {
+		parts[0].Text = " " + rest
+	}
+	return documentHeadline{Lead: lead, Parts: parts}
 }
 
 // HasChanges says the version changed anything.
@@ -530,7 +577,8 @@ var madeWithCauses = map[string]string{
 	"sale.restore":     "Restored with ",
 }
 
-// recostCauses say which change of a purchase or a sale re-costed a sale.
+// recostCauses say which change of a purchase, a sale, a refund or a return
+// re-costed a sale.
 var recostCauses = map[string]string{
 	"purchase.edit":    "the edit of",
 	"purchase.void":    "the void of",
@@ -538,6 +586,12 @@ var recostCauses = map[string]string{
 	"sale.edit":        "the edit of",
 	"sale.void":        "the void of",
 	"sale.restore":     "the restore of",
+	"refund.create":    "the creation of",
+	"refund.edit":      "the edit of",
+	"refund.void":      "the void of",
+	"return.create":    "the creation of",
+	"return.edit":      "the edit of",
+	"return.void":      "the void of",
 }
 
 // headerLabels name the header fields a version changed.
@@ -668,29 +722,47 @@ func causeOf(name string) string {
 // recostSentence names what made a version of the sale or purchase owner that
 // no action of its own made: the refund or the return that wrote it, linked
 // to the version of it that did, or the action whose cascade re-costed a
-// sale, linked to the version of the document it made.
+// sale, linked to the version of the document it made. A refund or a return
+// that re-costed a later sale is named like any other action, and linked to
+// its own sale or purchase, not to owner.
 func recostSentence(owner document, by ledger.RecostBy) []sentencePart {
-	switch by.Resource {
-	case "refunds":
+	switch {
+	case by.Resource == "refunds" && !by.IsCascade:
 		d := document{documentKind: refundDocs, ID: by.ResourceID, ParentID: owner.ID}
-		return []sentencePart{{Text: d.Label + " " + d.Number(), Href: d.versionHref(by.Version)}}
-	case "returns":
+		return ownWriteSentence(d, by)
+	case by.Resource == "returns" && !by.IsCascade:
 		d := document{documentKind: returnDocs, ID: by.ResourceID, ParentID: owner.ID}
-		return []sentencePart{{Text: d.Label + " " + d.Number(), Href: d.versionHref(by.Version)}}
+		return ownWriteSentence(d, by)
 	}
 	cause, ok := recostCauses[by.Action.Name]
 	if !ok {
 		cause = "a change to"
 	}
-	kind := purchaseDocs
-	if by.Resource == "sales" {
-		kind = saleDocs
+	var d document
+	switch by.Resource {
+	case "refunds":
+		d = document{documentKind: refundDocs, ID: by.ResourceID, ParentID: by.ParentID}
+	case "returns":
+		d = document{documentKind: returnDocs, ID: by.ResourceID, ParentID: by.ParentID}
+	case "sales":
+		d = document{documentKind: saleDocs, ID: by.ResourceID}
+	default:
+		d = document{documentKind: purchaseDocs, ID: by.ResourceID}
 	}
-	d := document{documentKind: kind, ID: by.ResourceID}
 	return []sentencePart{
 		{Text: "Re-cost by " + cause + " "},
 		{Text: d.Label + " " + d.Number(), Href: d.versionHref(by.Version)},
 	}
+}
+
+// ownWriteSentence names the refund or return d that wrote a version of its
+// sale or purchase, linked to its version; one that voided it says so.
+func ownWriteSentence(d document, by ledger.RecostBy) []sentencePart {
+	parts := []sentencePart{{Text: d.Label + " " + d.Number(), Href: d.versionHref(by.Version)}}
+	if by.Action.Name == "refund.void" || by.Action.Name == "return.void" {
+		parts = append(parts, sentencePart{Text: " voided"})
+	}
+	return parts
 }
 
 // madeWithSentence names the void or the restore of a sale or a purchase that
@@ -720,7 +792,8 @@ func lineChangeRows(v documentVersion, prev *documentVersion, money prices) []li
 	// A version with an action of its own was an edit or a void, whose line
 	// changes are what it did; only a version a re-cost made says a cost
 	// was re-calculated.
-	isRecost := v.recostBy != nil && v.recostBy.Resource != "refunds" && v.recostBy.Resource != "returns"
+	isOwnWrite := v.recostBy != nil && !v.recostBy.IsCascade && (v.recostBy.Resource == "refunds" || v.recostBy.Resource == "returns")
+	isRecost := v.recostBy != nil && !isOwnWrite
 	for _, c := range v.lines {
 		title, ok := lineTitles[c.Kind]
 		if !ok {

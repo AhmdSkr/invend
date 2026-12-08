@@ -31,8 +31,9 @@ func TestSearchItems(t *testing.T) {
 		q    string
 		want []string
 	}{
-		{"empty matches every active item by name", "", []string{"A", "B", "WID_1", "WIDX"}},
-		{"an archived item is left out", "item c", nil},
+		{"empty lists the active items by name, then the archived", "", []string{"A", "B", "WID_1", "WIDX", "C"}},
+		{"an archived item comes after the active ones", "item", []string{"A", "B", "C"}},
+		{"an archived item alone", "item c", []string{"C"}},
 		{"SKU ignoring case", "wid_", []string{"WID_1"}},
 		{"name ignoring case", "ITEM B", []string{"B"}},
 		{"percent matches itself", "100%", []string{"WID_1"}},
@@ -62,6 +63,7 @@ func TestSearchItems(t *testing.T) {
 			{ID: 2, SKU: "B", Name: "Item B", Unit: "pcs"},
 			{ID: 4, SKU: "WID_1", Name: "Widget 100%", Unit: "box", Quantity: 2, Value: 300},
 			{ID: 5, SKU: "WIDX", Name: "Widget plain", Unit: "pcs"},
+			{ID: 3, SKU: "C", Name: "Item C", Unit: "pcs", IsArchived: true},
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("SearchItems = %+v, want %+v", got, want)
@@ -72,6 +74,17 @@ func TestSearchItems(t *testing.T) {
 		got, err := s.SearchItems(t.Context(), "", 2)
 		if err != nil || !slices.Equal(skus(got), []string{"A", "B"}) {
 			t.Errorf("SearchItems limit 2 = %q, %v; want A and B", skus(got), err)
+		}
+	})
+
+	t.Run("the archived fill only what the active leave", func(t *testing.T) {
+		got, err := s.SearchItems(t.Context(), "", 5)
+		if err != nil || !slices.Equal(skus(got), []string{"A", "B", "WID_1", "WIDX", "C"}) {
+			t.Errorf("SearchItems limit 5 = %q, %v; want the four active, then C", skus(got), err)
+		}
+		got, err = s.SearchItems(t.Context(), "", 4)
+		if err != nil || !slices.Equal(skus(got), []string{"A", "B", "WID_1", "WIDX"}) {
+			t.Errorf("SearchItems limit 4 = %q, %v; want the four active and no archived", skus(got), err)
 		}
 	})
 
@@ -118,7 +131,7 @@ func TestItemBySKU(t *testing.T) {
 		{"ignoring ASCII case", "a", CartItem{ID: 1, SKU: "A", Name: "Item A", Unit: "pcs", Quantity: 4, Value: 1000}, nil},
 		{"never bought has no stock", "B", CartItem{ID: 2, SKU: "B", Name: "Item B", Unit: "pcs"}, nil},
 		{"a substring is not a match", "Item", CartItem{}, ErrNoItem},
-		{"an archived item is not found", "C", CartItem{}, ErrNoItem},
+		{"an archived item is found, flagged", "C", CartItem{ID: 3, SKU: "C", Name: "Item C", Unit: "pcs", IsArchived: true}, nil},
 		{"too long", strings.Repeat("a", 201), CartItem{}, ErrSearchTooLong},
 	}
 	for _, tt := range tests {

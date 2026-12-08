@@ -85,8 +85,7 @@ func TestTheRefundPage(t *testing.T) {
 			`<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
 			`<span class="sr-only print:not-sr-only">Refund </span>#0001</p>`, `aria-label="Refund #0001"`,
 			`<a href="/sales/1" class="link">Sale #0001</a>`,
-			`<div class="flex flex-wrap justify-end gap-2 no-print">`,
-			`<button type="button" id="receipt-print" class="btn btn-primary btn-sm gap-1.5 no-print" hidden><span class="block size-4"><svg `,
+			`<button type="button" id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5"><span class="block size-4 shrink-0"><svg `,
 			`<script src="/static/receipt-print.`, `<link rel="stylesheet" media="print" href="/static/receipt-print.`,
 			`>Edit</a>`, `>History</a>`,
 		} {
@@ -106,7 +105,7 @@ func TestTheRefundPage(t *testing.T) {
 		}
 		// The buttons sit in the header, and the print stylesheet hides them.
 		head, _, _ := strings.Cut(body, "</header>")
-		_, buttons, _ := strings.Cut(head, `justify-end gap-2 no-print">`)
+		_, buttons, _ := strings.Cut(head, `<div class="no-print flex items-center gap-2">`)
 		for _, want := range []string{"History", "Edit", "Void", "Print"} {
 			if !strings.Contains(buttons, want) {
 				t.Errorf("the header's no-print buttons miss %q", want)
@@ -131,7 +130,7 @@ func TestTheRefundPage(t *testing.T) {
 				t.Errorf("the page does not read %q: %s", want, text)
 			}
 		}
-		if !strings.Contains(body, `<span class="badge badge-error badge-soft">Voided</span> <time datetime="`) {
+		if !strings.Contains(body, `<span class="font-semibold">Voided</span> <time datetime="`) {
 			t.Error("the voided badge does not carry the date")
 		}
 		if !strings.Contains(body, `<p class="receipt-voided">`) {
@@ -157,6 +156,95 @@ func TestTheRefundPage(t *testing.T) {
 	})
 }
 
+// The page of a refund is laid out as the other document pages are: its
+// status, the sale it belongs to, who voided it and when, its note with its
+// line breaks, and its lines as a table or as cards.
+func TestTheRefundPageIsLaidOutAsADocumentPage(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, sale := s.soldLamps(t)
+	note := "damaged\nin transit"
+	made := s.refund(t, sale.ID, note, ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	other := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	path := refundPath(sale.ID, made.ID)
+
+	t.Run("a live refund says Live, links its sale with its date and offers Edit, History and Void", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
+		for _, want := range []string{
+			`<h2 class="text-2xl font-bold">Refund&nbsp;#0001</h2><span class="badge badge-success badge-soft">Live</span>`,
+			`<span class="text-base-content/60">Refund of</span><a href="/sales/1" class="link font-medium">Sale&nbsp;#0001</a>`,
+			`>Edit</a>`, `>History</a>`, `command="show-modal" commandfor="confirm-void" class="btn btn-error btn-soft btn-sm ml-auto">Void</button>`,
+			`whitespace-pre-wrap`, "damaged\nin transit",
+			`<th class="text-right">Price (`, `<th class="text-right">Quantity</th>`, `<th class="text-right">Amount (`,
+			`<ul class="flex flex-col gap-3 md:hidden">`, `<dt>Total (`, `<dialog id="confirm-void"`,
+			`<li><a href="/sales">Sales</a></li>`, `<li>Refund #0001</li>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the page is missing %q", want)
+			}
+		}
+		if strings.Contains(body, "doc-banner") || strings.Contains(body, "This refund is voided.") {
+			t.Error("a live refund shows the voided notice")
+		}
+	})
+	t.Run("a voided refund says who voided it and when, and offers Print and History only", func(t *testing.T) {
+		if _, err := s.refunds.Void(t.Context(), s.actor(t), made.ID, made.Version); err != nil {
+			t.Fatal(err)
+		}
+		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
+		text := plainText(body)
+		for _, want := range []string{"This refund is voided.", "by " + rootName + ". The lines are shown as they were just before."} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the page does not read %q: %s", want, text)
+			}
+		}
+		for _, want := range []string{`<span class="badge badge-error badge-soft">Voided</span>`, `>History</a>`, `id="receipt-print"`, `opacity-60`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the page is missing %q", want)
+			}
+		}
+		for _, absent := range []string{`>Edit</a>`, `>Void</button>`, `<dialog id="confirm-void"`, `badge-success`} {
+			if strings.Contains(body, absent) {
+				t.Errorf("a voided refund shows %q", absent)
+			}
+		}
+	})
+	t.Run("a refund voided with its sale names the sale, its voider and its date", func(t *testing.T) {
+		s.mustVoidSale(t, sale.ID, s.mustGetSale(t, sale.ID).Version)
+		body := s.do(t, http.MethodGet, refundPath(sale.ID, other.ID), nil, root).Body.String()
+		text := plainText(body)
+		for _, want := range []string{
+			"Voided with Sale #0001", "This refund is voided.", "which " + rootName + " voided on", "Restore the sale to bring this refund back.",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the page does not read %q: %s", want, text)
+			}
+		}
+		if !strings.Contains(body, `<a href="/sales/1" class="link font-medium">Sale&nbsp;#0001</a> <span class="badge badge-error badge-soft badge-sm">Voided</span>`) {
+			t.Error("the context bar does not mark the sale voided")
+		}
+		for _, absent := range []string{`>Edit</a>`, `>Void</button>`, `>Restore</button>`} {
+			if strings.Contains(body, absent) {
+				t.Errorf("a refund voided with its sale shows %q", absent)
+			}
+		}
+	})
+}
+
+// paperRefunds is the list of refunds the paper half of a receipt holds.
+func paperRefunds(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `<section aria-labelledby="receipt-related-title">`)
+	if start < 0 {
+		t.Fatal("the paper receipt lists no refunds")
+	}
+	end := strings.Index(body[start:], "</section>")
+	if end < 0 {
+		t.Fatal("the paper list of refunds does not end")
+	}
+	return body[start : start+end]
+}
+
 func TestTheSaleReceiptShowsItsRefunds(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
@@ -166,7 +254,7 @@ func TestTheSaleReceiptShowsItsRefunds(t *testing.T) {
 	t.Run("a sale with nothing refunded reads as it did", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, salePath(sale.ID), nil, root).Body.String()
 		text := plainText(body)
-		for _, absent := range []string{"refunded", "Refunded", "Net", "Refunds"} {
+		for _, absent := range []string{"refunded", "Refunded", "Net"} {
 			if strings.Contains(text, absent) {
 				t.Errorf("the receipt mentions %q with nothing refunded", absent)
 			}
@@ -174,7 +262,10 @@ func TestTheSaleReceiptShowsItsRefunds(t *testing.T) {
 		if !strings.Contains(text, "5 pcs") || !strings.Contains(text, "Total (USD) $ 75.00") {
 			t.Errorf("the receipt does not read as before: %s", text)
 		}
-		if !strings.Contains(body, `<a href="/sales/1/refunds/new" class="btn btn-sm">Refund</a>`) {
+		if !strings.Contains(text, "No refunds yet.") {
+			t.Errorf("the receipt does not say there are no refunds: %s", text)
+		}
+		if !strings.Contains(body, `<a href="/sales/1/refunds/new" class="btn btn-sm btn-soft btn-primary">Refund</a>`) {
 			t.Error("the live receipt has no Refund button")
 		}
 	})
@@ -201,19 +292,35 @@ func TestTheSaleReceiptShowsItsRefunds(t *testing.T) {
 			}
 		}
 	})
-	t.Run("the refunds are listed by number, date and units, a voided one marked", func(t *testing.T) {
+	t.Run("the refunds are listed with their lines on paper, a voided one marked as text", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, salePath(sale.ID), nil, root).Body.String()
+		paper := paperRefunds(t, body)
+		text := plainText(paper)
 		for _, want := range []string{
-			`<a href="/sales/1/refunds/1" class="link">Refund #0001</a></span>`,
-			`<a href="/sales/1/refunds/2" class="link">Refund #0002</a> <span class="badge badge-error badge-soft">Voided</span>`,
-			">1 unit</span>", ">2 units</span>",
+			"Refunds Refund #0001", "Desk lamp 1 pcs Live $ 15.00", "Refund #0002", "Desk lamp 2 pcs Voided $ 30.00",
 		} {
-			if !strings.Contains(body, want) {
-				t.Errorf("the receipt is missing %q", want)
+			if !strings.Contains(text, want) {
+				t.Errorf("the paper refunds do not read %q: %s", want, text)
 			}
 		}
-		if got := strings.Count(body, `class="link">Refund #`); got != 2 {
-			t.Errorf("%d refunds listed, want 2", got)
+		for _, absent := range []string{"unit", `class="link"`, "badge", "underline"} {
+			if strings.Contains(paper, absent) {
+				t.Errorf("the paper refunds show %q: %s", absent, paper)
+			}
+		}
+		if got := strings.Count(body, `Refund&nbsp;#0001</a>`); got != 1 {
+			t.Errorf("the screen table lists refund 1 %d times, want 1", got)
+		}
+	})
+	t.Run("the refunds table keeps a refund's lines together with their units", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, salePath(sale.ID), nil, root).Body.String()
+		for _, want := range []string{
+			`<div class="mt-1 text-xs text-base-content/70 sm:hidden"><div class="break-words"><bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums`,
+			`<td class="hidden min-w-0 whitespace-normal sm:table-cell"><div class="break-words"><bdi dir="auto">Desk lamp</bdi>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the refunds table is missing %q", want)
+			}
 		}
 	})
 	t.Run("another sale lists none of them", func(t *testing.T) {
@@ -238,11 +345,27 @@ func TestTheSaleReceiptShowsItsRefunds(t *testing.T) {
 				t.Errorf("the receipt does not read %q: %s", want, text)
 			}
 		}
-		if !strings.Contains(body, refundPath(voided.ID, held.ID)+`" class="link">Refund #`) {
+		if !strings.Contains(plainText(paperRefunds(t, body)), "Refund "+refundNumber(held.ID)) {
 			t.Error("the receipt does not list its refund")
 		}
 		if strings.Contains(body, "/refunds/new") || strings.Contains(body, ">Refund<") {
 			t.Error("a voided sale offers a refund")
 		}
 	})
+}
+
+func TestAVoidedSalesPaperStillListsItsRefunds(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, sale := s.soldLamps(t)
+	s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	s.mustVoidSale(t, sale.ID, s.mustGetSale(t, sale.ID).Version)
+
+	body := s.do(t, http.MethodGet, salePath(sale.ID), nil, root).Body.String()
+	text := plainText(paperRefunds(t, body))
+	for _, want := range []string{"Refund #0001", "Desk lamp 2 pcs Voided with sale $ 30.00"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the voided sale's paper does not read %q: %s", want, text)
+		}
+	}
 }

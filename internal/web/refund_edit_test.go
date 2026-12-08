@@ -39,6 +39,7 @@ func TestTheRefundEditFormShowsTheRefundAsItIsNow(t *testing.T) {
 		`<li><a href="/sales/1">Sale #0001</a></li>`, `<li><a href="/sales/1/refunds/1">Refund #0001</a></li>`, "<li>Edit</li>",
 		`id="quantity_1" name="quantity_1" value="2" min="0" max="5"`, ">damaged</textarea>",
 		`href="/sales/1/refunds/1" class="btn btn-ghost w-full">Cancel`, `class="btn btn-primary btn-lg w-full">Save changes`,
+		`<h2 class="text-2xl font-bold">Edit Refund&nbsp;#0001</h2>`, " &middot; Made by " + rootName, `<span class="text-base-content/60">Refund of</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the edit form is missing %q", want)
@@ -47,7 +48,7 @@ func TestTheRefundEditFormShowsTheRefundAsItIsNow(t *testing.T) {
 	if strings.Contains(body, `name="key"`) {
 		t.Error("the edit form carries a key")
 	}
-	if rows := refundRows(body); len(rows) != 1 || !strings.Contains(plainText(rows[0]), "5 pcs left to refund") {
+	if rows := refundRows(body); len(rows) != 1 || !strings.Contains(plainText(rows[0]), "Left to refund5 pcs") {
 		t.Errorf("the line does not count its own units as left: %v", rows)
 	}
 
@@ -169,8 +170,8 @@ func TestARefundEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 		"Edit refund #0001 · Invend", `action="/sales/2/refunds/1/edit"`, `<input type="hidden" name="quantity_1" value="2">`,
 		`<input type="hidden" name="version" value="1">`, `<input type="hidden" name="note" value="damaged">`,
 		`<li><a href="/sales/2">Sale #0002</a></li>`, `<li><a href="/sales/2/refunds/1">Refund #0001</a></li>`, "<li>Edit</li>",
-		"Saving this edit re-costs 1 later sale.", `href="/sales/3" class="link">Sale #0003</a>`,
-		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		"Saving Refund\u00a0#0001 re-costs 1 later sale.", `href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
+		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)

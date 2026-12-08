@@ -49,7 +49,9 @@ type purchaseReturnBody struct {
 	// VoidedAt is null while the return is live.
 	VoidedAt *string `json:"voided_at"`
 	// MadeBy is null when the audit holds no first action for the return.
-	MadeBy    *int64 `json:"made_by"`
+	MadeBy *int64 `json:"made_by"`
+	// VoidedBy is null while the return is live and where the audit holds no void action for it.
+	VoidedBy  *int64 `json:"voided_by"`
 	Version   int64  `json:"version"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
@@ -229,17 +231,29 @@ func (a *api) listPurchaseReturns(w http.ResponseWriter, r *http.Request) error 
 	return writeJSON(w, page[purchaseReturnRowBody]{Items: bodies, Next: kept.Next})
 }
 
-// listPurchaseReturnsOfPurchase answers every return of one purchase, voided ones included,
-// oldest first, in one list that is not paged. An unknown purchase is 404.
+// listPurchaseReturnsOfPurchase pages through the returns of one purchase, voided
+// ones included, newest first, as the list of every return does. An unknown
+// purchase is 404.
 func (a *api) listPurchaseReturnsOfPurchase(w http.ResponseWriter, r *http.Request) error {
 	id, ok := itemID(r)
 	if !ok {
 		return errNotFound
 	}
+	limit, cursor, hasCursor, err := readLimitAndCursor(r)
+	if err != nil {
+		return err
+	}
+	var after ledger.Cursor
+	if hasCursor {
+		if after, ok = decodeDocumentCursor(cursor); !ok {
+			return errBadCursor
+		}
+	}
 	if _, err := a.o.Purchases.Get(r.Context(), id); err != nil {
 		return purchaseProblem(err)
 	}
-	rows, err := a.o.PurchaseReturns.ListForPurchase(r.Context(), id)
+	f := ledger.PurchaseReturnFilter{PurchaseID: id, IncludeVoided: true}
+	rows, err := a.o.PurchaseReturns.List(r.Context(), f, after, limit+1)
 	if err != nil {
 		return purchaseReturnProblem(err)
 	}
@@ -247,11 +261,12 @@ func (a *api) listPurchaseReturnsOfPurchase(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		return err
 	}
-	bodies, err := newPurchaseReturnRowBodies(rows, cur)
+	kept := newPageBy(r, limit, rows, purchaseReturnCursor)
+	bodies, err := newPurchaseReturnRowBodies(kept.Items, cur)
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, page[purchaseReturnRowBody]{Items: bodies})
+	return writeJSON(w, page[purchaseReturnRowBody]{Items: bodies, Next: kept.Next})
 }
 
 // readPurchaseReturnFilter reads a list of returns' purchase_id and voided from r's
@@ -326,14 +341,14 @@ func (a *api) purchaseReturnBody(r *http.Request, purchaseReturn ledger.Purchase
 
 // shownPurchaseReturnLines are the lines of f a body shows. A live return shows its
 // live lines. A voided return shows the lines its void removed, which are the
-// ones it held just before: they were removed at the moment it was voided.
+// ones it held just before: its void removed them at its own version.
 func shownPurchaseReturnLines(f ledger.PurchaseReturn) []ledger.PurchaseReturnLine {
 	isVoided := !f.VoidedAt.IsZero()
 	shown := make([]ledger.PurchaseReturnLine, 0, len(f.Lines))
 	for _, l := range f.Lines {
 		isShown := l.RemovedAt.IsZero()
 		if isVoided {
-			isShown = l.RemovedAt.Equal(f.VoidedAt)
+			isShown = !l.RemovedAt.IsZero() && l.Version == f.Version
 		}
 		if isShown {
 			shown = append(shown, l)
@@ -353,6 +368,7 @@ func newPurchaseReturnBody(f ledger.PurchaseReturn, cur *currency.Currency) (pur
 		Lines:      make([]purchaseReturnLineBody, 0, len(f.Lines)),
 		VoidedAt:   optionalTimestamp(f.VoidedAt),
 		MadeBy:     optionalID(f.MadeByID),
+		VoidedBy:   optionalID(f.VoidedByID),
 		Version:    f.Version,
 		CreatedAt:  timestamp(f.CreatedAt),
 		UpdatedAt:  timestamp(f.UpdatedAt),

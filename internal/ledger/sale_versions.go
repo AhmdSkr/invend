@@ -164,6 +164,8 @@ type saleVersionRow struct {
 	via, action, madeByName                                   sql.NullString
 	recostResource, recostVia, recostAction                   sql.NullString
 	recostID, recostVersion, recostUserID, recostAt           sql.NullInt64
+	recostParentID                                            sql.NullInt64
+	isRecost                                                  sql.NullBool
 	lineID, lineNo, itemID, quantity, refunded, unitPrice     sql.NullInt64
 	cause                                                     sql.NullString
 	lineVersion, removed, lineCreated, lineUpdated            sql.NullInt64
@@ -180,6 +182,7 @@ func (r *saleVersionRow) scan(rows *sql.Rows) error {
 		&r.prevHeaderVersion, &r.prevClient, &r.prevReference, &r.prevNote, &r.prevVoided,
 		&r.userID, &r.via, &r.at, &r.action, &r.madeByID, &r.madeByName,
 		&r.recostResource, &r.recostID, &r.recostVersion, &r.recostUserID, &r.recostVia, &r.recostAt, &r.recostAction,
+		&r.recostParentID, &r.isRecost,
 		&r.lineID, &r.lineNo, &r.itemID, &r.quantity, &r.refunded, &r.unitPrice, &r.cause, &r.lineVersion, &r.removed,
 		&r.lineCreated, &r.lineUpdated,
 		&r.prevLineVersion, &r.prevQuantity, &r.prevRefunded, &r.prevUnitPrice, &r.prevRemoved, &r.isCostChanged,
@@ -207,6 +210,7 @@ func (r *saleVersionRow) version(id int64) SaleVersion {
 	if by := versionAction(r.recostUserID, r.recostVia, r.recostAction, r.recostAt); by != nil {
 		v.RecostBy = &RecostBy{
 			Resource: r.recostResource.String, ResourceID: r.recostID.Int64, Version: r.recostVersion.Int64, Action: *by,
+			ParentID: r.recostParentID.Int64, IsCascade: r.isRecost.Bool,
 		}
 	}
 	if r.headerVersion != r.n {

@@ -112,9 +112,9 @@ func TestARestoreThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Restore purchase #0002 · Invend", `action="/purchases/2/restore"`, `<input type="hidden" name="version" value="2">`,
-		"<li>Restore</li>", "Restoring this purchase re-costs 1 later sale.",
-		`href="/sales/1" class="link">Sale #0001</a>`, "<bdi>$</bdi>&nbsp;20.00 → <bdi>$</bdi>&nbsp;21.14",
-		`href="/purchases/2" class="btn btn-ghost">Cancel</a>`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		"<li>Restore</li>", "Restoring Purchase\u00a0#0002 re-costs 1 later sale.",
+		`href="/sales/1" class="link">Sale&nbsp;#0001</a>`, "&nbsp;20.00</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;21.14</span>",
+		`href="/purchases/2" class="btn btn-sm">Cancel</a>`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)
@@ -209,8 +209,8 @@ func TestAPurchaseRestoreListsItsReturnsAndRestoresThem(t *testing.T) {
 			t.Fatalf("POST = %d: %s", rec.Code, body)
 		}
 		for _, want := range []string{
-			"Restore purchase #0001 · Invend", "Restoring this purchase also restores 1 return.", "Returns restored",
-			`href="/purchases/1/returns/1" class="link">Return #0001</a>`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+			"Restore purchase #0001 · Invend", "Restoring Purchase\u00a0#0001 re-costs no sale.", "Confirm restores Purchase\u00a0#0001 and its 1 return.", "Voided with purchase",
+			`href="/purchases/1/returns/1" class="link">Return&nbsp;#0001</a>`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the confirmation is missing %q", want)

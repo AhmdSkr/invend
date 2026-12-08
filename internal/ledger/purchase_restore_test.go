@@ -544,3 +544,37 @@ func TestReturnsVoidedWithPurchaseNamesOnlyWhatItsVoidVoided(t *testing.T) {
 		t.Errorf("ReturnsVoidedWithPurchase after a second void = %v, %v, want none: the first void's return is not the second's", got, err)
 	}
 }
+
+func TestReturnsVoidedWithPurchaseLeavesOutAReturnVoidedOnItsOwnAfterARestore(t *testing.T) {
+	d, p, _ := openStore(t)
+	rp := returnFirstPurchase(t, d)
+	r := NewPurchaseReturns(d)
+
+	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.ReturnsVoidedWithPurchase(t.Context(), rp.p1); err != nil || !slices.Equal(got, []int64{rp.live.ID}) {
+		t.Fatalf("ReturnsVoidedWithPurchase after the void = %v, %v, want [%d]", got, err, rp.live.ID)
+	}
+	if _, err := p.Restore(t.Context(), actor, rp.p1, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Void(t.Context(), actor, rp.live.ID, mustLoadPurchaseReturn(t, d, rp.live.ID).Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.ReturnsVoidedWithPurchase(t.Context(), rp.p1)
+	if err != nil || len(got) != 0 {
+		t.Errorf("ReturnsVoidedWithPurchase of a live purchase whose return was voided on its own = %v, %v, want none", got, err)
+	}
+
+	// The purchase's second void takes only the return made since; the one
+	// voided on its own stays its own.
+	fresh := mustReturn(t, r, rp.p1, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+	if _, err := p.Void(t.Context(), actor, rp.p1, mustLoad(t, d, rp.p1).Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.ReturnsVoidedWithPurchase(t.Context(), rp.p1)
+	if err != nil || !slices.Equal(got, []int64{fresh.ID}) {
+		t.Errorf("ReturnsVoidedWithPurchase after the second void = %v, %v, want [%d]", got, err, fresh.ID)
+	}
+}

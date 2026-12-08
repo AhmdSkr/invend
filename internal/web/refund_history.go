@@ -37,10 +37,19 @@ func (s *site) refundDocument(w http.ResponseWriter, r *http.Request) (document,
 	return document{documentKind: refundDocs, ID: id, ParentID: saleID}, true
 }
 
-func refundVersions(versions []ledger.RefundVersion) []documentVersion {
+// saleLineUnits is the unit of each line of sale, by line number.
+func saleLineUnits(sale ledger.Sale) map[int64]string {
+	units := make(map[int64]string, len(sale.Lines))
+	for _, l := range sale.Lines {
+		units[l.LineNo] = l.ItemUnit
+	}
+	return units
+}
+
+func refundVersions(versions []ledger.RefundVersion, units map[int64]string) []documentVersion {
 	out := make([]documentVersion, 0, len(versions))
 	for _, v := range versions {
-		out = append(out, versionOfRefund(v))
+		out = append(out, versionOfRefund(v, units))
 	}
 	return out
 }
@@ -51,16 +60,35 @@ func (s *site) refundHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	units, ok := s.refundUnits(w, r, d)
+	if !ok {
+		return
+	}
 	s.showDocumentHistory(w, r, d,
 		func(ctx context.Context, offset, limit int) ([]documentVersion, int, error) {
 			versions, total, err := s.refunds.Versions(ctx, d.ID, offset, limit)
-			return refundVersions(versions), total, err
+			return refundVersions(versions, units), total, err
 		})
+}
+
+// refundUnits reads the sale of the refund d and answers the unit of each of
+// its lines. ok is false when an error page was answered.
+func (s *site) refundUnits(w http.ResponseWriter, r *http.Request, d document) (map[int64]string, bool) {
+	sale, err := s.sales.Get(r.Context(), d.ParentID)
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("read sale %d for the history of refund %d: %w", d.ParentID, d.ID, err))
+		return nil, false
+	}
+	return saleLineUnits(sale), true
 }
 
 // refundVersion shows version n of the refund in the path.
 func (s *site) refundVersion(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.refundDocument(w, r)
+	if !ok {
+		return
+	}
+	units, ok := s.refundUnits(w, r, d)
 	if !ok {
 		return
 	}
@@ -71,10 +99,10 @@ func (s *site) refundVersion(w http.ResponseWriter, r *http.Request) {
 				return documentVersion{}, nil, 0, err
 			}
 			if prev == nil {
-				return versionOfRefund(cur), nil, latest, nil
+				return versionOfRefund(cur, units), nil, latest, nil
 			}
-			before := versionOfRefund(*prev)
-			return versionOfRefund(cur), &before, latest, nil
+			before := versionOfRefund(*prev, units)
+			return versionOfRefund(cur, units), &before, latest, nil
 		})
 }
 
@@ -92,5 +120,5 @@ func (s *site) refundReceiptAt(ctx context.Context, cur documentVersion, prev *d
 		return refundReceipt{}, fmt.Errorf("read sale %d for refund %d: %w", held.SaleID, held.ID, err)
 	}
 	lines, total := heldRefundLines(held, sale)
-	return refundReceipt{prices: money, Refund: held, Lines: lines, Total: total, Version: held.Version}, nil
+	return refundReceipt{prices: money, Refund: held, Lines: lines, Total: total, SaleAt: sale.CreatedAt, Version: held.Version}, nil
 }

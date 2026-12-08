@@ -376,7 +376,7 @@ func TestSaleVoidVoidsItsLiveRefundsInTheSameReplay(t *testing.T) {
 		t.Errorf("refund line is live, want it removed")
 	}
 	l.RemovedAt = time.Time{}
-	if want := (RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 2, UnitPrice: 1500, LineTotal: 3000}); l != want {
+	if want := (RefundLine{LineNo: 1, SaleLineNo: 1, ItemID: 1, Quantity: 2, UnitPrice: 1500, LineTotal: 3000, Version: 2}); l != want {
 		t.Errorf("refund line = %+v, want %+v as held", l, want)
 	}
 	if l := refundLineRow(t, d, rs.live.ID, 1); l != (storedRefundLine{quantity: 2, cause: "void", version: 2, isRemoved: true}) {

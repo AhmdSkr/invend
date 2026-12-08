@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/ledger"
 )
 
@@ -22,7 +23,7 @@ func TestAVoidOfARefundThatRecostsNothingVoidsDirectly(t *testing.T) {
 		t.Fatalf("the refund is not voided: %+v, %v", got, err)
 	}
 	body := s.do(t, http.MethodGet, refundPath(sale.ID, made.ID), nil, root).Body.String()
-	want := `<span class="badge badge-error badge-soft">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format(time.RFC3339) + `">` + when(got.VoidedAt) + `</time>`
+	want := `<span class="font-semibold">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format(time.RFC3339) + `">` + when(got.VoidedAt) + `</time>`
 	if !strings.Contains(body, want) {
 		t.Errorf("the page does not say it was voided, and when: want %q", want)
 	}
@@ -71,8 +72,8 @@ func TestARefundVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	for _, want := range []string{
 		"Void refund #0001 · Invend", `action="/sales/2/refunds/1/void"`, `<input type="hidden" name="version" value="1">`,
 		`<li><a href="/sales/2">Sale #0002</a></li>`, `<li><a href="/sales/2/refunds/1">Refund #0001</a></li>`, "<li>Void</li>",
-		"Voiding this refund re-costs 1 later sale.", `href="/sales/3" class="link">Sale #0003</a>`,
-		`href="/sales/2/refunds/1" class="btn btn-ghost">Cancel</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+		"Voiding Refund\u00a0#0001 re-costs 1 later sale.", `href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
+		`href="/sales/2/refunds/1" class="btn btn-sm">Cancel</a>`, `name="confirm" value="1" class="btn btn-sm btn-error">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)
@@ -126,6 +127,39 @@ func TestAVoidOfARefundWhoseUnitsWereSoldAgainIsRefused(t *testing.T) {
 	}
 }
 
+func TestAVoidedRefundShowsOnlyTheLinesItsVoidRemoved(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	clock := s.addItem(t, catalog.NewItem{SKU: "CLK", Name: "Wall clock", Unit: "pcs"})
+	s.stock(t, lamp, 10)
+	s.stock(t, clock, 10)
+	sale := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 5, "15.00"), saleLine(clock, 5, "15.00")}})
+	made := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2}, ledger.NewRefundLine{SaleLineNo: 2, Quantity: 1})
+	// The edit removes the clock line, then the void removes the lamp line.
+	edited, err := s.refunds.Edit(t.Context(), s.actor(t), made.ID, made.Version, ledger.EditRefund{Lines: []ledger.NewRefundLine{{SaleLineNo: 1, Quantity: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.refunds.Void(t.Context(), s.actor(t), made.ID, edited.Version); err != nil {
+		t.Fatal(err)
+	}
+	// Both removals land in the same millisecond.
+	for _, q := range []string{
+		"DROP TRIGGER refund_lines_version_must_rise",
+		"UPDATE refund_lines SET removed_at = (SELECT voided_at FROM refunds WHERE id = refund_id)",
+	} {
+		if _, err := s.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	text := plainText(s.do(t, http.MethodGet, refundPath(sale.ID, made.ID), nil, root).Body.String())
+	if !strings.Contains(text, "Desk lamp") || strings.Contains(text, "Wall clock") || !strings.Contains(text, "$ 30.00") {
+		t.Errorf("the voided refund does not show only the lamp line it held: %s", text)
+	}
+}
+
 func TestARefundVoidedWithItsSaleSaysSo(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
@@ -151,5 +185,55 @@ func TestARefundVoidedWithItsSaleSaysSo(t *testing.T) {
 	if body := s.do(t, http.MethodGet, refundPath(sale.ID, alone.ID), nil, root).Body.String(); !strings.Contains(body, "Voided") ||
 		strings.Contains(body, "Voided with its sale") {
 		t.Error("a refund voided on its own says its sale voided it")
+	}
+}
+
+func TestARefundSaysItsSaleVoidedItOnlyWhenThatVoidTookIt(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, sale := s.soldLamps(t)
+	before := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	after := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	taken := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	if _, err := s.refunds.Void(t.Context(), s.actor(t), before.ID, before.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	// The void takes the other two refunds, the restore brings them back, and
+	// one is then voided by hand.
+	voided := s.mustVoidSale(t, sale.ID, s.mustGetSale(t, sale.ID).Version)
+	if _, err := s.sales.Restore(t.Context(), s.actor(t), sale.ID, voided.Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.refunds.Get(t.Context(), after.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.refunds.Void(t.Context(), s.actor(t), after.ID, got.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, suffix := range []string{"", "?paper=58"} {
+		for _, id := range []int64{before.ID, after.ID} {
+			body := s.do(t, http.MethodGet, refundPath(sale.ID, id)+suffix, nil, root).Body.String()
+			if !strings.Contains(body, "Voided on its own") || strings.Contains(body, "Voided with its sale") {
+				t.Errorf("refund %d%s of a live sale does not read as voided on its own: %s", id, suffix, plainText(body))
+			}
+		}
+	}
+
+	// The sale's second void takes the refund still live.
+	s.mustVoidSale(t, sale.ID, s.mustGetSale(t, sale.ID).Version)
+	for _, suffix := range []string{"", "?paper=58"} {
+		body := s.do(t, http.MethodGet, refundPath(sale.ID, taken.ID)+suffix, nil, root).Body.String()
+		if !strings.Contains(plainText(body), "Voided with its sale Sale #0001") {
+			t.Errorf("refund %d%s does not say the sale voided it: %s", taken.ID, suffix, plainText(body))
+		}
+		for _, id := range []int64{before.ID, after.ID} {
+			body := s.do(t, http.MethodGet, refundPath(sale.ID, id)+suffix, nil, root).Body.String()
+			if strings.Contains(body, "Voided with its sale") {
+				t.Errorf("refund %d%s, voided on its own, says the sale voided it", id, suffix)
+			}
+		}
 	}
 }

@@ -79,7 +79,7 @@ func TestTheNewSaleFormRenders(t *testing.T) {
 		`data-picker="text"`, `<datalist id="client-suggestions"><option value="Acme"></option><option value="Bolt &amp; Co"></option></datalist>`,
 		`name="reference"`, `name="note"`, `<tbody id="cart-lines" role="rowgroup"`, `<template id="cart-line-template">`, `<dialog id="scan-dialog"`,
 		`id="cart-search"`, `id="cart-scan" hidden`, `id="cart-total"`, `This page needs script`, `data-submit>Save sale`,
-		`aria-label="Items sold"`, `Price (USD)`, `Amount (USD)`, `<li>New sale</li>`, `name="line_price[]"`, `data-line-amount`, `data-line-stock`, `data-unit=`,
+		`<h3 id="f-cart" class="font-semibold">Items sold</h3>`, `Price (USD)`, `Amount (USD)`, `<li>New sale</li>`, `name="line_price[]"`, `data-line-amount`, `data-line-stock`, `data-unit=`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the form is missing %q", want)
@@ -269,7 +269,7 @@ func TestARefusedSaleComesBackWithWhatWasSent(t *testing.T) {
 		if keyOf(t, body) != sentKey {
 			t.Error("the key changed, though it was not the fault")
 		}
-		for _, want := range []string{`<bdi dir="auto">LMP</bdi>`, `2 <bdi dir="auto">box</bdi> in stock`, `data-stock-quantity="2"`, `data-unit="box"`} {
+		for _, want := range []string{`<bdi dir="auto">LMP</bdi>`, `Most you can sell: 2&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">box</bdi></span>`, `data-stock-quantity="2"`, `data-unit="box"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the form is missing %q", want)
 			}
@@ -575,5 +575,52 @@ func TestTheSaleFormNeverMentionsCost(t *testing.T) {
 		if strings.Contains(strings.ToLower(body), "cost") {
 			t.Errorf("%s mentions cost", name)
 		}
+	}
+}
+
+func TestASaleNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
+	s.stock(t, lamp, 5)
+
+	const sentKey = "0123456789abcdef0123456789abcdef"
+	form := saleForm(sentKey, at(lamp, "1", "10.00"))
+	form.Set("note", "line one\r\nline two\tend")
+	wantRedirect(t, s.do(t, http.MethodPost, newSalePath, form, root), salePath(1))
+	receipt := s.do(t, http.MethodGet, salePath(1), nil, root).Body.String()
+	if !strings.Contains(receipt, "line one\nline two\tend") {
+		t.Errorf("the receipt does not show both lines of the note: %s", receipt)
+	}
+
+	bad := saleForm("feedfeedfeedfeedfeedfeedfeedfeed", at(lamp, "1", "10.00"))
+	bad.Set("note", "bell\x07")
+	rec := s.do(t, http.MethodPost, newSalePath, bad, root)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(plainText(rec.Body.String()), "A note can't hold control characters other than line breaks and tabs.") {
+		t.Errorf("POST = %d, want 422 with the note refused: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The sale form is one column in one card, its lines say the most each can
+// sell, and a refused note says so with the full sentence.
+func TestTheSaleFormIsOneColumnWithTheMostYouCanSell(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	s.stock(t, lamp, 12)
+
+	body := s.do(t, http.MethodPost, newSalePath, saleForm("0123456789abcdef0123456789abcdef", at(lamp, "15", "24.50")), root).Body.String()
+	for _, want := range []string{
+		`<h2 class="text-2xl font-bold">New sale</h2>`, `<h3 id="f-details" class="font-semibold">Details</h3>`, `max-md:sticky max-md:bottom-3`,
+		`<label class="input input-sm w-36 tabular-nums max-md:input-md max-md:w-full input-error">`,
+		`Most you can sell: 12&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">pcs</bdi></span>`,
+		`Only 12 pcs in stock.`, `[&_[data-archived]]:cursor-not-allowed`, `<dd id="cart-count" class="tabular-nums">1 line</dd>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the form is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "lg:grid-cols-3") || strings.Contains(body, "Up to ") {
+		t.Error("the form is still in two columns or says Up to")
 	}
 }

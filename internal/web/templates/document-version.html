@@ -8,41 +8,29 @@
      version held it, with no control that changes anything, then what the
      version changed. Only the receipt prints, saying which version it is. */}}
 {{$n := .Number}}
-<div class="receipt-page">
-<div class="breadcrumbs text-sm mb-2 no-print">
-  <ul>
-    <li><a href="{{.Doc.ListHref}}">{{.Doc.Plural}}</a></li>
-    {{with .Doc.Parent}}<li><a href="{{.Href}}">{{.Label}} {{.Number}}</a></li>{{end}}
-    <li><a href="{{.Doc.Href}}">{{.Doc.Crumb}}</a></li>
-    <li><a href="{{.Doc.HistoryHref}}">History</a></li>
-    <li><span class="font-mono">v{{$n}}</span></li>
-  </ul>
-</div>
-
+<div class="receipt-page mx-auto w-full max-w-3xl">
+{{template "doc-breadcrumbs" .Crumbs}}
+<div class="flex flex-col gap-6">
 {{if .IsCurrent}}
-<div role="status" class="alert alert-success alert-soft alert-vertical sm:alert-horizontal mb-4 no-print">
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-5 shrink-0" aria-hidden="true"><path d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
-  <span><span class="font-semibold">This is the current version</span> (<span class="font-mono">v{{$n}}</span> of {{.Latest}}).</span>
+<div role="status" class="alert alert-success alert-soft alert-vertical sm:alert-horizontal no-print">
+  <span class="block size-5 shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-full shrink-0" aria-hidden="true"><path d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg></span>
+  <span class="text-base-content"><span class="font-semibold">This is the current version</span> (<span class="font-mono">v{{$n}}</span> of {{.Latest}}).</span>
   <a href="{{.Doc.Href}}" class="btn btn-sm">Open the receipt</a>
 </div>
 {{else}}
-<div role="status" class="alert alert-info alert-soft alert-vertical sm:alert-horizontal mb-4 no-print">
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-5 shrink-0" aria-hidden="true"><path d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z"/></svg>
-  <span>You are viewing <span class="font-semibold">version {{$n}} of {{.Latest}}</span> (a past version, read-only).</span>
-  <a href="{{.Doc.Href}}" class="btn btn-sm">Go to the current receipt</a>
-</div>
+{{template "doc-banner-version" .Banner}}
 {{end}}
 
-<div class="flex justify-between items-start flex-wrap gap-3 mb-2 no-print">
+<div class="flex flex-col gap-3 no-print">
   {{with .Row}}
-  <p class="min-w-0 flex-1 basis-64 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
-    <span class="text-base-content wrap-anywhere">{{range .Verb}}{{template "feed-part" .}}{{end}}</span>
-    {{if .Unrecorded}}<span>Who and how weren't recorded</span>{{end}}
-    {{if .ShowVia}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">{{.Via}}</span>{{end}}
-    <span><time datetime="{{rfc3339 .At}}" title="{{fullWhen .At}}" class="tabular-nums">{{when .At}}</time></span>
+  <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-base-content/70">
+    <span class="text-base-content wrap-anywhere">{{with .Headline}}{{if .Lead}}<span class="font-semibold">{{.Lead}}</span>{{end}}{{range .Parts}}{{template "feed-part" .}}{{end}}{{end}}</span>
+    {{if .Unrecorded}}<span aria-hidden="true">&middot;</span><span>Who and how weren't recorded</span>{{end}}
+    {{if .ShowVia}}<span aria-hidden="true">&middot;</span><span class="whitespace-nowrap">{{.Via}}</span>{{end}}
+    <span aria-hidden="true">&middot;</span>{{template "feed-clock" .At}}
   </p>
   {{end}}
-  <nav class="flex items-center gap-2 flex-wrap shrink-0" aria-label="Versions">
+  <nav class="flex flex-wrap items-center justify-between gap-2" aria-label="Versions">
     <a href="{{.HistoryHref}}" class="btn btn-ghost btn-sm gap-1">{{template "version-chevron" "left"}}Back to history</a>
     <div class="join">
       {{if .PrevHref}}<a href="{{.PrevHref}}" class="btn btn-sm join-item gap-1" rel="prev">{{template "version-chevron" "left"}}Previous <span class="font-mono">v{{.PrevNumber}}</span></a>
@@ -53,23 +41,22 @@
   </nav>
 </div>
 
-{{if or .Purchase .Sale .Refund .Return}}<div class="mb-6">
 {{with .Purchase}}{{template "purchase-receipt" .}}{{end}}
 {{with .Sale}}{{template "sale-receipt" .}}{{end}}
 {{with .Refund}}{{template "refund-receipt" .}}{{end}}
 {{with .Return}}{{template "return-receipt" .}}{{end}}
-</div>{{end}}
 
 <section class="card bg-base-100 border border-base-300 shadow-sm no-print" aria-label="Changes">
-  <div class="card-body gap-2">
+  <div class="card-body gap-2 p-4 sm:p-6">
     {{with .Row}}
-    {{if .Created}}<h3 class="card-title text-base">First version</h3>
+    {{if .Created}}<h3 class="font-semibold">First version</h3>
     <p class="text-sm text-base-content/80">This is version 1: the {{$.Doc.Noun}} as it was made.</p>
-    {{else}}<h3 class="card-title text-base">Changes from <span class="font-mono">v{{.ChangesFrom}}</span></h3>{{end}}
+    {{else}}<h3 class="font-semibold">Changes from <span class="font-mono">v{{.ChangesFrom}}</span></h3>{{end}}
     {{template "document-changes" .}}
     {{end}}
   </div>
 </section>
+</div>
 </div>
 {{template "feed-more-template"}}
 {{end}}

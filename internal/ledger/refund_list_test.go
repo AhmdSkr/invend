@@ -102,3 +102,39 @@ func TestListRefunds(t *testing.T) {
 		}
 	})
 }
+
+func TestLinesOfSaleAreEveryRefundsLinesRemovedOnesToo(t *testing.T) {
+	_, s, r, sale := refundShop(t)
+	// The first refund loses its second line to an edit; the second is voided.
+	first := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2}, NewRefundLine{SaleLineNo: 2, Quantity: 1})
+	first, err := r.Edit(t.Context(), actor, first.ID, first.Version, EditRefund{Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	if second, err = r.Void(t.Context(), actor, second.ID, second.Version); err != nil {
+		t.Fatal(err)
+	}
+	other := mustSell(t, s, sell(1, 1, "15.00"))
+	mustRefund(t, r, other.ID, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+
+	t.Run("each refund's lines as Get reads them", func(t *testing.T) {
+		got, err := r.LinesOfSale(t.Context(), sale.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[int64][]RefundLine{first.ID: first.Lines, second.ID: second.Lines}
+		if len(first.Lines) != 2 || first.Lines[1].RemovedAt.IsZero() {
+			t.Fatalf("first refund's lines = %+v, want the second removed", first.Lines)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("LinesOfSale = %+v; want %+v", got, want)
+		}
+	})
+	t.Run("a sale with no refund has none", func(t *testing.T) {
+		got, err := r.LinesOfSale(t.Context(), sale.ID+100)
+		if err != nil || got == nil || len(got) != 0 {
+			t.Errorf("LinesOfSale = %+v, %v; want none", got, err)
+		}
+	})
+}

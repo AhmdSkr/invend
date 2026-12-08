@@ -1,9 +1,21 @@
 -- Up to ?9 purchases after the one made at ?7 with ID ?8 in the order newest
 -- first, filtered as list_purchases.sql, whose ?1 to ?6 are described there.
 SELECT p.id, p.supplier, p.reference,
-	(SELECT count(*) FROM purchase_lines AS l WHERE l.purchase_id = p.id AND l.removed_at IS NULL),
+	(SELECT count(*) FROM purchase_lines AS l WHERE l.purchase_id = p.id
+		AND (p.voided_at IS NULL AND l.removed_at IS NULL
+				OR p.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = p.version)),
 	(SELECT coalesce(sum(l.quantity * l.unit_cost), 0) FROM purchase_lines AS l
-		WHERE l.purchase_id = p.id AND l.removed_at IS NULL),
+		WHERE l.purchase_id = p.id
+			AND (p.voided_at IS NULL AND l.removed_at IS NULL
+				OR p.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = p.version)),
+	(SELECT coalesce(sum(l.returned * l.unit_cost), 0) FROM purchase_lines AS l
+		WHERE l.purchase_id = p.id
+			AND (p.voided_at IS NULL AND l.removed_at IS NULL
+				OR p.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = p.version)),
+	p.voided_at IS NULL
+		AND EXISTS (SELECT 1 FROM purchase_lines AS l WHERE l.purchase_id = p.id AND l.removed_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM purchase_lines AS l
+			WHERE l.purchase_id = p.id AND l.removed_at IS NULL AND l.returned <> l.quantity),
 	mk.user_id, u.name, p.created_at, p.voided_at
 FROM purchases AS p
 LEFT JOIN action_audit AS mk ON mk.resource = 'purchases' AND mk.resource_id = p.id AND mk.version = 1

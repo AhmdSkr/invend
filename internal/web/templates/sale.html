@@ -8,13 +8,8 @@
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script><link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* The receipt is shell/receipt.html's, shared with the pages of past versions. */}}
-<div class="receipt-page">
-<div class="breadcrumbs text-sm mb-2 no-print">
-  <ul>
-    <li><a href="/sales">Sales</a></li>
-    <li>{{saleNumber .Sale.ID}}</li>
-  </ul>
-</div>
+<div class="receipt-page mx-auto w-full max-w-3xl">
+{{template "doc-breadcrumbs" .Crumbs}}
 {{template "sale-receipt" .Receipt}}
 </div>
 {{end}}

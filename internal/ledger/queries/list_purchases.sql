@@ -5,13 +5,29 @@
 -- lines. ?3 and ?4 bound created_at in Unix milliseconds, ?4 excluded, either
 -- NULL for none. ?5 is the user of the first action, or NULL for any. ?6
 -- includes voided purchases.
+-- The returned column is the units returned at the line's price over the lines the
+-- document holds: the live ones, or for a voided one those its void removed.
+-- The flag after it is true for a live document with a line and every unit of
+-- every live line returned.
 -- ?7 is the page's size and ?8 how many rows to skip. The last column is how
 -- many purchases the filter picks, whatever the page cuts; a page past the
 -- end has no rows and so no total.
 SELECT p.id, p.supplier, p.reference,
-	(SELECT count(*) FROM purchase_lines AS l WHERE l.purchase_id = p.id AND l.removed_at IS NULL),
+	(SELECT count(*) FROM purchase_lines AS l WHERE l.purchase_id = p.id
+		AND (p.voided_at IS NULL AND l.removed_at IS NULL
+				OR p.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = p.version)),
 	(SELECT coalesce(sum(l.quantity * l.unit_cost), 0) FROM purchase_lines AS l
-		WHERE l.purchase_id = p.id AND l.removed_at IS NULL),
+		WHERE l.purchase_id = p.id
+			AND (p.voided_at IS NULL AND l.removed_at IS NULL
+				OR p.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = p.version)),
+	(SELECT coalesce(sum(l.returned * l.unit_cost), 0) FROM purchase_lines AS l
+		WHERE l.purchase_id = p.id
+			AND (p.voided_at IS NULL AND l.removed_at IS NULL
+				OR p.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = p.version)),
+	p.voided_at IS NULL
+		AND EXISTS (SELECT 1 FROM purchase_lines AS l WHERE l.purchase_id = p.id AND l.removed_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM purchase_lines AS l
+			WHERE l.purchase_id = p.id AND l.removed_at IS NULL AND l.returned <> l.quantity),
 	mk.user_id, u.name, p.created_at, p.voided_at,
 	count(*) OVER ()
 FROM purchases AS p

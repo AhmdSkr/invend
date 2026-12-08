@@ -58,6 +58,8 @@ func TestTheRefundFormListsWhatIsLeftToRefund(t *testing.T) {
 	for _, want := range []string{
 		"New refund · Invend", `action="/sales/1/refunds/new"`, `<li><a href="/sales/1">Sale #0001</a></li>`, "<li>New refund</li>",
 		`<input type="hidden" name="key" value="`, `<label for="note" class="fieldset-legend">Note</label>`,
+		`<h2 class="text-2xl font-bold">New refund</h2>`, `<span class="text-base-content/60">New refund of</span><a href="/sales/1" class="link font-medium">Sale&nbsp;#0001</a>`,
+		`<h3 id="refund-lines-title" class="font-semibold">Units to refund</h3>`,
 		`href="/sales/1" class="btn btn-ghost w-full">Cancel`, `class="btn btn-primary btn-lg w-full">Save refund`,
 	} {
 		if !strings.Contains(body, want) {
@@ -75,8 +77,14 @@ func TestTheRefundFormListsWhatIsLeftToRefund(t *testing.T) {
 				t.Errorf("the first line is missing %q", want)
 			}
 		}
-		if !strings.Contains(plainText(rows[0]), "3 pcs left to refund") || strings.Contains(rows[0], " disabled") {
-			t.Errorf("the first line does not offer its 3 units: %s", plainText(rows[0]))
+		text := plainText(rows[0])
+		if !strings.Contains(text, "Sold5 pcsAlready refunded2 pcsLeft to refund3 pcs") || strings.Contains(rows[0], " disabled") {
+			t.Errorf("the first line does not offer its 3 units: %s", text)
+		}
+		for _, want := range []string{"From 0 to 3 pcs", `<span class="label">pcs</span>`, `class="input input-lg w-full tabular-nums"`} {
+			if !strings.Contains(rows[0]+text, want) {
+				t.Errorf("the first line is missing %q", want)
+			}
 		}
 	})
 	t.Run("a line with nothing left takes none and says why", func(t *testing.T) {
@@ -208,9 +216,9 @@ func TestARefundThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 		"Refund sale #0002 · Invend", `action="/sales/2/refunds/new"`, `<input type="hidden" name="quantity_1" value="2">`,
 		`<input type="hidden" name="key" value="` + refundKey + `">`, `<input type="hidden" name="note" value="damaged">`,
 		`<li><a href="/sales">Sales</a></li>`, `<li><a href="/sales/2">Sale #0002</a></li>`, "<li>Refund</li>",
-		"Saving this refund re-costs 1 later sale.", `href="/sales/3" class="link">Sale #0003</a>`,
-		"<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;21.15",
-		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		"Saving a refund of Sale\u00a0#0002 re-costs 1 later sale.", `href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
+		"&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;21.15</span>",
+		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)
@@ -240,6 +248,67 @@ func TestARefundThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 			t.Errorf("%d refunds stored, want 1", s.refundCount(t))
 		}
 	})
+}
+
+func TestARefundSentTwiceGoesToTheSamePageEvenWhenItTookTheLastUnits(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, sale := s.soldLamps(t)
+	target := newRefundPath(sale.ID)
+	form := refundForm(refundKey, "back", [2]string{"1", "5"})
+
+	wantRedirect(t, s.do(t, http.MethodPost, target, form, root), refundPath(sale.ID, 1))
+	actions := s.actionCount(t)
+
+	t.Run("the same form again goes to the same page and writes nothing", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, target, form, root), refundPath(sale.ID, 1))
+		if s.refundCount(t) != 1 || s.actionCount(t) != actions {
+			t.Errorf("%d refunds and %d actions, want 1 and %d: a replay writes nothing", s.refundCount(t), s.actionCount(t), actions)
+		}
+		if got := s.mustGetSale(t, sale.ID); got.Version != 2 || got.Lines[0].Refunded != 5 {
+			t.Errorf("sale at version %d refunded %d, want version 2 refunded 5: once", got.Version, got.Lines[0].Refunded)
+		}
+	})
+	t.Run("the same key for another refund is refused", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, target, refundForm(refundKey, "back", [2]string{"1", "1"}), root)
+		if rec.Code != http.StatusUnprocessableEntity || !inErrorToast(rec.Body.String(), refundKeyReused) {
+			t.Errorf("POST = %d, want 422 with %q: %s", rec.Code, refundKeyReused, rec.Body.String())
+		}
+	})
+	t.Run("a new key for the same refund is refused as nothing is left", func(t *testing.T) {
+		rec := s.do(t, http.MethodPost, target, refundForm("fedcba9876543210fedcba9876543210", "back", [2]string{"1", "5"}), root)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("POST = %d, want 422: %s", rec.Code, rec.Body.String())
+		}
+		if s.refundCount(t) != 1 {
+			t.Error("a refused refund was stored")
+		}
+	})
+}
+
+func TestAConfirmedRefundSentTwiceGoesToTheSamePage(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, _, sales := s.workedExample(t)
+	s.moveSaleTo(t, sales[2].ID, time.Now().Add(time.Hour))
+	target := newRefundPath(sales[1].ID)
+	form := refundForm(refundKey, "damaged", [2]string{"1", "2"})
+
+	if rec := s.do(t, http.MethodPost, target, form, root); rec.Code != http.StatusOK || s.refundCount(t) != 0 {
+		t.Fatalf("POST = %d with %d refunds, want the confirmation and none", rec.Code, s.refundCount(t))
+	}
+	wantRedirect(t, s.do(t, http.MethodPost, target, confirmed(form), root), refundPath(sales[1].ID, 1))
+	actions := s.actionCount(t)
+
+	t.Run("the confirmed form again goes to the same page", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, target, confirmed(form), root), refundPath(sales[1].ID, 1))
+	})
+	t.Run("the first form again goes to the same page, not to the confirmation", func(t *testing.T) {
+		wantRedirect(t, s.do(t, http.MethodPost, target, form, root), refundPath(sales[1].ID, 1))
+	})
+	if s.refundCount(t) != 1 || s.actionCount(t) != actions {
+		t.Errorf("%d refunds and %d actions, want 1 and %d: a replay writes nothing", s.refundCount(t), s.actionCount(t), actions)
+	}
 }
 
 func TestARefusedRefundComesBackWithWhatWasSent(t *testing.T) {
@@ -330,4 +399,21 @@ func TestARefusedRefundComesBackWithWhatWasSent(t *testing.T) {
 		rec := s.do(t, http.MethodPost, newRefundPath(gone.ID), refundForm(refundKey, "", [2]string{"1", "1"}), root)
 		s.wantRefusedTo(t, rec, root, salePath(gone.ID), refundVoidedSale)
 	})
+}
+
+func TestARefundNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, sale := s.soldLamps(t)
+
+	wantRedirect(t, s.do(t, http.MethodPost, newRefundPath(sale.ID), refundForm(refundKey, "line one\r\nline two\tend", [2]string{"1", "1"}), root), refundPath(sale.ID, 1))
+	receipt := s.do(t, http.MethodGet, refundPath(sale.ID, 1), nil, root).Body.String()
+	if !strings.Contains(receipt, "line one\nline two\tend") {
+		t.Errorf("the refund page does not show both lines of the note: %s", receipt)
+	}
+
+	rec := s.do(t, http.MethodPost, newRefundPath(sale.ID), refundForm("feedfeedfeedfeedfeedfeedfeedfeed", "bell\x07", [2]string{"1", "1"}), root)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(plainText(rec.Body.String()), "A note can't hold control characters other than line breaks and tabs.") {
+		t.Errorf("POST = %d, want 422 with the note refused: %s", rec.Code, rec.Body.String())
+	}
 }

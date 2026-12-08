@@ -61,41 +61,10 @@
 
 {{/* The results and their pager, also answered alone to htmx searching or
      turning pages; that answer carries the toasts and the filter badges out
-     of band, as a live search can start or end the filtering. A voided
-     sale's data cells are struck through and say so to a screen reader. */}}
+     of band, as a live search can start or end the filtering. */}}
 {{define "table-sales"}}
 {{if .IsFragment}}<div id="sales-toasts" hx-swap-oob="true">{{template "toasts" .Toasts}}</div>
 <div id="sales-badges" hx-swap-oob="innerHTML">{{template "filter-badges" .BadgeRow}}</div>{{end}}
-  <div class="overflow-x-auto min-h-[50vh]">
-  <table class="table">
-    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
-      <tr>
-        <th class="whitespace-nowrap">Sale</th>
-        <th class="whitespace-nowrap">Date</th>
-        <th>Client</th>
-        <th>Reference</th>
-        <th class="text-right">Lines</th>
-        <th class="text-right">Total{{with .CurrencyCode}} ({{.}}){{end}}</th>
-        <th>Made by</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{range .Rows}}
-      {{$void := not .VoidedAt.IsZero}}
-      <tr class="row-hover">
-        <td class="whitespace-nowrap"><a href="/sales/{{.ID}}" class="link link-primary font-semibold{{if $void}} line-through{{end}}">{{saleNumber .ID}}</a>{{if $void}}<span class="sr-only"> (voided)</span>{{end}}</td>
-        <td class="whitespace-nowrap{{if $void}} line-through text-base-content/70{{end}}"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></td>
-        <td class="max-w-40 truncate{{if $void}} line-through text-base-content/70{{end}}"{{with .Client}} title="{{.}}"{{end}}>{{with .Client}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
-        <td class="max-w-40 truncate{{if $void}} line-through text-base-content/70{{end}}"{{with .Reference}} title="{{.}}"{{end}}>{{with .Reference}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
-        <td class="text-right tabular-nums{{if $void}} line-through text-base-content/70{{end}}">{{.Lines}}</td>
-        <td class="max-w-36 truncate text-right tabular-nums{{if $void}} line-through text-base-content/70{{end}}">{{template "price" ($.Money .Total)}}</td>
-        <td class="max-w-40 truncate{{if $void}} line-through text-base-content/70{{end}}"{{with .MadeByName}} title="{{.}}"{{end}}>{{with .MadeByName}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
-      </tr>
-      {{else}}
-      <tr><td colspan="7" class="text-center text-base-content/60 py-12">{{if .IsFiltered}}No sales match this filter.{{else}}No sales yet.{{end}}</td></tr>
-      {{end}}
-    </tbody>
-  </table>
-  </div>
+{{template "list-results" .Table}}
 {{template "pager" .Pager}}
 {{end}}

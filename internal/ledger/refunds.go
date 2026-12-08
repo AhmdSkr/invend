@@ -90,9 +90,9 @@ type refundToStore struct {
 //
 // A new request is refused in this order: ErrNoSale; then bad values, all
 // reported together in a *ValidationError: a note up to 500 characters,
-// trimmed, with no control character; 1 to 200 lines; each line names a line
-// of the sale by its number, once, and brings back 1 up to what of that line
-// is not yet refunded. Then ErrSaleVoided; then each line of an archived
+// trimmed, with no control character but line breaks and tabs; 1 to 200
+// lines; each line names a line of the sale by its number, once, and brings
+// back 1 up to what of that line is not yet refunded. Then ErrSaleVoided; then each line of an archived
 // item, with an *ArchivedError, joined; then every item whose stock the
 // refund would take over a limit, with a *TimelineLimitError, joined. A
 // refund adds stock, so it never runs an item short.
@@ -129,12 +129,23 @@ func (r *Refunds) Create(ctx context.Context, who audit.Actor, key string, in Ne
 // writes nothing: it is refused as Create would be, and lists the sales the
 // refund would re-cost. A limit it would pass is named at the refund's row as
 // document pendingRefundID, as the refund has no ID yet.
-func (r *Refunds) PreviewCreate(ctx context.Context, in NewRefund) (Preview, error) {
+//
+// A key already kept for this same request by who is a replay, which Create
+// answers whatever the sale is now, so the preview is empty and is not
+// refused; the key is ErrKeyReused if it was kept for another request.
+func (r *Refunds) PreviewCreate(ctx context.Context, who audit.Actor, key string, in NewRefund) (Preview, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Preview{}, fmt.Errorf("preview refund: %w", err)
 	}
 	defer tx.Rollback() // a preview writes nothing
+	_, isReplay, err := idempotency.Seen(ctx, tx, who.UserID, key, refundResource, refundRequestHash(in))
+	switch {
+	case err != nil:
+		return Preview{}, fmt.Errorf("preview refund: %w", err)
+	case isReplay:
+		return Preview{}, nil
+	}
 	c, err := checkRefund(ctx, tx, in)
 	if err != nil {
 		return Preview{}, fmt.Errorf("preview refund: %w", err)
@@ -156,7 +167,7 @@ func (r *Refunds) PreviewCreate(ctx context.Context, in NewRefund) (Preview, err
 // refundRequestHash is the hash of the request's fields as read, in a fixed
 // order, so a form and the API agree.
 func refundRequestHash(in NewRefund) []byte {
-	h := idempotency.NewHash(refundHashTag).Int64(in.SaleID).String(in.Note).Count(len(in.Lines))
+	h := idempotency.NewHash(refundHashTag).Int64(in.SaleID).String(hashedNote(in.Note)).Count(len(in.Lines))
 	for _, l := range in.Lines {
 		h.Int64(l.SaleLineNo).Int64(l.Quantity)
 	}

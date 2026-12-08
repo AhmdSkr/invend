@@ -87,19 +87,25 @@ type Cursor struct {
 }
 
 // PurchaseRow is a purchase as a list shows it. Total is in minor units and
-// Lines counts the lines that are not removed. MadeByID is 0 and MadeByName
+// Lines counts the lines the purchase holds: the live ones, or for a voided
+// purchase those its void removed. MadeByID is 0 and MadeByName
 // empty where the audit has no first action. VoidedAt is the zero time while
-// the purchase is live.
+// the purchase is live. Returned is in minor units: the returned units of the
+// lines that are not removed at their unit cost, a voided purchase keeping what
+// it held. IsFullyReturned is true for a live purchase with a line and every
+// unit of every line returned.
 type PurchaseRow struct {
-	ID         int64
-	Supplier   string
-	Reference  string
-	Lines      int
-	Total      int64
-	MadeByID   int64
-	MadeByName string
-	CreatedAt  time.Time
-	VoidedAt   time.Time
+	ID              int64
+	Supplier        string
+	Reference       string
+	Lines           int
+	Total           int64
+	Returned        int64
+	IsFullyReturned bool
+	MadeByID        int64
+	MadeByName      string
+	CreatedAt       time.Time
+	VoidedAt        time.Time
 }
 
 // List returns a page of the purchases f picks, newest first by creation time
@@ -189,7 +195,7 @@ func (s *Purchases) listPage(ctx context.Context, query string, withTotal bool, 
 		var supplier, reference, madeByName sql.NullString
 		var madeByID, voided sql.NullInt64
 		var created int64
-		dest := []any{&r.ID, &supplier, &reference, &r.Lines, &r.Total, &madeByID, &madeByName, &created, &voided}
+		dest := []any{&r.ID, &supplier, &reference, &r.Lines, &r.Total, &r.Returned, &r.IsFullyReturned, &madeByID, &madeByName, &created, &voided}
 		if withTotal {
 			dest = append(dest, &total)
 		}

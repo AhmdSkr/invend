@@ -5,13 +5,29 @@
 -- lines. ?3 and ?4 bound created_at in Unix milliseconds, ?4 excluded, either
 -- NULL for none. ?5 is the user of the first action, or NULL for any. ?6
 -- includes voided sales.
+-- The refunded column is the units refunded at the line's price over the lines the
+-- document holds: the live ones, or for a voided one those its void removed.
+-- The flag after it is true for a live document with a line and every unit of
+-- every live line refunded.
 -- ?7 is the page's size and ?8 how many rows to skip. The last column is how
 -- many sales the filter picks, whatever the page cuts; a page past the
 -- end has no rows and so no total.
 SELECT s.id, s.client, s.reference,
-	(SELECT count(*) FROM sale_lines AS l WHERE l.sale_id = s.id AND l.removed_at IS NULL),
+	(SELECT count(*) FROM sale_lines AS l WHERE l.sale_id = s.id
+		AND (s.voided_at IS NULL AND l.removed_at IS NULL
+				OR s.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = s.version)),
 	(SELECT coalesce(sum(l.quantity * l.unit_price), 0) FROM sale_lines AS l
-		WHERE l.sale_id = s.id AND l.removed_at IS NULL),
+		WHERE l.sale_id = s.id
+			AND (s.voided_at IS NULL AND l.removed_at IS NULL
+				OR s.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = s.version)),
+	(SELECT coalesce(sum(l.refunded * l.unit_price), 0) FROM sale_lines AS l
+		WHERE l.sale_id = s.id
+			AND (s.voided_at IS NULL AND l.removed_at IS NULL
+				OR s.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = s.version)),
+	s.voided_at IS NULL
+		AND EXISTS (SELECT 1 FROM sale_lines AS l WHERE l.sale_id = s.id AND l.removed_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM sale_lines AS l
+			WHERE l.sale_id = s.id AND l.removed_at IS NULL AND l.refunded <> l.quantity),
 	mk.user_id, u.name, s.created_at, s.voided_at,
 	count(*) OVER ()
 FROM sales AS s

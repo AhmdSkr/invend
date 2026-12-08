@@ -1,0 +1,67 @@
+{{/* The results of the sales and purchases lists, invoked as
+     {{template "list-results" .Table}} with a listTable (see list_parts.go):
+     a table from md up and stacked rows below it, or the empty sentence. A
+     voided row is muted, its number and total struck through, and keeps the
+     amounts it held. A document with money refunded or returned shows it
+     quietly under its total. */}}
+{{define "list-results"}}
+<div class="hidden md:block overflow-x-auto min-h-[50vh]">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="whitespace-nowrap">{{.Kind}}</th>
+        <th class="whitespace-nowrap">Date</th>
+        <th>{{.PartyHeading}}</th>
+        <th>Reference</th>
+        <th class="text-right">Lines</th>
+        <th class="text-right">Total{{with .CurrencyCode}} ({{.}}){{end}}</th>
+        <th>Made by</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr class="row-hover{{if .IsVoided}} opacity-60{{end}}">
+        <td class="whitespace-nowrap"><div class="flex items-center gap-2">{{template "list-number" .}}</div></td>
+        <td class="whitespace-nowrap"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
+        <td class="max-w-40 truncate"{{with .Party}} title="{{.}}"{{end}}>{{with .Party}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
+        <td class="max-w-40 truncate"{{with .Reference}} title="{{.}}"{{end}}>{{with .Reference}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
+        <td class="text-right tabular-nums">{{.Lines}}</td>
+        <td class="text-right tabular-nums whitespace-nowrap">{{template "list-total" .}}</td>
+        <td class="max-w-40 truncate"{{with .MadeBy}} title="{{.}}"{{end}}>{{with .MadeBy}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="7" class="text-center text-base-content/60 py-12">{{.Empty}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{if .Rows}}
+<ul class="divide-y divide-base-300 md:hidden">
+  {{range .Rows}}
+  <li class="px-4 py-3{{if .IsVoided}} opacity-60{{end}}">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 flex-col gap-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">{{template "list-number" .}}</div>
+        <div class="text-sm text-base-content/70"><time datetime="{{rfc3339 .At}}">{{when .At}}</time> &middot; {{with .Party}}<bdi dir="auto" class="break-words">{{.}}</bdi>{{else}}—{{end}}</div>
+        <div class="text-xs text-base-content/60">{{.LinesText}}{{with .Reference}} &middot; <bdi dir="auto" class="break-words">{{.}}</bdi>{{end}}{{with .MadeBy}} &middot; Made by <bdi dir="auto" class="break-words">{{.}}</bdi>{{end}}</div>
+      </div>
+      <div class="shrink-0 text-right tabular-nums whitespace-nowrap">{{template "list-total" .}}</div>
+    </div>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="px-4 py-12 text-center text-base-content/60 md:hidden">{{.Empty}}</p>
+{{end}}
+{{end}}
+
+{{/* list-number is the number of a row, linked, with its status badges: Live
+     or Voided with the date of its void, and Fully refunded or Fully returned beside Live. */}}
+{{define "list-number"}}<a href="{{.Href}}" class="link link-primary font-semibold{{if .IsVoided}} line-through{{end}}">{{.Kind}}&nbsp;{{.Number}}</a>
+{{if .IsVoided}}<span class="badge badge-error badge-soft badge-sm whitespace-nowrap">Voided</span>{{if not .VoidedAt.IsZero}} <time datetime="{{rfc3339 .VoidedAt}}" class="text-xs text-base-content/60 whitespace-nowrap">{{when .VoidedAt}}</time>{{end}}
+{{else}}<span class="badge badge-success badge-soft badge-sm whitespace-nowrap">Live</span>{{with .FullyLabel}} <span class="badge badge-neutral badge-soft badge-sm whitespace-nowrap">{{.}}</span>{{end}}{{end}}{{end}}
+
+{{/* list-total is the total of a row, struck through when voided, and under
+     it the refunded or returned amount, quiet. */}}
+{{define "list-total"}}<div{{if .IsVoided}} class="line-through"{{end}}>{{template "price" .Total}}</div>{{with .Adjusted}}
+<div class="text-xs text-base-content/60">&minus;&nbsp;{{template "price" .}} {{$.AdjustedWord}}</div>{{end}}{{end}}

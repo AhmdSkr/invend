@@ -88,9 +88,9 @@ type returnToStore struct {
 //
 // A new request is refused in this order: ErrNoPurchase; then bad values, all
 // reported together in a *ValidationError: a note up to 500 characters,
-// trimmed, with no control character; 1 to 200 lines; each line names a line
-// of the purchase by its number, once, and sends back 1 up to what of that
-// line is not yet returned. Then ErrVoided; then each line of an archived
+// trimmed, with no control character but line breaks and tabs; 1 to 200
+// lines; each line names a line of the purchase by its number, once, and
+// sends back 1 up to what of that line is not yet returned. Then ErrVoided; then each line of an archived
 // item, with an *ArchivedError, joined; then every item whose stock would go
 // below zero or over a limit anywhere on its timeline, with a
 // *ShortfallError or a *TimelineLimitError, joined. A return is not a row of
@@ -128,12 +128,23 @@ func (r *PurchaseReturns) Create(ctx context.Context, who audit.Actor, key strin
 // PreviewCreate works out what Create would do with the same request and
 // writes nothing: it is refused as Create would be, and lists the sales the
 // return would re-cost.
-func (r *PurchaseReturns) PreviewCreate(ctx context.Context, in NewPurchaseReturn) (Preview, error) {
+//
+// A key already kept for this same request by who is a replay, which Create
+// answers whatever the purchase is now, so the preview is empty and is not
+// refused; the key is ErrKeyReused if it was kept for another request.
+func (r *PurchaseReturns) PreviewCreate(ctx context.Context, who audit.Actor, key string, in NewPurchaseReturn) (Preview, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Preview{}, fmt.Errorf("preview return: %w", err)
 	}
 	defer tx.Rollback() // a preview writes nothing
+	_, isReplay, err := idempotency.Seen(ctx, tx, who.UserID, key, returnResource, returnRequestHash(in))
+	switch {
+	case err != nil:
+		return Preview{}, fmt.Errorf("preview return: %w", err)
+	case isReplay:
+		return Preview{}, nil
+	}
 	c, err := checkPurchaseReturn(ctx, tx, in)
 	if err != nil {
 		return Preview{}, fmt.Errorf("preview return: %w", err)
@@ -155,7 +166,7 @@ func (r *PurchaseReturns) PreviewCreate(ctx context.Context, in NewPurchaseRetur
 // returnRequestHash is the hash of the request's fields as read, in a fixed
 // order, so a form and the API agree.
 func returnRequestHash(in NewPurchaseReturn) []byte {
-	h := idempotency.NewHash(returnHashTag).Int64(in.PurchaseID).String(in.Note).Count(len(in.Lines))
+	h := idempotency.NewHash(returnHashTag).Int64(in.PurchaseID).String(hashedNote(in.Note)).Count(len(in.Lines))
 	for _, l := range in.Lines {
 		h.Int64(l.PurchaseLineNo).Int64(l.Quantity)
 	}

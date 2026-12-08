@@ -70,6 +70,38 @@ func returnShop(t *testing.T) (*db.DB, *PurchaseReturns, int64) {
 	return d, NewPurchaseReturns(d), mustBuy(t, p, buy(1, 5, "10.00"), buy(2, 5, "10.00"))
 }
 
+func TestPurchaseReturnStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	_, r, purchaseID := returnShop(t)
+	fits, over := notesAtTheLimit()
+	lines := []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 1}}
+
+	made, _, err := r.Create(t.Context(), actor, "key-1", NewPurchaseReturn{PurchaseID: purchaseID, Note: noteSent, Lines: lines})
+	if err != nil || made.Note != noteKept {
+		t.Fatalf("Create = %q, %v, want the note %q", made.Note, err, noteKept)
+	}
+	again, replayed, err := r.Create(t.Context(), actor, "key-1", NewPurchaseReturn{PurchaseID: purchaseID, Note: noteKept, Lines: lines})
+	if err != nil || !replayed || again.ID != made.ID {
+		t.Errorf("Create of the same note with LF = %d, replayed %t, %v, want the first return replayed", again.ID, replayed, err)
+	}
+	for _, bad := range []string{"a\x00b", "a\x07b", "a\vb", over} {
+		_, _, err := r.Create(t.Context(), actor, "", NewPurchaseReturn{PurchaseID: purchaseID, Note: bad, Lines: lines})
+		if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+			t.Errorf("Create with note %q = %v, want the note refused", bad, err)
+		}
+	}
+
+	edited, err := r.Edit(t.Context(), actor, made.ID, 1, EditPurchaseReturn{Note: " " + fits + " ", Lines: lines})
+	if err != nil || edited.Note != strings.Replace(fits, "\r\n", "\n", 1) {
+		t.Fatalf("Edit = %q, %v, want the note of 500 code points with an LF", edited.Note, err)
+	}
+	for _, bad := range []string{"a\x00b", "a\x07b", "a\vb", over} {
+		_, err := r.Edit(t.Context(), actor, made.ID, 2, EditPurchaseReturn{Note: bad, Lines: lines})
+		if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+			t.Errorf("Edit with note %q = %v, want the note refused", bad, err)
+		}
+	}
+}
+
 func TestCreatePurchaseReturnOfTheWorkedExample(t *testing.T) {
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
@@ -81,7 +113,7 @@ func TestCreatePurchaseReturnOfTheWorkedExample(t *testing.T) {
 	if err != nil || replayed {
 		t.Fatalf("Create = %v, replayed %t", err, replayed)
 	}
-	wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 5, UnitCost: 10, LineTotal: 50}
+	wantLine := PurchaseReturnLine{LineNo: 1, PurchaseLineNo: 1, ItemID: 1, Quantity: 5, UnitCost: 10, LineTotal: 50, Version: 1}
 	if ret.PurchaseID != p1 || ret.Note != "faulty" || ret.Version != 1 || ret.Total != 50 ||
 		!ret.VoidedAt.IsZero() || ret.MadeByID != actor.UserID || !slices.Equal(ret.Lines, []PurchaseReturnLine{wantLine}) {
 		t.Fatalf("return = %+v, want 5 units of purchase %d at 10, version 1, by the actor", ret, p1)
@@ -137,7 +169,7 @@ func TestCreatePurchaseReturnRecostsTheLaterSales(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := returnWrites(t, d)
-	pv, err := r.PreviewCreate(t.Context(), in)
+	pv, err := r.PreviewCreate(t.Context(), actor, "", in)
 	if err != nil {
 		t.Fatalf("PreviewCreate = %v", err)
 	}
@@ -213,7 +245,7 @@ func TestCreatePurchaseReturnThatRunsAnEarlierSaleShortIsRefused(t *testing.T) {
 	if l := mustLoad(t, d, p1).Lines[0]; l.Returned != 0 || l.Version != 1 {
 		t.Errorf("purchase line = %+v, want nothing returned at version 1", l)
 	}
-	_, err = r.PreviewCreate(t.Context(), returnOf(p1, 1, 5))
+	_, err = r.PreviewCreate(t.Context(), actor, "", returnOf(p1, 1, 5))
 	if se, ok := errors.AsType[*ShortfallError](err); !ok || se.DocumentID != sale {
 		t.Errorf("preview error = %v, want the sale %d run short", err, sale)
 	}
@@ -383,7 +415,7 @@ func TestCreatePurchaseReturnRefusals(t *testing.T) {
 			if got := returnWrites(t, d); got != before {
 				t.Errorf("writes = %+v, want %+v: nothing, key included", got, before)
 			}
-			if _, err := r.PreviewCreate(t.Context(), tt.in(purchaseID)); err == nil {
+			if _, err := r.PreviewCreate(t.Context(), actor, "", tt.in(purchaseID)); err == nil {
 				t.Error("PreviewCreate accepted what Create refused")
 			}
 		})
@@ -407,6 +439,47 @@ func TestCreatePurchaseReturnReplaysAKeyUsedForTheSameRequest(t *testing.T) {
 	}
 	if got := returnWrites(t, d); got != before {
 		t.Errorf("writes = %+v, want %+v: a replay writes nothing and records no action", got, before)
+	}
+}
+
+func TestPreviewCreatePurchaseReturnOfAKeyUsedForTheSameRequest(t *testing.T) {
+	tests := []struct {
+		name       string
+		key        string
+		in         func(purchaseID int64) NewPurchaseReturn
+		wantErr    error
+		wantFields []string
+	}{
+		{"the same request is empty", "key-1", func(purchaseID int64) NewPurchaseReturn { return returnOf(purchaseID, 1, 5) }, nil, nil},
+		{"another request is refused", "key-1", func(purchaseID int64) NewPurchaseReturn { return returnOf(purchaseID, 1, 4) }, idempotency.ErrKeyReused, nil},
+		{"a new key is refused as the units are gone", "key-2", func(purchaseID int64) NewPurchaseReturn { return returnOf(purchaseID, 1, 5) }, nil, []string{"lines/0/quantity"}},
+		{"no key is refused as the units are gone", "", func(purchaseID int64) NewPurchaseReturn { return returnOf(purchaseID, 1, 5) }, nil, []string{"lines/0/quantity"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, r, purchaseID := returnShop(t)
+			// The first return takes the last units of the purchase's first line.
+			if _, _, err := r.Create(t.Context(), actor, "key-1", returnOf(purchaseID, 1, 5)); err != nil {
+				t.Fatal(err)
+			}
+			before := returnWrites(t, d)
+			pv, err := r.PreviewCreate(t.Context(), actor, tt.key, tt.in(purchaseID))
+			switch {
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("PreviewCreate = %v, want %v", err, tt.wantErr)
+				}
+			case tt.wantFields != nil:
+				if got := fieldNames(t, err); !slices.Equal(got, tt.wantFields) {
+					t.Errorf("refused fields = %v, want %v", got, tt.wantFields)
+				}
+			case err != nil || !reflect.DeepEqual(pv, Preview{}):
+				t.Errorf("PreviewCreate = %+v, %v; want an empty preview and no error", pv, err)
+			}
+			if got := returnWrites(t, d); got != before {
+				t.Errorf("writes = %+v, want %+v: a preview writes nothing", got, before)
+			}
+		})
 	}
 }
 

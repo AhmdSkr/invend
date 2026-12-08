@@ -24,7 +24,7 @@ func TestAVoidOfAPurchaseReturnThatRecostsNothingVoidsDirectly(t *testing.T) {
 		t.Fatalf("the return is not voided: %+v, %v", got, err)
 	}
 	body := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, made.ID), nil, root).Body.String()
-	want := `<span class="badge badge-error badge-soft">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format(time.RFC3339) + `">` + when(got.VoidedAt) + `</time>`
+	want := `<span class="font-semibold">Voided</span> <time datetime="` + got.VoidedAt.UTC().Format(time.RFC3339) + `">` + when(got.VoidedAt) + `</time>`
 	if !strings.Contains(body, want) {
 		t.Errorf("the page does not say it was voided, and when: want %q", want)
 	}
@@ -72,8 +72,8 @@ func TestAPurchaseReturnVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	for _, want := range []string{
 		"Void return #0001 · Invend", `action="/purchases/1/returns/1/void"`, `<input type="hidden" name="version" value="1">`,
 		`<li><a href="/purchases/1">Purchase #0001</a></li>`, `<li><a href="/purchases/1/returns/1">Return #0001</a></li>`, "<li>Void</li>",
-		"Voiding this return re-costs 1 later sale.", `href="/sales/1" class="link">Sale #0001</a>`,
-		`href="/purchases/1/returns/1" class="btn btn-ghost">Cancel</a>`, `name="confirm" value="1" class="btn btn-error">Confirm`,
+		"Voiding Return\u00a0#0001 re-costs 1 later sale.", `href="/sales/1" class="link">Sale&nbsp;#0001</a>`,
+		`href="/purchases/1/returns/1" class="btn btn-sm">Cancel</a>`, `name="confirm" value="1" class="btn btn-sm btn-error">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)
@@ -130,6 +130,37 @@ func TestAVoidOfAPurchaseReturnOfAnArchivedItemIsRefused(t *testing.T) {
 	}
 }
 
+func TestAVoidedPurchaseReturnShowsOnlyTheLinesItsVoidRemoved(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	clock := s.addItem(t, catalog.NewItem{SKU: "CLK", Name: "Wall clock", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "10.00"), line(clock, 5, "10.00")}})
+	made := s.returnGoods(t, p.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2}, ledger.NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})
+	// The edit removes the clock line, then the void removes the lamp line.
+	edited, err := s.purchaseReturns.Edit(t.Context(), s.actor(t), made.ID, made.Version, ledger.EditPurchaseReturn{Lines: []ledger.NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.purchaseReturns.Void(t.Context(), s.actor(t), made.ID, edited.Version); err != nil {
+		t.Fatal(err)
+	}
+	// Both removals land in the same millisecond.
+	for _, q := range []string{
+		"DROP TRIGGER purchase_return_lines_version_must_rise",
+		"UPDATE purchase_return_lines SET removed_at = (SELECT voided_at FROM purchase_returns WHERE id = purchase_return_id)",
+	} {
+		if _, err := s.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	text := plainText(s.do(t, http.MethodGet, purchaseReturnPath(p.ID, made.ID), nil, root).Body.String())
+	if !strings.Contains(text, "Desk lamp") || strings.Contains(text, "Wall clock") || !strings.Contains(text, "$ 20.00") {
+		t.Errorf("the voided return does not show only the lamp line it held: %s", text)
+	}
+}
+
 func TestAPurchaseReturnVoidedWithItsPurchaseSaysSo(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
@@ -150,11 +181,67 @@ func TestAPurchaseReturnVoidedWithItsPurchaseSaysSo(t *testing.T) {
 	if !strings.Contains(plainText(body), "Voided with its purchase Purchase #0001") || !strings.Contains(body, `href="/purchases/1" class="link">Purchase #0001</a></p>`) {
 		t.Errorf("the page does not say the purchase voided it: %s", plainText(body))
 	}
-	if strings.Contains(body, ">Edit</a>") || strings.Contains(body, "confirm-void") {
+	for _, want := range []string{"This return is voided.", "Restore the purchase to bring this return back.", "which " + rootName + " voided on", `badge-error badge-soft h-auto whitespace-normal py-1 text-left">Voided with <a href="/purchases/1" class="link">Purchase&nbsp;#0001</a>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page is missing %q", want)
+		}
+	}
+	if strings.Contains(body, ">Edit</a>") || strings.Contains(body, "confirm-void") || strings.Contains(body, ">Restore</button>") {
 		t.Error("the page offers a change to a voided return")
 	}
 	if body := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, alone.ID), nil, root).Body.String(); !strings.Contains(body, "Voided") ||
 		strings.Contains(body, "Voided with its purchase") {
 		t.Error("a return voided on its own says its purchase voided it")
+	}
+}
+
+func TestAPurchaseReturnSaysItsPurchaseVoidedItOnlyWhenThatVoidTookIt(t *testing.T) {
+	s := newSite(t)
+	_, root := s.setUp(t)
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 5, "10.00")}})
+	before := s.returnGoods(t, p.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+	after := s.returnGoods(t, p.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+	taken := s.returnGoods(t, p.ID, "", ledger.NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
+	if _, err := s.purchaseReturns.Void(t.Context(), s.actor(t), before.ID, before.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	// The void takes the other two returns, the restore brings them back, and
+	// one is then voided by hand.
+	voided := s.mustVoidPurchase(t, p.ID, s.mustGetPurchase(t, p.ID).Version)
+	if _, err := s.purchases.Restore(t.Context(), s.actor(t), p.ID, voided.Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.purchaseReturns.Get(t.Context(), after.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.purchaseReturns.Void(t.Context(), s.actor(t), after.ID, got.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, suffix := range []string{"", "?paper=58"} {
+		for _, id := range []int64{before.ID, after.ID} {
+			body := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, id)+suffix, nil, root).Body.String()
+			if !strings.Contains(body, "Voided on its own") || strings.Contains(body, "Voided with its purchase") {
+				t.Errorf("return %d%s of a live purchase does not read as voided on its own: %s", id, suffix, plainText(body))
+			}
+		}
+	}
+
+	// The purchase's second void takes the return still live.
+	s.mustVoidPurchase(t, p.ID, s.mustGetPurchase(t, p.ID).Version)
+	for _, suffix := range []string{"", "?paper=58"} {
+		body := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, taken.ID)+suffix, nil, root).Body.String()
+		if !strings.Contains(plainText(body), "Voided with its purchase Purchase #0001") {
+			t.Errorf("return %d%s does not say the purchase voided it: %s", taken.ID, suffix, plainText(body))
+		}
+		for _, id := range []int64{before.ID, after.ID} {
+			body := s.do(t, http.MethodGet, purchaseReturnPath(p.ID, id)+suffix, nil, root).Body.String()
+			if strings.Contains(body, "Voided with its purchase") {
+				t.Errorf("return %d%s, voided on its own, says the purchase voided it", id, suffix)
+			}
+		}
 	}
 }

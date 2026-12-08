@@ -19,7 +19,7 @@ import (
 // purchaseFields are the keys every purchase body has.
 var purchaseFields = []string{
 	"created_at", "id", "lines", "made_by", "note", "reference", "supplier",
-	"total", "updated_at", "version", "voided_at",
+	"total", "updated_at", "version", "voided_at", "voided_by",
 }
 
 // shop is a currency in USD, items A-1 and B-2, and a read-write token for
@@ -157,6 +157,24 @@ func TestPurchaseRoutesNeedAToken(t *testing.T) {
 			readProblem(t, rec, http.StatusMethodNotAllowed)
 		}
 	})
+}
+
+func TestCreatePurchaseNoteHoldsLineBreaksAndTabsButNoOtherControlCharacter(t *testing.T) {
+	s := newShop(t)
+	send := func(note string) *httptest.ResponseRecorder {
+		return s.post(s.secret, fmt.Sprintf(`{"note":"%s","lines":[{"item_id":%d,"quantity":1,"unit_cost":"10.00"}]}`, note, s.a.ID), "")
+	}
+
+	rec := send(`line one\r\nline two\tend`)
+	if got := readCreated(t, rec)["note"]; got != "line one\nline two\tend" {
+		t.Errorf("note = %q, want %q", got, "line one\nline two\tend")
+	}
+	for _, bad := range []string{`a\u0007b`, `a\u0000b`, `a\u000bb`} {
+		got := readFieldErrors(t, send(bad))
+		if _, ok := got["/note"]; !ok || len(got) != 1 {
+			t.Errorf("note %s: errors = %v, want one at /note", bad, got)
+		}
+	}
 }
 
 func TestCreatePurchaseAnswers201WithThePurchase(t *testing.T) {
@@ -703,6 +721,9 @@ func TestVoidPurchaseAnswers200WithTheVoidedPurchase(t *testing.T) {
 	if got, _ := body["voided_at"].(string); !utcSecond.MatchString(got) {
 		t.Errorf("voided_at = %v, want an RFC 3339 UTC time", body["voided_at"])
 	}
+	if body["voided_by"] != float64(s.root().ID) {
+		t.Errorf("voided_by = %v, want the user who voided it, %d", body["voided_by"], s.root().ID)
+	}
 	lines, _ := body["lines"].([]any)
 	wantLine := map[string]any{
 		"line_no": 1.0, "item_id": float64(s.a.ID), "quantity": 3.0, "returned": 0.0, "unit_cost": "10.00", "line_cost": "30.00",
@@ -883,12 +904,34 @@ func TestListPurchasesPagesNewestFirstThroughEveryPurchase(t *testing.T) {
 	}
 
 	row := readJSON(t, s.get("/api/v1/purchases?limit=1", s.secret))["items"].([]any)[0].(map[string]any)
-	wantFields := []string{"created_at", "id", "line_count", "made_by", "reference", "supplier", "total", "voided_at"}
+	wantFields := []string{"created_at", "id", "line_count", "made_by", "reference", "returned", "supplier", "total", "voided_at"}
 	if keys := slices.Sorted(maps.Keys(row)); !slices.Equal(keys, wantFields) {
 		t.Errorf("row fields = %v, want %v", keys, wantFields)
 	}
-	if row["line_count"] != 1.0 || row["total"] != "1.00" || row["made_by"] != float64(s.root().ID) {
+	if row["line_count"] != 1.0 || row["total"] != "1.00" || row["returned"] != "0.00" || row["made_by"] != float64(s.root().ID) {
 		t.Errorf("row = %v", row)
+	}
+}
+
+func TestListPurchasesRowCarriesWhatWasReturned(t *testing.T) {
+	s := newShop(t)
+	p := s.buy(s.a, 5, "3.00")
+	s.returnUnits(p, 2)
+	row := readJSON(t, s.get("/api/v1/purchases?limit=1", s.secret))["items"].([]any)[0].(map[string]any)
+	if row["id"] != float64(p.ID) || row["total"] != "15.00" || row["returned"] != "6.00" {
+		t.Errorf("row = %v, want purchase %d with total 15.00 and returned 6.00", row, p.ID)
+	}
+}
+
+func TestListPurchasesRowOfAVoidedPurchaseKeepsItsLinesAndTotal(t *testing.T) {
+	s := newShop(t)
+	p := s.buy(s.a, 5, "3.00")
+	if _, err := s.purchases.Void(t.Context(), s.actor(), p.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	row := readJSON(t, s.get("/api/v1/purchases?voided=include&limit=1", s.secret))["items"].([]any)[0].(map[string]any)
+	if row["id"] != float64(p.ID) || row["voided_at"] == nil || row["line_count"] != 1.0 || row["total"] != "15.00" {
+		t.Errorf("row = %v, want the voided purchase %d with the 1 line and 15.00 it held", row, p.ID)
 	}
 }
 

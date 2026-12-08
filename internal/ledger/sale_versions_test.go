@@ -47,7 +47,7 @@ func TestSaleVersionsNameTheActionBehindEachRecost(t *testing.T) {
 			}
 
 			recosted := got[0]
-			wantBy := &RecostBy{Resource: "purchases", ResourceID: p2, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "purchase.edit"}}
+			wantBy := &RecostBy{Resource: "purchases", ResourceID: p2, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "purchase.edit"}, IsCascade: true}
 			if recosted.RecostBy != nil {
 				recosted.RecostBy.Action.At = wantBy.Action.At
 			}
@@ -154,7 +154,7 @@ func TestARecostedSaleNamesTheSaleEditBehindIt(t *testing.T) {
 		t.Fatalf("Versions = %v of %d, %v; want versions 2, 1 of 2", saleVersionNumbers(got), total, err)
 	}
 	recosted := got[0]
-	wantBy := &RecostBy{Resource: "sales", ResourceID: a, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "sale.edit"}}
+	wantBy := &RecostBy{Resource: "sales", ResourceID: a, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "sale.edit"}, IsCascade: true}
 	if recosted.RecostBy != nil {
 		recosted.RecostBy.Action.At = wantBy.Action.At
 	}
@@ -218,7 +218,7 @@ func TestASaleRecostedByAVoidNamesTheSaleVoidBehindIt(t *testing.T) {
 		t.Fatalf("Versions = %v of %d, %v; want versions 2, 1 of 2", saleVersionNumbers(got), total, err)
 	}
 	recosted := got[0]
-	wantBy := &RecostBy{Resource: "sales", ResourceID: sales[0].ID, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "sale.void"}}
+	wantBy := &RecostBy{Resource: "sales", ResourceID: sales[0].ID, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "sale.void"}, IsCascade: true}
 	if recosted.RecostBy != nil {
 		recosted.RecostBy.Action.At = wantBy.Action.At
 	}
@@ -261,19 +261,19 @@ func TestSaleVersionsNameTheRefundActionBehindThem(t *testing.T) {
 		{
 			name:   "refund void",
 			v:      got[0],
-			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 3, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "refund.void"}},
+			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 3, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "refund.void"}, ParentID: second},
 			from:   "3", to: "0", wantRefunded: 0,
 		},
 		{
 			name:   "refund edit",
 			v:      got[1],
-			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "refund.edit"}},
+			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 2, Action: catalog.VersionAction{UserID: 3, Via: "session", Name: "refund.edit"}, ParentID: second},
 			from:   "1", to: "3", wantRefunded: 3,
 		},
 		{
 			name:   "refund create",
 			v:      got[2],
-			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 1, Action: catalog.VersionAction{UserID: actor.UserID, Via: "session", Name: "refund.create"}},
+			wantBy: &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 1, Action: catalog.VersionAction{UserID: actor.UserID, Via: "session", Name: "refund.create"}, ParentID: second},
 			from:   "0", to: "1", wantRefunded: 1,
 		},
 	}
@@ -296,5 +296,27 @@ func TestSaleVersionsNameTheRefundActionBehindThem(t *testing.T) {
 				t.Errorf("line changes = %+v, want %+v", tt.v.Lines, wantLines)
 			}
 		})
+	}
+}
+
+func TestSaleVersionsNameTheRefundThatReCostedALaterSale(t *testing.T) {
+	d, _, s := openStore(t)
+	r := NewRefunds(d)
+	second, third, _ := refundWorkedExample(t, d)
+	created := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	if _, err := r.Edit(t.Context(), actor, created.ID, 1, EditRefund{Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 2}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _, err := s.Versions(t.Context(), third, 0, 10)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Versions = %d versions, %v; want 2", len(got), err)
+	}
+	wantBy := &RecostBy{Resource: "refunds", ResourceID: created.ID, Version: 2, Action: catalog.VersionAction{UserID: actor.UserID, Via: "session", Name: "refund.edit"}, ParentID: second, IsCascade: true}
+	if got[0].RecostBy != nil {
+		got[0].RecostBy.Action.At = wantBy.Action.At
+	}
+	if got[0].Action != nil || !reflect.DeepEqual(got[0].RecostBy, wantBy) {
+		t.Errorf("version 2 action %+v, by %+v; want none, %+v", got[0].Action, got[0].RecostBy, wantBy)
 	}
 }

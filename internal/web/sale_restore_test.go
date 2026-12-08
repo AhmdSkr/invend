@@ -111,10 +111,10 @@ func TestASaleRestoreThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	for _, want := range []string{
 		"Restore sale #0001 · Invend", `action="/sales/1/restore"`, `<input type="hidden" name="version" value="2">`,
 		`<li><a href="/sales">Sales</a></li>`, `<li><a href="/sales/1">Sale #0001</a></li>`, "<li>Restore</li>",
-		"Restoring this sale re-costs 2 later sales.",
-		`href="/sales/2" class="link">Sale #0002</a>`, "<bdi>$</bdi>&nbsp;31.71 → <bdi>$</bdi>&nbsp;31.72",
-		`href="/sales/3" class="link">Sale #0003</a>`,
-		`href="/sales/1" class="btn btn-ghost">Cancel</a>`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+		"Restoring Sale\u00a0#0001 re-costs 2 later sales.",
+		`href="/sales/2" class="link">Sale&nbsp;#0002</a>`, "&nbsp;31.71</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;31.72</span>",
+		`href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
+		`href="/sales/1" class="btn btn-sm">Cancel</a>`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)
@@ -156,8 +156,8 @@ func TestASaleRestoreListsItsRefundsAndRestoresThem(t *testing.T) {
 			t.Fatalf("POST = %d: %s", rec.Code, body)
 		}
 		for _, want := range []string{
-			"Restore sale #0003 · Invend", "Restoring this sale also restores 1 refund.", "Refunds restored",
-			`href="/sales/3/refunds/1" class="link">Refund #0001</a>`, `name="confirm" value="1" class="btn btn-primary">Confirm`,
+			"Restore sale #0003 · Invend", "Restoring Sale\u00a0#0003 re-costs no sale.", "Confirm restores Sale\u00a0#0003 and its 1 refund.", "Voided with sale",
+			`href="/sales/3/refunds/1" class="link">Refund&nbsp;#0001</a>`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the confirmation is missing %q", want)

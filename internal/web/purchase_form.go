@@ -62,7 +62,7 @@ const (
 	purchaseQuantityUnread = "A quantity is a whole number."
 	lookupBothGiven        = "Give q or sku, not both."
 	lookupTooLong          = "A search is at most 200 characters."
-	lookupNoSKU            = "No active item has this SKU."
+	lookupNoSKU            = "No item has this SKU."
 	lookupFailed           = "The server could not answer this request."
 )
 
@@ -205,9 +205,35 @@ func autofocusOn(reasons map[string]string, fields []string, field string) bool 
 // LookupPath is where the form's script finds items.
 func (purchaseFormPage) LookupPath() string { return lookupPath }
 
-// BlankLine is a line with nothing in it, which the form's template row is
-// drawn from.
-func (purchaseFormPage) BlankLine() cartLine { return cartLine{} }
+// Crumbs is the trail above the form.
+func (p purchaseFormPage) Crumbs() []docCrumb {
+	if p.IsNew() {
+		return []docCrumb{{Label: "Purchases", Href: purchasesPath}, {Label: "New purchase"}}
+	}
+	return []docCrumb{{Label: "Purchases", Href: purchasesPath}, {Label: "Purchase " + purchaseNumber(p.PurchaseID), Href: purchasePath(p.PurchaseID)}, {Label: "Edit"}}
+}
+
+// Form is the card the page draws: the cart, the details and the buttons.
+func (p purchaseFormPage) Form() cartForm {
+	c := currencyOf(p.prices)
+	f := cartForm{
+		Action: p.Action(), HiddenName: fieldKey, HiddenValue: p.Key, LookupPath: p.LookupPath(), Currency: c,
+		Header: docFormHeader{Title: "New purchase"}, Cart: newCartView(false, !p.IsNew(), p.Lines, c, p.Reason("lines")),
+		Details: cartDetails{
+			PartyLabel: "Supplier", Party: p.SupplierCombobox(), PartyReason: p.Reason(fieldSupplier),
+			Reference: p.Fields.Reference, ReferenceReason: p.Reason(fieldReference), ReferenceFocus: p.Autofocus(fieldReference),
+			Note: p.Fields.Note, NotePlaceholder: "Anything worth remembering about this delivery", NoteReason: p.Reason(fieldNote), NoteFocus: p.Autofocus(fieldNote),
+			IsDisabled: !c.HasCurrency,
+		},
+		Submit: "Save purchase", CancelHref: p.CancelPath(),
+	}
+	if !p.IsNew() {
+		f.IsAverageNow, f.HiddenName, f.HiddenValue = true, "version", strconv.FormatInt(p.Version, 10)
+		f.Header = docFormHeader{Title: "Edit Purchase", Number: purchaseNumber(p.PurchaseID)}
+		f.Submit = "Save changes"
+	}
+	return f
+}
 
 // newPurchaseForm shows the empty new purchase form with a fresh key, with
 // why the last one was refused in a toast when one waits to be shown.
@@ -363,10 +389,10 @@ func addCartReasons(reasons map[string]string, lines []cartLine, invalid *ledger
 		switch {
 		case !isCart:
 			if had, ok := reasons[fe.Field]; ok {
-				reasons[fe.Field] = had + " " + fe.Reason
+				reasons[fe.Field] = had + " " + sentence(fe.Reason)
 				continue
 			}
-			reasons[fe.Field] = fe.Reason
+			reasons[fe.Field] = sentence(fe.Reason)
 		case rest == "":
 			reasons["lines"] = sentence(fe.Reason)
 		default:
@@ -497,7 +523,8 @@ func newFormKey() string {
 
 // cartItemJSON is an item as the lookup answers: Unit is empty when it has
 // none, and Value and Price are in minor units. Price is the item's listed
-// selling price, null when it has none; a purchase ignores it.
+// selling price, null when it has none; a purchase ignores it. Archived says
+// the item is archived, which the cart shows but never adds.
 type cartItemJSON struct {
 	ID       int64  `json:"id"`
 	SKU      string `json:"sku"`
@@ -506,17 +533,19 @@ type cartItemJSON struct {
 	Quantity int64  `json:"quantity"`
 	Value    int64  `json:"value"`
 	Price    *int64 `json:"price"`
+	Archived bool   `json:"archived"`
 }
 
 func jsonOf(it ledger.CartItem) cartItemJSON {
-	return cartItemJSON{ID: it.ID, SKU: it.SKU, Name: it.Name, Unit: it.Unit, Quantity: it.Quantity, Value: it.Value, Price: it.Price}
+	return cartItemJSON{ID: it.ID, SKU: it.SKU, Name: it.Name, Unit: it.Unit, Quantity: it.Quantity, Value: it.Value, Price: it.Price, Archived: it.IsArchived}
 }
 
 // lookupCartItems finds items for the cart's script, on a purchase's form and
 // a sale's, as JSON that is never
-// kept. ?q= lists up to 20 active items whose SKU or name holds it, ignoring
-// ASCII case, as {"items": [...]}; ?sku= answers the one active item with
-// that SKU, ignoring ASCII case, or a 404 problem. Each item has the stock it
+// kept. ?q= lists up to 20 items whose SKU or name holds it, ignoring ASCII
+// case, the active ones first and then the archived, as {"items": [...]}; ?sku=
+// answers the one item with that SKU, ignoring ASCII case, archived or not, or
+// a 404 problem. Each item says whether it is archived and has the stock it
 // has now. Either over 200 characters, or both given, is a 400.
 func (s *site) lookupCartItems(w http.ResponseWriter, r *http.Request) {
 	s.answerLookup(w, r, nil)

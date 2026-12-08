@@ -73,8 +73,9 @@ func NewSales(d *db.DB) *Sales { return &Sales{db: d} }
 //
 // A new request is refused in this order. Bad values come first, all
 // reported together in a *ValidationError: client up to 200, reference up to
-// 100 and note up to 500 characters, trimmed, with no control character; 1
-// to 200 lines; each line's item must exist and appear once; a quantity of 1
+// 100 and note up to 500 characters, trimmed, with no control character (a
+// note may hold line breaks and tabs); 1 to 200 lines; each line's item must
+// exist and appear once; a quantity of 1
 // to costing.MaxQuantity; and a unit price read in the stored currency, of at
 // least 1 minor unit and within the limits of a unit cost and of a line. With
 // no currency set the error also matches ErrNoCurrency. Then every line is
@@ -109,7 +110,7 @@ func (s *Sales) Create(ctx context.Context, who audit.Actor, key string, in NewS
 // saleRequestHash is the hash of the request's fields as read, in a fixed
 // order, so a form and the API agree.
 func saleRequestHash(in NewSale) []byte {
-	h := idempotency.NewHash(saleHashTag).String(in.Client).String(in.Reference).String(in.Note).Count(len(in.Lines))
+	h := idempotency.NewHash(saleHashTag).String(in.Client).String(in.Reference).String(hashedNote(in.Note)).Count(len(in.Lines))
 	for _, l := range in.Lines {
 		h.Int64(l.ItemID).Int64(l.Quantity).String(l.UnitPrice)
 	}

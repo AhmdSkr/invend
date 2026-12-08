@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/audit"
@@ -49,7 +50,7 @@ const (
 var (
 	supplierRule  = fieldcheck.Rule{Label: "a supplier", MaxLen: 200}
 	referenceRule = fieldcheck.Rule{Label: "a reference", MaxLen: 100}
-	noteRule      = fieldcheck.Rule{Label: "a note", MaxLen: 500}
+	noteRule      = fieldcheck.Rule{Label: "a note", MaxLen: 500, AllowsLines: true}
 )
 
 // NewPurchase is what creating a purchase takes. Text is checked and trimmed
@@ -92,8 +93,9 @@ func NewPurchases(d *db.DB) *Purchases { return &Purchases{db: d} }
 //
 // A new request is refused in this order. Bad values come first, all
 // reported together in a *ValidationError: supplier up to 200, reference up
-// to 100 and note up to 500 characters, trimmed, with no control character;
-// 1 to 200 lines; each line's item must exist and appear once; a quantity of
+// to 100 and note up to 500 characters, trimmed, with no control character
+// (a note may hold line breaks and tabs); 1 to 200 lines; each line's item
+// must exist and appear once; a quantity of
 // 1 to costing.MaxQuantity; and a unit cost read in the stored currency and
 // within the limits of a unit cost and of a line. With no currency set the
 // error also matches ErrNoCurrency. Then every line is checked and the
@@ -123,10 +125,16 @@ func (s *Purchases) Create(ctx context.Context, who audit.Actor, key string, in 
 	return p, replayed, nil
 }
 
+// hashedNote is a note with its line breaks as the store keeps them, so a
+// request sent with CRLF and the same request sent with LF hash alike.
+func hashedNote(note string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(note, "\r\n", "\n"), "\r", "\n")
+}
+
 // requestHash is the hash of the request's fields as read, in a fixed order,
 // so a form and the API agree.
 func requestHash(in NewPurchase) []byte {
-	h := idempotency.NewHash(hashTag).String(in.Supplier).String(in.Reference).String(in.Note).Count(len(in.Lines))
+	h := idempotency.NewHash(hashTag).String(in.Supplier).String(in.Reference).String(hashedNote(in.Note)).Count(len(in.Lines))
 	for _, l := range in.Lines {
 		h.Int64(l.ItemID).Int64(l.Quantity).String(l.UnitCost)
 	}

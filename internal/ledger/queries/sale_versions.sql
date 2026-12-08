@@ -16,7 +16,9 @@
 -- held and the one before it; the action that made the version and the one
 -- that made version 1, with that user's name as it is now, NULL where none
 -- was recorded; the action whose re-costing or refund made the version, its
--- resource, resource ID and version, NULL when none did; the line as held and the one
+-- resource, resource ID and version, NULL when none did; the sale or purchase
+-- a refund or a return of that action belongs to, and whether the version is
+-- a re-costing of a later sale; the line as held and the one
 -- before it, its item's SKU, name and unit as they are now; and the stored
 -- currency, NULL while none is set.
 WITH h AS (
@@ -75,6 +77,7 @@ SELECT page.n, (SELECT max(version) FROM versions),
 	hx.prev_version, hx.prev_client, hx.prev_reference, hx.prev_note, hx.prev_voided_at,
 	a.user_id, a.via, a.at, a.action, mk.user_id, u.name,
 	ra.resource, ra.resource_id, ra.version, ra.user_id, ra.via, ra.at, ra.action,
+	coalesce(rf.sale_id, pr.purchase_id), e.effect = 'cost.recosted',
 	lx.id, lx.line_no, lx.item_id, lx.quantity, lx.refunded, lx.unit_price, lx.cause, lx.version, lx.removed_at,
 	lx.created_at, lx.updated_at,
 	lx.prev_version, lx.prev_quantity, lx.prev_refunded, lx.prev_unit_price, lx.prev_removed_at, lx.is_cost_changed,
@@ -91,5 +94,7 @@ LEFT JOIN users AS u ON u.id = mk.user_id
 LEFT JOIN system_audit AS e ON e.resource = 'sales' AND e.resource_id = ?1 AND e.version = page.n
 	AND e.effect IN ('cost.recosted', 'sale.refunded')
 LEFT JOIN action_audit AS ra ON ra.id = e.action_id
+LEFT JOIN refunds AS rf ON ra.resource = 'refunds' AND rf.id = ra.resource_id
+LEFT JOIN purchase_returns AS pr ON ra.resource = 'returns' AND pr.id = ra.resource_id
 LEFT JOIN currency AS c ON c.id = 1
 ORDER BY page.n DESC, lx.line_no;

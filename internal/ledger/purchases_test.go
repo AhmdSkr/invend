@@ -170,6 +170,64 @@ func TestCreateRecordsOneActionAndNoEffects(t *testing.T) {
 	}
 }
 
+// The note as a browser sends it, and as it is stored.
+const (
+	noteSent = "line one\r\nline two\tend"
+	noteKept = "line one\nline two\tend"
+)
+
+// notesAtTheLimit are a note of 500 code points once its CRLF counts as one,
+// and the same with one more.
+func notesAtTheLimit() (fits, over string) {
+	fits = strings.Repeat("é", 250) + "\r\n" + strings.Repeat("é", 249)
+	return fits, fits + "é"
+}
+
+func TestCreateAndEditStoreANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	d, s := openShop(t)
+	fits, over := notesAtTheLimit()
+
+	made, _, err := s.Create(t.Context(), actor, "", NewPurchase{Note: noteSent, Lines: []NewLine{buy(1, 1, "1")}})
+	if err != nil || made.Note != noteKept {
+		t.Fatalf("Create = %q, %v, want the note %q", made.Note, err, noteKept)
+	}
+	var stored string
+	if err := d.QueryRowContext(t.Context(), "SELECT note FROM purchases WHERE id = ?", made.ID).Scan(&stored); err != nil || stored != noteKept {
+		t.Errorf("stored note = %q, %v, want %q", stored, err, noteKept)
+	}
+	lone, _, err := s.Create(t.Context(), actor, "", NewPurchase{Note: "a\rb", Lines: []NewLine{buy(1, 1, "1")}})
+	if err != nil || lone.Note != "a\nb" {
+		t.Errorf("Create with a lone CR = %q, %v, want %q", lone.Note, err, "a\nb")
+	}
+
+	edited, err := s.Edit(t.Context(), actor, made.ID, PurchaseEdit{Version: 1, Purchase: NewPurchase{Note: " " + fits + " ", Lines: []NewLine{buy(1, 1, "1")}}})
+	if err != nil || edited.Note != strings.Replace(fits, "\r\n", "\n", 1) {
+		t.Fatalf("Edit = %q, %v, want the note of 500 code points with an LF", edited.Note, err)
+	}
+	_, err = s.Edit(t.Context(), actor, made.ID, PurchaseEdit{Version: 2, Purchase: NewPurchase{Note: over, Lines: []NewLine{buy(1, 1, "1")}}})
+	if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+		t.Errorf("Edit with 501 code points = %v, want the note refused", err)
+	}
+	_, err = s.Edit(t.Context(), actor, made.ID, PurchaseEdit{Version: 2, Purchase: NewPurchase{Note: "a\x07b", Lines: []NewLine{buy(1, 1, "1")}}})
+	if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+		t.Errorf("Edit with a bell = %v, want the note refused", err)
+	}
+}
+
+func TestCreateAnswersAResendWithCRLFAsAReplay(t *testing.T) {
+	_, s := openShop(t)
+	in := NewPurchase{Note: noteSent, Lines: []NewLine{buy(1, 1, "1")}}
+	first, _, err := s.Create(t.Context(), actor, "key-1", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Note = noteKept
+	second, replayed, err := s.Create(t.Context(), actor, "key-1", in)
+	if err != nil || !replayed || second.ID != first.ID {
+		t.Errorf("Create = %d, replayed %t, %v, want the first purchase %d replayed", second.ID, replayed, err, first.ID)
+	}
+}
+
 func TestCreateRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
 	tooLong := func(n int) string { return strings.Repeat("a", n) }
 	tests := []struct {
@@ -181,7 +239,10 @@ func TestCreateRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
 		{"reference too long", NewPurchase{Reference: tooLong(101), Lines: []NewLine{buy(1, 1, "1")}}, []string{"reference"}},
 		{"note too long", NewPurchase{Note: tooLong(501), Lines: []NewLine{buy(1, 1, "1")}}, []string{"note"}},
 		{"control character", NewPurchase{Note: "a\x01", Lines: []NewLine{buy(1, 1, "1")}}, []string{"note"}},
-		{"line break", NewPurchase{Note: "a\nb", Lines: []NewLine{buy(1, 1, "1")}}, []string{"note"}},
+		{"nul", NewPurchase{Note: "a\x00b", Lines: []NewLine{buy(1, 1, "1")}}, []string{"note"}},
+		{"vertical tab", NewPurchase{Note: "a\vb", Lines: []NewLine{buy(1, 1, "1")}}, []string{"note"}},
+		{"line break in the supplier", NewPurchase{Supplier: "a\nb", Lines: []NewLine{buy(1, 1, "1")}}, []string{"supplier"}},
+		{"tab in the reference", NewPurchase{Reference: "a\tb", Lines: []NewLine{buy(1, 1, "1")}}, []string{"reference"}},
 		{"not utf-8", NewPurchase{Supplier: "\xff", Lines: []NewLine{buy(1, 1, "1")}}, []string{"supplier"}},
 		{"no lines", NewPurchase{}, []string{"lines"}},
 		{"too many lines", NewPurchase{Lines: slices.Repeat([]NewLine{buy(1, 1, "1")}, 201)}, []string{"lines"}},

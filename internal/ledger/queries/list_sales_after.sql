@@ -1,9 +1,21 @@
 -- Up to ?9 sales after the one made at ?7 with ID ?8 in the order newest
 -- first, filtered as list_sales.sql, whose ?1 to ?6 are described there.
 SELECT s.id, s.client, s.reference,
-	(SELECT count(*) FROM sale_lines AS l WHERE l.sale_id = s.id AND l.removed_at IS NULL),
+	(SELECT count(*) FROM sale_lines AS l WHERE l.sale_id = s.id
+		AND (s.voided_at IS NULL AND l.removed_at IS NULL
+				OR s.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = s.version)),
 	(SELECT coalesce(sum(l.quantity * l.unit_price), 0) FROM sale_lines AS l
-		WHERE l.sale_id = s.id AND l.removed_at IS NULL),
+		WHERE l.sale_id = s.id
+			AND (s.voided_at IS NULL AND l.removed_at IS NULL
+				OR s.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = s.version)),
+	(SELECT coalesce(sum(l.refunded * l.unit_price), 0) FROM sale_lines AS l
+		WHERE l.sale_id = s.id
+			AND (s.voided_at IS NULL AND l.removed_at IS NULL
+				OR s.voided_at IS NOT NULL AND l.removed_at IS NOT NULL AND l.version = s.version)),
+	s.voided_at IS NULL
+		AND EXISTS (SELECT 1 FROM sale_lines AS l WHERE l.sale_id = s.id AND l.removed_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM sale_lines AS l
+			WHERE l.sale_id = s.id AND l.removed_at IS NULL AND l.refunded <> l.quantity),
 	mk.user_id, u.name, s.created_at, s.voided_at
 FROM sales AS s
 LEFT JOIN action_audit AS mk ON mk.resource = 'sales' AND mk.resource_id = s.id AND mk.version = 1

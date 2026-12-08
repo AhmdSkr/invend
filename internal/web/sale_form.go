@@ -123,9 +123,35 @@ func (p saleFormPage) LookupPath() string {
 	return saleLookupPathOf(p.SaleID)
 }
 
-// BlankLine is a line with nothing in it, which the form's template row is
-// drawn from.
-func (saleFormPage) BlankLine() cartLine { return cartLine{} }
+// Crumbs is the trail above the form.
+func (p saleFormPage) Crumbs() []docCrumb {
+	if p.IsNew() {
+		return []docCrumb{{Label: "Sales", Href: salesPath}, {Label: "New sale"}}
+	}
+	return []docCrumb{{Label: "Sales", Href: salesPath}, {Label: "Sale " + saleNumber(p.SaleID), Href: salePath(p.SaleID)}, {Label: "Edit"}}
+}
+
+// Form is the card the page draws: the cart, the details and the buttons.
+func (p saleFormPage) Form() cartForm {
+	c := currencyOf(p.prices)
+	f := cartForm{
+		IsSale: true, Action: p.Action(), HiddenName: fieldKey, HiddenValue: p.Key, LookupPath: p.LookupPath(), Currency: c,
+		Header: docFormHeader{Title: "New sale"}, Cart: newCartView(true, false, p.Lines, c, p.Reason("lines")),
+		Details: cartDetails{
+			PartyLabel: "Client", Party: p.ClientCombobox(), PartyReason: p.Reason(fieldClient),
+			Reference: p.Fields.Reference, ReferenceReason: p.Reason(fieldReference), ReferenceFocus: p.Autofocus(fieldReference),
+			Note: p.Fields.Note, NotePlaceholder: "Anything worth remembering about this sale", NoteReason: p.Reason(fieldNote), NoteFocus: p.Autofocus(fieldNote),
+			IsDisabled: !c.HasCurrency,
+		},
+		Submit: "Save sale", CancelHref: p.CancelPath(),
+	}
+	if !p.IsNew() {
+		f.IsUpTo, f.HiddenName, f.HiddenValue = true, "version", strconv.FormatInt(p.Version, 10)
+		f.Header = docFormHeader{Title: "Edit Sale", Number: saleNumber(p.SaleID)}
+		f.Submit = "Save changes"
+	}
+	return f
+}
 
 // newSaleForm shows the empty new sale form with a fresh key, with why the
 // last one was refused in a toast when one waits to be shown.

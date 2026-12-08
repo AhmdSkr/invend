@@ -116,6 +116,8 @@ func TestListSalesRowsCarryTheFieldsALineShows(t *testing.T) {
 	l := openSaleListShop(t)
 	// A removed line neither counts nor adds to the total.
 	exec(t, l.d, "UPDATE sale_lines SET removed_at = 9, version = 2 WHERE sale_id = ? AND line_no = 2", l.s2)
+	// A void removes the lines the sale held, at the version it makes; the row keeps them.
+	exec(t, l.d, "UPDATE sale_lines SET removed_at = 9, version = (SELECT version FROM sales WHERE id = ?) WHERE sale_id = ?", l.s4, l.s4)
 
 	rows, _, err := l.s.List(t.Context(), Filter{IncludeVoided: true}, 0, 50)
 	if err != nil {
@@ -141,6 +143,62 @@ func TestListSalesRowsCarryTheFieldsALineShows(t *testing.T) {
 			g.MadeByName != want[i].MadeByName || !g.CreatedAt.Equal(want[i].CreatedAt) || !g.VoidedAt.Equal(want[i].VoidedAt) {
 			t.Errorf("row %d = %+v, want %+v", i, g, want[i])
 		}
+	}
+}
+
+// refundedOf is the list's row of the sale.
+func refundedOf(t *testing.T, s *Sales, id int64) SaleRow {
+	t.Helper()
+	rows, _, err := s.List(t.Context(), Filter{IncludeVoided: true}, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("sale %d is not listed", id)
+	return SaleRow{}
+}
+
+func TestListSalesRowsCarryWhatWasRefunded(t *testing.T) {
+	_, s, r, sale := refundShop(t) // 3 of A and 2 of B at 15.00
+	none := mustSell(t, s, sell(1, 1, "15.00"))
+
+	if got := refundedOf(t, s, none.ID); got.Refunded != 0 || got.IsFullyRefunded {
+		t.Errorf("sale with no refund = %d, fully %t; want 0, false", got.Refunded, got.IsFullyRefunded)
+	}
+
+	first := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	if got := refundedOf(t, s, sale.ID); got.Refunded != 3000 || got.IsFullyRefunded {
+		t.Errorf("part refunded = %d, fully %t; want 3000, false", got.Refunded, got.IsFullyRefunded)
+	}
+
+	mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 1}, NewRefundLine{SaleLineNo: 2, Quantity: 2})
+	if got := refundedOf(t, s, sale.ID); got.Refunded != 7500 || !got.IsFullyRefunded {
+		t.Errorf("all refunded = %d, fully %t; want 7500, true", got.Refunded, got.IsFullyRefunded)
+	}
+
+	if _, err := r.Void(t.Context(), actor, first.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := refundedOf(t, s, sale.ID); got.Refunded != 4500 || got.IsFullyRefunded {
+		t.Errorf("a refund voided = %d, fully %t; want 4500, false", got.Refunded, got.IsFullyRefunded)
+	}
+
+	live, err := s.Get(t.Context(), sale.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Void(t.Context(), actor, sale.ID, live.Version); err != nil {
+		t.Fatal(err)
+	}
+	if got := refundedOf(t, s, sale.ID); got.Refunded != 4500 || got.IsFullyRefunded {
+		t.Errorf("a voided sale = %d, fully %t; want 4500 kept, false", got.Refunded, got.IsFullyRefunded)
+	}
+	if got := refundedOf(t, s, sale.ID); got.Lines != 2 || got.Total != 7500 {
+		t.Errorf("a voided sale = %d lines, total %d; want the 2 lines and 7500 it held", got.Lines, got.Total)
 	}
 }
 

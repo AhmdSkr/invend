@@ -13,6 +13,8 @@ var (
 	saleRefundsSQL string
 	//go:embed queries/list_refunds.sql
 	listRefundsSQL string
+	//go:embed queries/sale_refund_lines.sql
+	saleRefundLinesSQL string
 )
 
 // RefundRow is a refund as a list shows it. Lines counts the lines it holds,
@@ -106,4 +108,36 @@ func (r *Refunds) listRows(ctx context.Context, query string, args ...any) ([]Re
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+// LinesOfSale returns the lines of every refund of the sale saleID, by refund
+// ID, each in line order and removed ones included, with the version and
+// removal time a line carries, in one statement. A refund with no lines, a
+// sale with no refund and no such sale have no entry.
+func (r *Refunds) LinesOfSale(ctx context.Context, saleID int64) (map[int64][]RefundLine, error) {
+	rows, err := r.db.QueryContext(ctx, saleRefundLinesSQL, saleID)
+	if err != nil {
+		return nil, fmt.Errorf("read lines of refunds of sale %d: %w", saleID, err)
+	}
+	defer rows.Close()
+	out := make(map[int64][]RefundLine)
+	for rows.Next() {
+		var refundID int64
+		var removed sql.NullInt64
+		var l RefundLine
+		err := rows.Scan(&refundID, &l.LineNo, &l.SaleLineNo, &l.ItemID, &l.Quantity, &l.UnitPrice, &l.Version, &removed)
+		if err != nil {
+			return nil, fmt.Errorf("read lines of refunds of sale %d: %w", saleID, err)
+		}
+		// As in loadRefund: a refunded quantity is at most its sale line's.
+		l.LineTotal = l.Quantity * l.UnitPrice
+		if removed.Valid {
+			l.RemovedAt = time.UnixMilli(removed.Int64)
+		}
+		out[refundID] = append(out[refundID], l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read lines of refunds of sale %d: %w", saleID, err)
+	}
+	return out, nil
 }

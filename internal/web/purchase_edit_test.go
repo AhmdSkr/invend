@@ -87,10 +87,10 @@ func TestTheEditFormShowsThePurchaseAsItIsNow(t *testing.T) {
 	}
 	wantLinesBack(t, body, []sentLine{at(lamp, "3", "10.00"), at(bulb, "5", "0.50")})
 	for _, want := range []string{
-		"Edit purchase #0002 · Invend", `action="/purchases/2/edit"`, `name="version" value="1"`, `data-average-now`,
+		"Edit purchase #0002 · Invend", `truncate">Edit purchase #0002</h1>`, `action="/purchases/2/edit"`, `name="version" value="1"`, `data-average-now`,
 		`value="Acme"`, `value="INV-9"`, ">Late</textarea>", `data-submit>Save changes`, `href="/purchases/2" class="btn btn-ghost w-full">Cancel`,
 		// The average now: (12.00 + 30.00) / 4 lamps, and 2.50 / 5 bulbs.
-		`max-sm:before:content-[attr(data-label)]">10.50</p>`, `max-sm:before:content-[attr(data-label)]">0.50</p>`,
+		`before:content-[attr(data-label)]">10.50</p>`, `before:content-[attr(data-label)]">0.50</p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the edit form is missing %q", want)
@@ -138,10 +138,10 @@ func TestAnEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 	}
 	for _, want := range []string{
 		`action="/purchases/2/edit"`, `<input type="hidden" name="version" value="1">`, `<input type="hidden" name="line_cost[]" value="12.00">`,
-		`href="/sales/1" class="link">Sale #0001</a>`, `href="/sales/2" class="link">Sale #0002</a>`, `href="/sales/3" class="link">Sale #0003</a>`,
-		"<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;22.29", "<bdi>$</bdi>&nbsp;31.72 → <bdi>$</bdi>&nbsp;33.43", "<bdi>$</bdi>&nbsp;21.14 → <bdi>$</bdi>&nbsp;22.28",
+		`href="/sales/1" class="link">Sale&nbsp;#0001</a>`, `href="/sales/2" class="link">Sale&nbsp;#0002</a>`, `href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
+		"&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;22.29</span>", "&nbsp;31.72</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;33.43</span>", "&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;22.28</span>",
 		// Every lamp is sold, so there is no average before or after.
-		`<bdi dir="auto">LMP</bdi>`, "none → none", `name="confirm" value="1"`, `name="cancel" value="1"`,
+		`<bdi dir="auto">LMP</bdi>`, "none &rarr; none", `name="confirm" value="1"`, `name="cancel" value="1"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the confirmation is missing %q", want)

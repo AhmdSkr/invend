@@ -49,7 +49,9 @@ type refundBody struct {
 	// VoidedAt is null while the refund is live.
 	VoidedAt *string `json:"voided_at"`
 	// MadeBy is null when the audit holds no first action for the refund.
-	MadeBy    *int64 `json:"made_by"`
+	MadeBy *int64 `json:"made_by"`
+	// VoidedBy is null while the refund is live and where the audit holds no void action for it.
+	VoidedBy  *int64 `json:"voided_by"`
 	Version   int64  `json:"version"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
@@ -229,17 +231,28 @@ func (a *api) listRefunds(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, page[refundRowBody]{Items: bodies, Next: kept.Next})
 }
 
-// listSaleRefunds answers every refund of one sale, voided ones included,
-// oldest first, in one list that is not paged. An unknown sale is 404.
+// listSaleRefunds pages through the refunds of one sale, voided ones included,
+// newest first, as the list of every refund does. An unknown sale is 404.
 func (a *api) listSaleRefunds(w http.ResponseWriter, r *http.Request) error {
 	id, ok := itemID(r)
 	if !ok {
 		return errNotFound
 	}
+	limit, cursor, hasCursor, err := readLimitAndCursor(r)
+	if err != nil {
+		return err
+	}
+	var after ledger.Cursor
+	if hasCursor {
+		if after, ok = decodeDocumentCursor(cursor); !ok {
+			return errBadCursor
+		}
+	}
 	if _, err := a.o.Sales.Get(r.Context(), id); err != nil {
 		return saleProblem(err)
 	}
-	rows, err := a.o.Refunds.ListForSale(r.Context(), id)
+	f := ledger.RefundFilter{SaleID: id, IncludeVoided: true}
+	rows, err := a.o.Refunds.List(r.Context(), f, after, limit+1)
 	if err != nil {
 		return refundProblem(err)
 	}
@@ -247,11 +260,12 @@ func (a *api) listSaleRefunds(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	bodies, err := newRefundRowBodies(rows, cur)
+	kept := newPageBy(r, limit, rows, refundCursor)
+	bodies, err := newRefundRowBodies(kept.Items, cur)
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, page[refundRowBody]{Items: bodies})
+	return writeJSON(w, page[refundRowBody]{Items: bodies, Next: kept.Next})
 }
 
 // readRefundFilter reads a list of refunds' sale_id and voided from r's
@@ -326,14 +340,14 @@ func (a *api) refundBody(r *http.Request, refund ledger.Refund) (refundBody, err
 
 // shownRefundLines are the lines of f a body shows. A live refund shows its
 // live lines. A voided refund shows the lines its void removed, which are the
-// ones it held just before: they were removed at the moment it was voided.
+// ones it held just before: its void removed them at its own version.
 func shownRefundLines(f ledger.Refund) []ledger.RefundLine {
 	isVoided := !f.VoidedAt.IsZero()
 	shown := make([]ledger.RefundLine, 0, len(f.Lines))
 	for _, l := range f.Lines {
 		isShown := l.RemovedAt.IsZero()
 		if isVoided {
-			isShown = l.RemovedAt.Equal(f.VoidedAt)
+			isShown = !l.RemovedAt.IsZero() && l.Version == f.Version
 		}
 		if isShown {
 			shown = append(shown, l)
@@ -353,6 +367,7 @@ func newRefundBody(f ledger.Refund, cur *currency.Currency) (refundBody, error) 
 		Lines:     make([]refundLineBody, 0, len(f.Lines)),
 		VoidedAt:  optionalTimestamp(f.VoidedAt),
 		MadeBy:    optionalID(f.MadeByID),
+		VoidedBy:  optionalID(f.VoidedByID),
 		Version:   f.Version,
 		CreatedAt: timestamp(f.CreatedAt),
 		UpdatedAt: timestamp(f.UpdatedAt),

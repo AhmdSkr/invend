@@ -13,6 +13,8 @@ var (
 	purchaseReturnsOfPurchaseSQL string
 	//go:embed queries/list_purchase_returns.sql
 	listPurchaseReturnsSQL string
+	//go:embed queries/purchase_return_lines.sql
+	purchaseReturnLinesSQL string
 )
 
 // PurchaseReturnRow is a return as a list shows it. Lines counts the lines it
@@ -106,4 +108,37 @@ func (r *PurchaseReturns) listRows(ctx context.Context, query string, args ...an
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+// LinesOfPurchase returns the lines of every return of the purchase
+// purchaseID, by return ID, each in line order and removed ones included, with
+// the version and removal time a line carries, in one statement. A return
+// with no lines, a purchase with no return and no such purchase have no
+// entry.
+func (r *PurchaseReturns) LinesOfPurchase(ctx context.Context, purchaseID int64) (map[int64][]PurchaseReturnLine, error) {
+	rows, err := r.db.QueryContext(ctx, purchaseReturnLinesSQL, purchaseID)
+	if err != nil {
+		return nil, fmt.Errorf("read lines of returns of purchase %d: %w", purchaseID, err)
+	}
+	defer rows.Close()
+	out := make(map[int64][]PurchaseReturnLine)
+	for rows.Next() {
+		var returnID int64
+		var removed sql.NullInt64
+		var l PurchaseReturnLine
+		err := rows.Scan(&returnID, &l.LineNo, &l.PurchaseLineNo, &l.ItemID, &l.Quantity, &l.UnitCost, &l.Version, &removed)
+		if err != nil {
+			return nil, fmt.Errorf("read lines of returns of purchase %d: %w", purchaseID, err)
+		}
+		// As in loadPurchaseReturn: a returned quantity is at most its purchase line's.
+		l.LineTotal = l.Quantity * l.UnitCost
+		if removed.Valid {
+			l.RemovedAt = time.UnixMilli(removed.Int64)
+		}
+		out[returnID] = append(out[returnID], l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read lines of returns of purchase %d: %w", purchaseID, err)
+	}
+	return out, nil
 }

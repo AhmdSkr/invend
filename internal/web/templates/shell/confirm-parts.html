@@ -1,0 +1,26 @@
+{{/* The pieces only the confirmation page uses, in the same style as
+     doc-parts.html: the two cost tables and the bar that ends the page. The
+     costs they show appear on no other page. Each takes the struct named in
+     confirm_parts.go. Money goes through "price". */}}
+
+{{/* confirm-sales is the table of sales a change re-costs, given a
+     confirmSales: the number, the date, and the cost now to after, the new
+     figure bold. When there are more than a page of them it ends with the
+     Previous and Next buttons, which send the form again with the page to
+     show. */}}
+{{define "confirm-sales"}}<section><div class="flex items-center justify-between gap-3"><h3 class="font-semibold">Sales re-costed <span class="badge badge-neutral badge-soft badge-sm">{{.Total}}</span></h3></div><p class="mt-2 text-sm text-base-content/60">Later sales of the same items. Their prices do not change, only the cost of the goods.</p><div class="mt-3 overflow-x-auto rounded-box border border-base-300"><table class="table table-sm"><thead class="bg-base-200/60 text-xs uppercase tracking-wide"><tr><th>Number</th><th class="hidden sm:table-cell">Date</th><th class="text-right">Cost, now &rarr; after{{with .Currency}} ({{.}}){{end}}</th></tr></thead><tbody>
+{{range .Rows}}<tr data-confirm-sale><td><a href="{{.Href}}" class="link">Sale&nbsp;{{.Number}}</a><div class="text-xs text-base-content/60 sm:hidden"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></div></td><td class="hidden sm:table-cell"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td><td class="text-right tabular-nums"><span class="whitespace-nowrap">{{template "price" .Old}}</span> &rarr; <span class="whitespace-nowrap font-semibold">{{template "price" .New}}</span></td></tr>
+{{end}}</tbody></table></div>{{if gt .Pages 1}}<nav class="mt-3 flex flex-col items-center gap-3 sm:flex-row sm:justify-between" aria-label="Pagination"><span class="text-sm text-base-content/70">Showing {{.From}}–{{.To}} of {{.Total}}</span><div class="join"><button type="submit" name="page" value="{{.Prev}}" class="btn btn-sm join-item"{{if not .Prev}} disabled{{end}}>{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></button><button type="submit" name="page" value="{{.Next}}" class="btn btn-sm join-item"{{if not .Next}} disabled{{end}}><span class="max-sm:sr-only">Next</span>{{template "pager-chevron" "right"}}</button></div></nav>{{end}}</section>{{end}}
+
+{{/* confirm-items is the table of items whose average cost changes, given a
+     confirmItems: the item with its SKU under it, then the average now to
+     after, "none" where the item holds no stock. */}}
+{{define "confirm-items"}}<section><div class="flex items-center justify-between gap-3"><h3 class="font-semibold">Average cost <span class="badge badge-neutral badge-soft badge-sm">{{len .Rows}}</span></h3></div><p class="mt-2 text-sm text-base-content/60">The average cost of each item changes as shown.</p><div class="mt-3 overflow-x-auto rounded-box border border-base-300"><table class="table table-sm"><thead class="bg-base-200/60 text-xs uppercase tracking-wide"><tr><th>Item</th><th class="text-right">Average cost, now &rarr; after{{with .Currency}} ({{.}}){{end}}</th></tr></thead><tbody>
+{{range .Rows}}<tr data-confirm-item><td class="min-w-0 whitespace-normal align-top"><div class="font-medium wrap-anywhere"><bdi dir="auto">{{.Name}}</bdi></div><div class="font-mono text-xs text-base-content/60 wrap-anywhere"><bdi dir="auto">{{.SKU}}</bdi></div></td><td class="text-right tabular-nums align-top">{{with .Now}}<span class="whitespace-nowrap">{{template "price" .}}</span>{{else}}none{{end}} &rarr; {{with .After}}<span class="whitespace-nowrap font-semibold">{{template "price" .}}</span>{{else}}none{{end}}</td></tr>
+{{end}}</tbody></table></div></section>{{end}}
+
+{{/* confirm-bar ends the page, given a confirmBar: one sentence of what
+     Confirm does, then Cancel and Confirm. Confirm is red for a void. Cancel
+     is a link where the page has no form to go back to, otherwise a button
+     that sends the form again with cancel. */}}
+{{define "confirm-bar"}}<div class="flex flex-col gap-3"><p class="text-sm text-base-content/70 sm:text-right">{{.Sentence}}</p><div class="flex flex-wrap items-center justify-end gap-2">{{if .CancelHref}}<a href="{{.CancelHref}}" class="btn btn-sm">Cancel</a>{{else}}<button type="submit" name="cancel" value="1" class="btn btn-sm">Cancel</button>{{end}}<button type="submit" name="confirm" value="1" class="btn btn-sm {{if .IsVoid}}btn-error{{else}}btn-primary{{end}}">Confirm</button></div></div>{{end}}

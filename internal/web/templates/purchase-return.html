@@ -6,21 +6,16 @@
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script><link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* The page of one return of a purchase: its purchase, its date, who made it
-     and its note, then the lines it holds and their total. A voided return
+     and its note, then the lines it holds and their total, in the card of the
+     shared document pieces. A voided return
      still shows the lines it held, with the total as it held them, and says
      whether its purchase's void voided it. While the return and its purchase
      are live it offers Edit and Void; Void is confirmed in a modal <dialog>
      as on a purchase's receipt. It prints as a purchase's receipt does,
      headed "Invend" and "Return" with its number, naming its purchase, with
      no footer. It shows no cost beyond each line's unit cost. */}}
-<div class="receipt-page">
-<div class="breadcrumbs text-sm mb-2 no-print">
-  <ul>
-    <li><a href="/purchases">Purchases</a></li>
-    <li><a href="{{.Receipt.PurchasePath}}">Purchase {{.Receipt.PurchaseNumber}}</a></li>
-    <li>Return {{.Receipt.Number}}</li>
-  </ul>
-</div>
+<div class="receipt-page mx-auto w-full max-w-3xl">
+{{template "doc-breadcrumbs" .Crumbs}}
 {{template "return-receipt" .Receipt}}
 </div>
 {{end}}

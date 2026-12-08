@@ -169,6 +169,42 @@ func TestSalesCostTheirGoodsAtTheAverage(t *testing.T) {
 	}
 }
 
+func TestCreateSaleAndEditStoreANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	d, _, s := openStore(t)
+	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
+	fits, over := notesAtTheLimit()
+
+	made, _, err := s.Create(t.Context(), actor, "key-1", NewSale{Note: noteSent, Lines: []NewSaleLine{sell(1, 1, "2.50")}})
+	if err != nil || made.Note != noteKept {
+		t.Fatalf("Create = %q, %v, want the note %q", made.Note, err, noteKept)
+	}
+	var stored string
+	if err := d.QueryRowContext(t.Context(), "SELECT note FROM sales WHERE id = ?", made.ID).Scan(&stored); err != nil || stored != noteKept {
+		t.Errorf("stored note = %q, %v, want %q", stored, err, noteKept)
+	}
+	again, replayed, err := s.Create(t.Context(), actor, "key-1", NewSale{Note: noteKept, Lines: []NewSaleLine{sell(1, 1, "2.50")}})
+	if err != nil || !replayed || again.ID != made.ID {
+		t.Errorf("Create of the same note with LF = %d, replayed %t, %v, want the first sale replayed", again.ID, replayed, err)
+	}
+	for _, bad := range []string{"a\x00b", "a\x07b", "a\vb", over} {
+		_, _, err := s.Create(t.Context(), actor, "", NewSale{Note: bad, Lines: []NewSaleLine{sell(1, 1, "2.50")}})
+		if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+			t.Errorf("Create with note %q = %v, want the note refused", bad, err)
+		}
+	}
+
+	edited, err := s.Edit(t.Context(), actor, made.ID, SaleEdit{Version: 1, Sale: NewSale{Note: " " + fits + " ", Lines: []NewSaleLine{sell(1, 1, "2.50")}}})
+	if err != nil || edited.Note != strings.Replace(fits, "\r\n", "\n", 1) {
+		t.Fatalf("Edit = %q, %v, want the note of 500 code points with an LF", edited.Note, err)
+	}
+	for _, bad := range []string{"a\x00b", "a\x07b", "a\vb", over} {
+		_, err := s.Edit(t.Context(), actor, made.ID, SaleEdit{Version: 2, Sale: NewSale{Note: bad, Lines: []NewSaleLine{sell(1, 1, "2.50")}}})
+		if err == nil || !slices.Equal(fieldNames(t, err), []string{"note"}) {
+			t.Errorf("Edit with note %q = %v, want the note refused", bad, err)
+		}
+	}
+}
+
 func TestCreateSaleRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
 	tooLong := func(n int) string { return strings.Repeat("a", n) }
 	tests := []struct {
