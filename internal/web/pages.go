@@ -536,7 +536,8 @@ type movementRow struct {
 
 // movementRows turns ledger rows into table rows. Purchases and sales link
 // to their receipts, and refunds and returns to their pages under the sale or
-// purchase they belong to; any other kind is named plainly, with no link.
+// purchase they belong to; waste and stocktakes link to their own pages and
+// carry no cost; any other kind is named plainly, with no link.
 func movementRows(rows []ledger.LedgerRow) []movementRow {
 	out := make([]movementRow, len(rows))
 	for i, r := range rows {
@@ -561,6 +562,15 @@ func movementRows(rows []ledger.LedgerRow) []movementRow {
 			tone = "out"
 			path = purchaseReturnPath(r.ParentID, r.DocumentID)
 			number = returnNumber(r.DocumentID)
+		case "waste":
+			tone = "out"
+			path = wastePath(r.DocumentID)
+			number = wasteNumber(r.DocumentID)
+			perUnit = nil
+		case "stocktake":
+			path = stocktakePath(r.DocumentID)
+			number = stocktakeNumber(r.DocumentID)
+			perUnit = nil
 		}
 		if name != "" {
 			name = strings.ToUpper(name[:1]) + name[1:]

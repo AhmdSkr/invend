@@ -65,6 +65,33 @@ type LineChange struct {
 	CostChanged bool
 }
 
+// WasteLineChange is a LineChange of a waste, which also shows what its goods
+// cost, formatted as a decimal in the stored currency like a changed amount of
+// money. OldCost is the cost of the line in the version before, empty for an
+// added line, and NewCost its cost in the version, empty for a removed line.
+// Both are empty while no currency is set.
+type WasteLineChange struct {
+	LineChange
+	OldCost string
+	NewCost string
+}
+
+// StocktakeLineChange is a LineChange of a stocktake, which also shows its
+// counts and its typed unit cost, never a stored cost. Expected is what the
+// books held. OldCounted is what was counted in the version before, and is 0 for
+// an added line; NewCounted is what the version counted, and is 0 for a removed
+// line. OldUnitCost and NewUnitCost are the typed unit cost before and in the
+// version, formatted as a price in the stored currency, and empty when none was
+// typed or the line is added or removed respectively.
+type StocktakeLineChange struct {
+	LineChange
+	Expected    int64
+	OldCounted  int64
+	NewCounted  int64
+	OldUnitCost string
+	NewUnitCost string
+}
+
 // versionAction is the action the columns name, or nil when userID is NULL.
 func versionAction(userID sql.NullInt64, via, name sql.NullString, at sql.NullInt64) *catalog.VersionAction {
 	if !userID.Valid {

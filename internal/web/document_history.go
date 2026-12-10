@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -35,11 +36,24 @@ type documentKind struct {
 }
 
 var (
-	purchaseDocs = documentKind{Noun: "purchase", Label: "Purchase", Plural: "Purchases", path: purchasesPath, number: purchaseNumber}
-	saleDocs     = documentKind{Noun: "sale", Label: "Sale", Plural: "Sales", path: salesPath, number: saleNumber}
-	refundDocs   = documentKind{Noun: "refund", Label: "Refund", Plural: "Sales", path: salesPath, number: refundNumber, parent: &saleDocs, segment: "refunds"}
-	returnDocs   = documentKind{Noun: "return", Label: "Return", Plural: "Purchases", path: purchasesPath, number: returnNumber, parent: &purchaseDocs, segment: "returns"}
+	purchaseDocs  = documentKind{Noun: "purchase", Label: "Purchase", Plural: "Purchases", path: purchasesPath, number: purchaseNumber}
+	saleDocs      = documentKind{Noun: "sale", Label: "Sale", Plural: "Sales", path: salesPath, number: saleNumber}
+	refundDocs    = documentKind{Noun: "refund", Label: "Refund", Plural: "Sales", path: salesPath, number: refundNumber, parent: &saleDocs, segment: "refunds"}
+	returnDocs    = documentKind{Noun: "return", Label: "Return", Plural: "Purchases", path: purchasesPath, number: returnNumber, parent: &purchaseDocs, segment: "returns"}
+	wasteDocs     = documentKind{Noun: "waste", Label: "Waste", Plural: "Waste", path: wasteListPath, number: wasteNumber}
+	stocktakeDocs = documentKind{
+		Noun: "stocktake", Label: "Stocktake", Plural: "Stocktakes", path: stocktakesPath, number: stocktakeNumber,
+	}
 )
+
+// stocktakesPath is the stocktake list.
+const stocktakesPath = "/stocktakes"
+
+// stocktakeNumber is how a stocktake is named: its ID padded to four digits.
+func stocktakeNumber(id int64) string { return fmt.Sprintf("#%04d", id) }
+
+// stocktakePath is the page of the stocktake with the ID id.
+func stocktakePath(id int64) string { return stocktakesPath + "/" + strconv.FormatInt(id, 10) }
 
 // document is one purchase, sale, refund or return. ParentID is the sale a
 // refund belongs to or the purchase a return belongs to, 0 for the others.
@@ -95,10 +109,11 @@ func (d document) versionHref(n int64) string {
 func (d document) section() string { return strings.TrimPrefix(d.path, "/") }
 
 // documentVersion is what a history row needs of a version of a purchase, a
-// sale, a refund or a return. live holds the lines live at it by line number.
-// purchase, sale, refund or ret is the document as the version held it, the
-// others nil. madeWith is the void or the restore
-// of its sale or purchase that made a version of a refund or a return.
+// sale, a refund, a return or a waste. live holds the lines live at it by line
+// number. purchase, sale, refund, ret or waste is the document as the version
+// held it, the others nil. costs, set for a waste alone, are the cost each
+// changed line had before and has in the version, by line number. madeWith is the void or the
+// restore of its sale or purchase that made a version of a refund or a return.
 type documentVersion struct {
 	number   int64
 	at       time.Time
@@ -112,10 +127,33 @@ type documentVersion struct {
 	sale     *ledger.Sale
 	refund   *ledger.Refund
 	ret      *ledger.PurchaseReturn
+	waste    *ledger.Waste
+	costs    map[int64]lineCosts
+	// stocktake is the stocktake as the version held it, nil for the rest. counts
+	// are the counts of each changed line by line number, and typedCost says
+	// which changed lines had their typed unit cost changed.
+	stocktake *ledger.Stocktake
+	counts    map[int64]lineCounts
+	typedCost map[int64]bool
+}
+
+// lineCosts is the cost of a waste line before a version and in it, as the
+// ledger writes money; empty where the line had none.
+type lineCosts struct {
+	old string
+	new string
+}
+
+// lineCounts are what a stocktake line expected and what it counted before a
+// version and in it, which are 0 for a line the version added or removed.
+type lineCounts struct {
+	expected int64
+	old      int64
+	new      int64
 }
 
 // documentLine is a line as one version held it. amount is its unit cost on
-// a purchase and its unit price on a sale.
+// a purchase, its unit price on a sale and its cost on a waste.
 type documentLine struct {
 	unit     string
 	quantity int64
@@ -142,6 +180,29 @@ func versionOfSale(v ledger.SaleVersion) documentVersion {
 	return documentVersion{
 		number: v.Sale.Version, at: v.Sale.UpdatedAt, action: v.Action, recostBy: v.RecostBy,
 		header: v.Header, lines: v.Lines, live: live, sale: &v.Sale,
+	}
+}
+
+// versionOfWaste is version v of a waste: its lines' changes lose the cost
+// words, which come with each line's cost before and after, and a changed
+// line whose cost moved is flagged as re-costed.
+func versionOfWaste(v ledger.WasteVersion) documentVersion {
+	live := make(map[int64]documentLine, len(v.Waste.Lines))
+	for _, l := range v.Waste.Lines {
+		live[l.LineNo] = documentLine{unit: l.ItemUnit, quantity: l.Quantity, amount: l.LineCost, cause: l.Cause}
+	}
+	lines := make([]ledger.LineChange, 0, len(v.Lines))
+	costs := make(map[int64]lineCosts, len(v.Lines))
+	for _, c := range v.Lines {
+		change := c.LineChange
+		isMoved := c.OldCost != "" && c.NewCost != "" && c.OldCost != c.NewCost
+		change.CostChanged = change.Kind == ledger.LineChanged && isMoved
+		lines = append(lines, change)
+		costs[c.LineNo] = lineCosts{old: c.OldCost, new: c.NewCost}
+	}
+	return documentVersion{
+		number: v.Waste.Version, at: v.Waste.UpdatedAt, action: v.Action, recostBy: v.RecostBy,
+		header: v.Header, lines: lines, live: live, waste: &v.Waste, costs: costs,
 	}
 }
 
@@ -261,7 +322,7 @@ func (s *site) saleVersion(w http.ResponseWriter, r *http.Request) {
 		})
 }
 
-// isUnknownDocument says err is a purchase, sale, refund, return or version
+// isUnknownDocument says err is a purchase, sale, refund, return, waste or version
 // that does not exist.
 func isUnknownDocument(err error) bool {
 	isUnknownPurchase := errors.Is(err, ledger.ErrNoPurchase)
@@ -269,7 +330,10 @@ func isUnknownDocument(err error) bool {
 	isUnknownRefund := errors.Is(err, ledger.ErrNoRefund)
 	isUnknownReturn := errors.Is(err, ledger.ErrNoPurchaseReturn)
 	isUnknownVersion := errors.Is(err, ledger.ErrNoVersion)
-	return isUnknownPurchase || isUnknownSale || isUnknownRefund || isUnknownReturn || isUnknownVersion
+	isUnknownWaste := errors.Is(err, ledger.ErrNoWaste)
+	isUnknownStocktake := errors.Is(err, ledger.ErrNoStocktake)
+	isUnknownKind := isUnknownStocktake || isUnknownWaste || isUnknownPurchase || isUnknownSale
+	return isUnknownKind || isUnknownRefund || isUnknownReturn || isUnknownVersion
 }
 
 // showDocumentHistory shows a page of d's versions, newest first, to any
@@ -374,6 +438,12 @@ func (s *site) showDocumentVersion(w http.ResponseWriter, r *http.Request, d doc
 		}
 		p.Return = &receipt
 	}
+	if cur.waste != nil {
+		p.Waste = wasteReceiptAt(cur, prev, data.Money)
+	}
+	if cur.stocktake != nil {
+		p.Stocktake = stocktakeReceiptAt(cur, prev)
+	}
 	if prev != nil {
 		p.PrevHref = d.versionHref(n - 1)
 	}
@@ -459,6 +529,8 @@ type documentVersionPage struct {
 	Sale        *saleReceipt
 	Refund      *refundReceipt
 	Return      *returnReceipt
+	Waste       *wasteReceipt
+	Stocktake   *stocktakeReceipt
 	Is58        bool
 }
 
@@ -496,7 +568,10 @@ type documentRow struct {
 	VoidedAt time.Time
 	// Restored says the version took the document out of the void.
 	Restored bool
-	Lines    []lineChangeRow
+	// CostRecalculated says a re-costing made the version of a stocktake, which
+	// shows no cost and so no changed line.
+	CostRecalculated bool
+	Lines            []lineChangeRow
 }
 
 // documentHeadline is a version's sentence split for the page: Lead is its
@@ -523,14 +598,17 @@ func (r documentRow) Headline() documentHeadline {
 
 // HasChanges says the version changed anything.
 func (r documentRow) HasChanges() bool {
-	return len(r.Changes) > 0 || !r.VoidedAt.IsZero() || r.Restored || len(r.Lines) > 0
+	isChanged := len(r.Changes) > 0 || !r.VoidedAt.IsZero() || r.Restored || len(r.Lines) > 0
+	return isChanged || r.CostRecalculated
 }
 
 // lineChangeRow is one line a version added, removed or changed. An added or
 // a removed line shows its quantity in Unit and its unit cost or price as
 // held, when IsShown; a changed one shows its Fields old to new. CostChanged
 // says a sale line was re-costed by a version that is a re-cost, and the cost
-// itself is never shown.
+// itself is never shown. On a waste, which shows its cost, Amount is the
+// line's cost rather than a unit amount, IsLineCost says so, and a changed
+// line's Fields carry its cost before and after.
 type lineChangeRow struct {
 	Title       string
 	SKU         string
@@ -539,8 +617,13 @@ type lineChangeRow struct {
 	Quantity    int64
 	Unit        string
 	Amount      *shownPrice
+	IsLineCost  bool
 	Fields      []fieldChange
 	CostChanged bool
+	// Context is a stocktake line's counts in words, and UnitCostChanged says
+	// its typed unit cost changed, which is never shown.
+	Context         string
+	UnitCostChanged bool
 }
 
 // lineTitles are the words for each kind of line change.
@@ -552,20 +635,28 @@ var lineTitles = map[string]string{
 
 // causes are the words for the action that made a version.
 var causes = map[string]string{
-	"purchase.create":  "Created",
-	"purchase.edit":    "Edited",
-	"purchase.void":    "Voided",
-	"purchase.restore": "Restored",
-	"sale.create":      "Created",
-	"sale.edit":        "Edited",
-	"sale.void":        "Voided",
-	"sale.restore":     "Restored",
-	"refund.create":    "Created",
-	"refund.edit":      "Edited",
-	"refund.void":      "Voided",
-	"return.create":    "Created",
-	"return.edit":      "Edited",
-	"return.void":      "Voided",
+	"purchase.create":   "Created",
+	"purchase.edit":     "Edited",
+	"purchase.void":     "Voided",
+	"purchase.restore":  "Restored",
+	"waste.create":      "Created",
+	"waste.edit":        "Edited",
+	"waste.void":        "Voided",
+	"waste.restore":     "Restored",
+	"stocktake.create":  "Created",
+	"stocktake.edit":    "Edited",
+	"stocktake.void":    "Voided",
+	"stocktake.restore": "Restored",
+	"sale.create":       "Created",
+	"sale.edit":         "Edited",
+	"sale.void":         "Voided",
+	"sale.restore":      "Restored",
+	"refund.create":     "Created",
+	"refund.edit":       "Edited",
+	"refund.void":       "Voided",
+	"return.create":     "Created",
+	"return.edit":       "Edited",
+	"return.void":       "Voided",
 }
 
 // madeWithCauses are the words for the void or the restore of a sale or a
@@ -580,18 +671,26 @@ var madeWithCauses = map[string]string{
 // recostCauses say which change of a purchase, a sale, a refund or a return
 // re-costed a sale.
 var recostCauses = map[string]string{
-	"purchase.edit":    "the edit of",
-	"purchase.void":    "the void of",
-	"purchase.restore": "the restore of",
-	"sale.edit":        "the edit of",
-	"sale.void":        "the void of",
-	"sale.restore":     "the restore of",
-	"refund.create":    "the creation of",
-	"refund.edit":      "the edit of",
-	"refund.void":      "the void of",
-	"return.create":    "the creation of",
-	"return.edit":      "the edit of",
-	"return.void":      "the void of",
+	"purchase.edit":     "the edit of",
+	"purchase.void":     "the void of",
+	"purchase.restore":  "the restore of",
+	"sale.edit":         "the edit of",
+	"sale.void":         "the void of",
+	"sale.restore":      "the restore of",
+	"waste.create":      "the creation of",
+	"waste.edit":        "the edit of",
+	"waste.void":        "the void of",
+	"waste.restore":     "the restore of",
+	"stocktake.create":  "the creation of",
+	"stocktake.edit":    "the edit of",
+	"stocktake.void":    "the void of",
+	"stocktake.restore": "the restore of",
+	"refund.create":     "the creation of",
+	"refund.edit":       "the edit of",
+	"refund.void":       "the void of",
+	"return.create":     "the creation of",
+	"return.edit":       "the edit of",
+	"return.void":       "the void of",
 }
 
 // headerLabels name the header fields a version changed.
@@ -609,6 +708,7 @@ var lineFieldLabels = map[string]string{
 	"unit_price": "Unit price",
 	"refunded":   "Refunded",
 	"returned":   "Returned",
+	"counted":    "Counted",
 }
 
 // documentRows builds a document's history page from its versions, newest
@@ -686,6 +786,10 @@ func documentVersionRow(d document, v documentVersion, prev *documentVersion, da
 		}
 		row.Changes = appendText(row.Changes, label, c.Old, c.New)
 	}
+	row.CostRecalculated = v.stocktake != nil && v.recostBy != nil
+	if note := createdNote(v); n <= 1 && note != "" {
+		row.Changes = append(row.Changes, createdNoteChange(note))
+	}
 	row.Hint = documentHint(row)
 	row.Plain = tag + ": " + plainSentence(row.feedRow)
 	return row
@@ -746,8 +850,17 @@ func recostSentence(owner document, by ledger.RecostBy) []sentencePart {
 		d = document{documentKind: returnDocs, ID: by.ResourceID, ParentID: by.ParentID}
 	case "sales":
 		d = document{documentKind: saleDocs, ID: by.ResourceID}
+	case "waste":
+		d = document{documentKind: wasteDocs, ID: by.ResourceID}
+	case "stocktakes":
+		d = document{documentKind: stocktakeDocs, ID: by.ResourceID}
 	default:
 		d = document{documentKind: purchaseDocs, ID: by.ResourceID}
+	}
+	// A waste's history does not know the sale or the purchase a refund or a
+	// return belongs to, so it names the document without a link.
+	if d.parent != nil && d.ParentID == 0 {
+		return []sentencePart{{Text: "Re-cost by " + cause + " " + d.Label + " " + d.Number()}}
 	}
 	return []sentencePart{
 		{Text: "Re-cost by " + cause + " "},
@@ -819,13 +932,23 @@ func lineChangeRows(v documentVersion, prev *documentVersion, money prices) []li
 			Title: title, SKU: c.ItemSKU, Name: c.ItemName, Unit: held.unit,
 			Fields: []fieldChange{}, CostChanged: c.CostChanged && isRecost,
 		}
-		if isHeld && (c.Kind != ledger.LineChanged || isRestored) {
+		if isHeld && v.stocktake == nil && (c.Kind != ledger.LineChanged || isRestored) {
 			row.IsShown = true
 			row.Quantity = held.quantity
 			row.Amount = money.Money(held.amount)
+			row.IsLineCost = v.waste != nil
 		}
 		for _, f := range c.Fields {
 			row.Fields = append(row.Fields, lineField(f, held.unit, money))
+		}
+		if cost, ok := v.costs[c.LineNo]; ok && c.Kind == ledger.LineChanged && cost.old != cost.new {
+			row.Fields = append(row.Fields, fieldChange{
+				Label: "Cost", Kind: changeInline, Old: moneyText(money, cost.old), New: moneyText(money, cost.new),
+			})
+		}
+		if counts, ok := v.counts[c.LineNo]; ok {
+			row.Context = stocktakeContext(c.Kind, isRestored, counts, held.unit)
+			row.UnitCostChanged = c.Kind == ledger.LineChanged && v.typedCost[c.LineNo]
 		}
 		out = append(out, row)
 	}
@@ -841,7 +964,7 @@ func lineField(f ledger.FieldChange, unit string, money prices) fieldChange {
 	}
 	out := fieldChange{Label: label, Kind: changeInline, Old: f.Old, New: f.New}
 	switch f.Field {
-	case "quantity":
+	case "quantity", "counted":
 		out.Old, out.New = quantityText(f.Old, unit), quantityText(f.New, unit)
 	case "unit_cost", "unit_price":
 		out.Old, out.New = moneyText(money, f.Old), moneyText(money, f.New)
@@ -880,8 +1003,32 @@ func documentHint(row documentRow) string {
 	if row.Restored {
 		parts = append(parts, "Restored")
 	}
+	if row.CostRecalculated {
+		parts = append(parts, "Cost re-calculated")
+	}
 	if n := len(row.Lines); n > 0 {
 		parts = append(parts, counted(n, "line", "lines"))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// createdNoteChange shows note as one text, or as unchanged words when it has
+// line breaks, which the page keeps as breaks.
+func createdNoteChange(note string) fieldChange {
+	if !strings.Contains(note, lineBreak) {
+		return fieldChange{Label: "Note", Kind: changeText, New: note}
+	}
+	return fieldChange{Label: "Note", Kind: changeWords, New: note, Words: wordDiff(note, note)}
+}
+
+// createdNote is the note a waste or stocktake version holds, which its first
+// version shows as a text of its own as no header change carries it.
+func createdNote(v documentVersion) string {
+	switch {
+	case v.stocktake != nil:
+		return v.stocktake.Note
+	case v.waste != nil:
+		return v.waste.Note
+	}
+	return ""
 }

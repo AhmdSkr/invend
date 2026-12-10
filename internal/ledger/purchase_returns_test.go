@@ -204,7 +204,7 @@ func TestCreatePurchaseReturnRecostsTheLaterSales(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []recost{{SaleID: sale, LineNo: 1, Old: 30, New: 25}}; !slices.Equal(plan.Recosts, want) {
+	if want := []recost{{Kind: kindSale, DocumentID: sale, LineNo: 1, Old: 30, New: 25}}; !slices.Equal(plan.Recosts, want) {
 		t.Errorf("re-costs = %+v, want %+v", plan.Recosts, want)
 	}
 	for i, row := range patched {

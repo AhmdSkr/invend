@@ -315,3 +315,62 @@ func TestLedgerCursor(t *testing.T) {
 		}
 	}
 }
+
+func TestListItemLedgerShowsWasteAsAnOutgoingRowWithNoCost(t *testing.T) {
+	s := newWasteShop(t)
+	bought := s.buy(s.a, 10, "5.00")
+	wasted := s.waste(s.a, 2, "dropped")
+
+	want := []string{
+		"waste " + itoa(wasted.ID) + " 1 -2 8",
+		"purchase " + itoa(bought.ID) + " 1 10 10",
+	}
+	for _, view := range []string{"recorded", "corrected"} {
+		t.Run(view, func(t *testing.T) {
+			rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger?view=" + view)
+			if !slices.Equal(rows, want) {
+				t.Errorf("rows = %v, want %v", rows, want)
+			}
+		})
+	}
+	row := readJSON(t, s.get(itemPath(s.a.ID)+"/ledger?limit=1", s.secret))["items"].([]any)[0].(map[string]any)
+	if len(row) != 7 {
+		t.Errorf("row = %v, want the seven fields with no price or cost", row)
+	}
+	if next := readJSON(t, s.get(itemPath(s.a.ID)+"/ledger?limit=1", s.secret))["next"]; next == nil {
+		t.Error("a page cut after a waste row has no next page")
+	}
+	voided := s.voidWasteDirect(wasted)
+	if rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger?view=corrected"); len(rows) != 1 || voided.VoidedAt.IsZero() {
+		t.Errorf("corrected rows = %v, want the waste gone once voided", rows)
+	}
+}
+
+func TestListItemLedgerShowsStocktakeRowsWithNoCost(t *testing.T) {
+	s := newStocktakeShop(t)
+	bought := s.buy(s.a, 10, "5.00")
+	lost := s.stocktake(s.a, 10, 8, "", "short")
+	found := s.stocktake(s.a, 8, 11, "6.00", "over")
+
+	want := []string{
+		"stocktake " + itoa(found.ID) + " 1 3 11",
+		"stocktake " + itoa(lost.ID) + " 1 -2 8",
+		"purchase " + itoa(bought.ID) + " 1 10 10",
+	}
+	for _, view := range []string{"recorded", "corrected"} {
+		t.Run(view, func(t *testing.T) {
+			rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger?view=" + view)
+			if !slices.Equal(rows, want) {
+				t.Errorf("rows = %v, want %v", rows, want)
+			}
+		})
+	}
+	row := readJSON(t, s.get(itemPath(s.a.ID)+"/ledger?limit=1", s.secret))["items"].([]any)[0].(map[string]any)
+	if len(row) != 7 {
+		t.Errorf("row = %v, want the seven fields with no price or cost", row)
+	}
+	s.voidStocktakeDirect(found)
+	if rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger?view=corrected"); len(rows) != 2 {
+		t.Errorf("corrected rows = %v, want the voided stocktake gone", rows)
+	}
+}

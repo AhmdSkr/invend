@@ -10,13 +10,17 @@ import (
 // carries Quantity only, since its cost is worked out from the stock before it.
 // A refund row (Refund set) brings back Quantity units of the sale row at index
 // Of in the same rows; its cost is worked out from that sale row's cost, and
-// Incoming and UnitCost are ignored.
+// Incoming and UnitCost are ignored. A row with AtAverage set takes in
+// Quantity units valued at the average cost of the stock before it; Incoming,
+// UnitCost, Refund and Of are ignored.
 type Row struct {
 	Incoming bool
 	Quantity int64
 	UnitCost int64
 	Refund   bool
 	Of       int
+	// AtAverage marks units taken in at the current average cost.
+	AtAverage bool
 }
 
 // Result is what a replay gives back: Costs holds one line cost per row and
@@ -76,6 +80,9 @@ func (e *RowError) Unwrap() error {
 //     *ShortError naming it.
 //  5. Any other refusal stops the replay with the core's error, wrapped in a
 //     *RowError naming the row.
+//  6. An at-average row is taken in with AddAtAverage; its cost is quantity x
+//     V / Q of the stock before it. With no stock before it the row is refused
+//     (ErrNoAverage), as in step 5.
 //
 // rows is only read: it is neither changed nor kept.
 func Replay(rows []Row) (Result, error) {
@@ -86,7 +93,20 @@ func Replay(rows []Row) (Result, error) {
 	var s Stock
 
 	for i, row := range rows {
-		// Step 3, checked first since a refund row's Incoming is ignored: a
+		// Step 6: an at-average row adds units valued at the stock's average,
+		// so the average does not move beyond rounding.
+		if row.AtAverage {
+			next, cost, err := AddAtAverage(s, row.Quantity)
+			if err != nil {
+				return Result{Costs: []int64{}, Left: []int64{}}, &RowError{Row: i, Err: err}
+			}
+			s = next
+			costs = append(costs, cost)
+			left = append(left, s.Quantity)
+			continue
+		}
+
+		// Step 3, checked next since a refund row's Incoming is ignored: a
 		// refund row brings back units of an earlier sale row, at its share
 		// of that row's cost. Every earlier row already has its cost in costs.
 		if row.Refund {

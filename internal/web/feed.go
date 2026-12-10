@@ -63,9 +63,10 @@ type feedRef struct {
 // effectGroup is the effects of one name on one action. Other marks an
 // effect the feed has no words for: the template shows its Name.
 type effectGroup struct {
-	Name  string
-	Label string
-	Other bool
+	Name     string
+	Resource string
+	Label    string
+	Other    bool
 	// Value and its link: the currency code a setup set.
 	Value     string
 	ValueHref string
@@ -77,9 +78,35 @@ type effectGroup struct {
 	Hrefs  []string
 }
 
-// recostedEffect is the effect of a sale re-costed by a change to a
-// purchase.
+// recostedEffect is the effect of a sale, waste or stocktake re-costed by a
+// change to a purchase.
 const recostedEffect = "cost.recosted"
+
+// recostedKind is how a re-costed document of one resource is named: its
+// label for a group, its words for a count, and where its page is.
+type recostedKind struct {
+	Label    string
+	One      string
+	Many     string
+	BasePath func(id int64) string
+}
+
+// recostedKindOf is the kind of document an effect re-costed, a sale for any
+// resource it does not know.
+func recostedKindOf(resource string) recostedKind {
+	switch resource {
+	case "waste":
+		return recostedKind{Label: "Wastes re-costed", One: "waste", Many: "wastes", BasePath: wastePath}
+	case "stocktakes":
+		return recostedKind{
+			Label:    "Stocktakes re-costed",
+			One:      "stocktake",
+			Many:     "stocktakes",
+			BasePath: stocktakePath,
+		}
+	}
+	return recostedKind{Label: "Sales re-costed", One: "sale", Many: "sales", BasePath: salePath}
+}
 
 // Href is where the ID at i leads, or empty for a plain ID.
 func (g effectGroup) Href(i int) string {
@@ -89,13 +116,14 @@ func (g effectGroup) Href(i int) string {
 	return g.IDHref
 }
 
-// recostedHref is the version of the sale a re-cost made, or the sale itself
-// when the effect names no version.
+// recostedHref is the version of the document a re-cost made, or the
+// document itself when the effect names no version.
 func recostedHref(ef audit.Effect) string {
+	base := recostedKindOf(ef.Resource).BasePath(ef.ResourceID)
 	if ef.Version == nil {
-		return salePath(ef.ResourceID)
+		return base
 	}
-	return salePath(ef.ResourceID) + "/history/" + strconv.FormatInt(*ef.Version, 10)
+	return base + "/history/" + strconv.FormatInt(*ef.Version, 10)
 }
 
 // howWhere is how and from where an action was done, given only to a viewer
@@ -409,30 +437,55 @@ func entryChanges(e audit.Entry, data feedData) (changes []fieldChange, from int
 
 // effectGroups gathers the action's listed effects by name, in the order first
 // seen, each with their IDs and how many the action has of that name in all.
+// Re-costed documents are grouped by their resource too, as each kind has its
+// own pages; the effects past the listed ones are known by name only, so they
+// are counted with the last group of that name.
 func effectGroups(c sentenceCtx) []effectGroup {
 	groups := []effectGroup{}
 	at := map[string]int{}
+	lastRecosted := -1
 	for _, ef := range c.entry.Effects {
-		i, ok := at[ef.Name]
+		key := ef.Name
+		if ef.Name == recostedEffect {
+			key += "/" + ef.Resource
+		}
+		i, ok := at[key]
 		if !ok {
 			i = len(groups)
-			at[ef.Name] = i
-			groups = append(groups, newEffectGroup(c, ef.Name))
+			at[key] = i
+			groups = append(groups, newEffectGroup(c, ef))
 			groups[i].Count = c.entry.EffectCounts[ef.Name]
+			if ef.Name == recostedEffect {
+				groups[i].Count = 0
+				lastRecosted = i
+			}
 		}
 		groups[i].IDs = append(groups[i].IDs, ef.ResourceID)
 		if ef.Name == recostedEffect {
+			groups[i].Count++
 			groups[i].Hrefs = append(groups[i].Hrefs, recostedHref(ef))
+		}
+	}
+	if lastRecosted >= 0 {
+		listed := 0
+		for _, g := range groups {
+			if g.Name == recostedEffect {
+				listed += g.Count
+			}
+		}
+		if rest := c.entry.EffectCounts[recostedEffect] - listed; rest > 0 {
+			groups[lastRecosted].Count += rest
 		}
 	}
 	return groups
 }
 
-func newEffectGroup(c sentenceCtx, name string) effectGroup {
-	g := effectGroup{Name: name, IDs: []int64{}, Hrefs: []string{}}
+func newEffectGroup(c sentenceCtx, ef audit.Effect) effectGroup {
+	name := ef.Name
+	g := effectGroup{Name: name, Resource: ef.Resource, IDs: []int64{}, Hrefs: []string{}}
 	switch name {
 	case recostedEffect:
-		g.Label = "Sales re-costed"
+		g.Label = recostedKindOf(ef.Resource).Label
 	case "session.ended":
 		g.Label = "Sessions ended"
 	case "token.revoked":
@@ -480,10 +533,25 @@ func feedHint(changes []fieldChange, effects []effectGroup) string {
 	return strings.Join(changeLabels(changes), ", ")
 }
 
-// effectsHint names the first two kinds of effect and counts the rest.
+// effectsHint names the first two kinds of effect and counts the rest. The
+// documents a re-cost changed are one kind, however many of each they are.
 func effectsHint(effects []effectGroup) string {
+	kinds := [][]effectGroup{}
+	recosted := -1
+	for _, g := range effects {
+		if g.Name != recostedEffect {
+			kinds = append(kinds, []effectGroup{g})
+			continue
+		}
+		if recosted < 0 {
+			recosted = len(kinds)
+			kinds = append(kinds, []effectGroup{})
+		}
+		kinds[recosted] = append(kinds[recosted], g)
+	}
 	parts := []string{}
-	for _, g := range effects[:min(2, len(effects))] {
+	for _, k := range kinds[:min(2, len(kinds))] {
+		g := k[0]
 		switch g.Name {
 		case "session.ended":
 			parts = append(parts, counted(g.Count, "session", "sessions")+" ended")
@@ -492,15 +560,29 @@ func effectsHint(effects []effectGroup) string {
 		case "currency.set":
 			parts = append(parts, "Currency set")
 		case recostedEffect:
-			parts = append(parts, counted(g.Count, "sale", "sales")+" re-costed")
+			parts = append(parts, recostedPhrase(k)+" re-costed")
 		default:
 			parts = append(parts, fmt.Sprintf("%s (%d)", g.Name, g.Count))
 		}
 	}
-	if rest := len(effects) - 2; rest > 0 {
+	if rest := len(kinds) - 2; rest > 0 {
 		parts = append(parts, strconv.Itoa(rest)+" more")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// recostedPhrase counts the re-costed documents of each kind, as "2 sales and
+// 1 waste".
+func recostedPhrase(groups []effectGroup) string {
+	items := make([]string, 0, len(groups))
+	for _, g := range groups {
+		k := recostedKindOf(g.Resource)
+		items = append(items, counted(g.Count, k.One, k.Many))
+	}
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
 func counted(n int, one, many string) string {
@@ -688,12 +770,20 @@ var sentences = map[string]func(c sentenceCtx) []sentencePart{
 			{Text: saleNumber(c.entry.ResourceID), Href: salePath(c.entry.ResourceID), Mono: true},
 		}
 	},
-	"refund.create": refundSentence(" created refund "),
-	"refund.edit":   refundSentence(" edited refund "),
-	"refund.void":   refundSentence(" voided refund "),
-	"return.create": returnSentence(" created return "),
-	"return.edit":   returnSentence(" edited return "),
-	"return.void":   returnSentence(" voided return "),
+	"waste.create":      wasteSentence(" created waste "),
+	"waste.edit":        wasteSentence(" edited waste "),
+	"waste.void":        wasteSentence(" voided waste "),
+	"waste.restore":     wasteSentence(" restored waste "),
+	"stocktake.create":  stocktakeSentence(" created stocktake "),
+	"stocktake.edit":    stocktakeSentence(" edited stocktake "),
+	"stocktake.void":    stocktakeSentence(" voided stocktake "),
+	"stocktake.restore": stocktakeSentence(" restored stocktake "),
+	"refund.create":     refundSentence(" created refund "),
+	"refund.edit":       refundSentence(" edited refund "),
+	"refund.void":       refundSentence(" voided refund "),
+	"return.create":     returnSentence(" created return "),
+	"return.edit":       returnSentence(" edited return "),
+	"return.void":       returnSentence(" voided return "),
 	"currency.update": func(sentenceCtx) []sentencePart {
 		return []sentencePart{{Text: " changed the "}, {Text: "currency", Href: "/currency"}}
 	},
@@ -997,4 +1087,29 @@ func sinceText(now, t time.Time) string {
 		return strconv.Itoa(int(d/time.Hour)) + " h ago"
 	}
 	return counted(int(d/(24*time.Hour)), "day", "days") + " ago"
+}
+
+// wasteSentence is the sentence of an action on a waste: the verb, then the
+// waste's number, linked to its page.
+func wasteSentence(verb string) func(sentenceCtx) []sentencePart {
+	return func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: verb},
+			{Text: wasteNumber(c.entry.ResourceID), Href: wastePath(c.entry.ResourceID), Mono: true},
+		}
+	}
+}
+
+// stocktakeSentence is the sentence of an action on a stocktake: the verb,
+// then the stocktake's number, linked to its page.
+func stocktakeSentence(verb string) func(sentenceCtx) []sentencePart {
+	return func(c sentenceCtx) []sentencePart {
+		return []sentencePart{
+			{Text: verb},
+			{
+				Text: fmt.Sprintf("#%04d", c.entry.ResourceID),
+				Href: "/stocktakes/" + strconv.FormatInt(c.entry.ResourceID, 10), Mono: true,
+			},
+		}
+	}
 }

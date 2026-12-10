@@ -44,12 +44,13 @@
 {{- with .Changes}}{{template "document-fields" .}}{{end}}
 {{- if not .VoidedAt.IsZero}}<ul class="mt-2 text-sm space-y-3"><li><span class="font-medium">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}" title="{{fullWhen .VoidedAt}}" class="tabular-nums">{{when .VoidedAt}}</time></li></ul>{{end}}
 {{- if .Restored}}<ul class="mt-2 text-sm space-y-3"><li><span class="font-medium">Restored</span></li></ul>{{end}}
+{{- if .CostRecalculated}}<ul class="mt-2 text-sm space-y-3"><li><span class="font-medium">Cost re-calculated</span></li></ul>{{end}}
 {{- with .Lines}}<ul class="mt-2 text-sm space-y-3">
   {{range .}}<li class="wrap-anywhere">
     <p><span class="font-medium">{{.Title}}</span> <span class="font-mono"><bdi dir="auto">{{.SKU}}</bdi></span> <bdi dir="auto">{{.Name}}</bdi></p>
-    {{if .IsShown}}<p class="mt-0.5 text-base-content/70 tabular-nums">{{.Quantity}}{{template "unit" .Unit}} × {{template "price" .Amount}}</p>{{end}}
-    {{with .Fields}}{{template "document-fields" .}}{{end}}
-    {{if .CostChanged}}<p class="mt-0.5 text-base-content/70">Cost re-calculated</p>{{end}}
+    {{if .IsShown}}<p class="mt-0.5 text-base-content/70 tabular-nums">{{.Quantity}}{{template "unit" .Unit}} {{if .IsLineCost}}at a cost of{{else}}×{{end}} {{template "price" .Amount}}</p>{{end}}
+    {{with .Context}}<p class="mt-0.5 text-base-content/70 tabular-nums">{{.}}</p>{{end}}{{with .Fields}}{{template "document-fields" .}}{{end}}
+    {{if .UnitCostChanged}}<p class="mt-0.5 text-base-content/70">Unit cost changed</p>{{end}}{{if .CostChanged}}<p class="mt-0.5 text-base-content/70">Cost re-calculated</p>{{end}}
   </li>{{end}}
 </ul>{{end}}
 {{- end}}

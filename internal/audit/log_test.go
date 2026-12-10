@@ -624,14 +624,16 @@ func TestEveryActionHasAResource(t *testing.T) {
 		"sale.create", "sale.edit", "sale.restore", "sale.void",
 		"session.end", "session.end_others", "session.sign_in", "session.sign_out",
 		"setup",
+		"stocktake.create", "stocktake.edit", "stocktake.restore", "stocktake.void",
 		"token.create", "token.revoke",
 		"user.add", "user.deactivate", "user.new_key", "user.reactivate", "user.rename", "user.replace_key", "user.reset_key",
+		"waste.create", "waste.edit", "waste.restore", "waste.void",
 	}
 	if got := audit.ActionNames(); !slices.Equal(got, want) {
 		t.Errorf("ActionNames %v, want %v", got, want)
 	}
 	resources := audit.Resources()
-	if want := []string{"currency", "items", "purchases", "refunds", "returns", "sales", "sessions", "tokens", "users"}; !slices.Equal(resources, want) {
+	if want := []string{"currency", "items", "purchases", "refunds", "returns", "sales", "sessions", "stocktakes", "tokens", "users", "waste"}; !slices.Equal(resources, want) {
 		t.Errorf("Resources %v, want %v", resources, want)
 	}
 

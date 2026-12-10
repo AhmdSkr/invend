@@ -164,6 +164,7 @@ func TestSalePreviewEditShowsTheOtherSalesItRecostsAndWritesNothing(t *testing.T
 		t.Fatalf("PreviewEdit = %v", err)
 	}
 	want := Preview{
+		Wastes: []PreviewWaste{}, Stocktakes: []PreviewStocktake{},
 		Sales: []PreviewSale{{SaleID: b, At: time.UnixMilli(40), Old: 2480, New: 2600}},
 		Items: []PreviewItem{{
 			ItemID: 1, SKU: "A", Name: "Item A", Unit: "pcs",

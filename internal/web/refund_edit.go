@@ -109,7 +109,7 @@ func (s *site) updateRefund(w http.ResponseWriter, r *http.Request) {
 			s.refuseRefund(w, r, refused, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if recosts(preview) {
 			names := []string{"version", fieldNote}
 			for _, l := range p.Lines {
 				names = append(names, l.Field())

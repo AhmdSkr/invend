@@ -45,6 +45,8 @@
 {{with .Sale}}{{template "sale-receipt" .}}{{end}}
 {{with .Refund}}{{template "refund-receipt" .}}{{end}}
 {{with .Return}}{{template "return-receipt" .}}{{end}}
+{{with .Waste}}{{template "waste-receipt" .}}{{end}}
+{{with .Stocktake}}{{template "stocktake-receipt" .}}{{end}}
 
 <section class="card bg-base-100 border border-base-300 shadow-sm no-print" aria-label="Changes">
   <div class="card-body gap-2 p-4 sm:p-6">

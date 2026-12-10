@@ -835,8 +835,10 @@
                 "returns",
                 "sales",
                 "sessions",
+                "stocktakes",
                 "tokens",
-                "users"
+                "users",
+                "waste"
               ]
             }
           },
@@ -2699,6 +2701,930 @@
         }
       }
     },
+    "/waste": {
+      "get": {
+        "operationId": "listWaste",
+        "summary": "Every waste",
+        "description": "Wastes newest first, without their lines, each with what its goods cost. Voided wastes are left out unless `voided=include`. A filter that can't be read gets 400; an unknown `item` or `made_by`, or `from` after `to`, finds nothing.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Searched for in the note and in the SKU and name of the items on the lines, ignoring ASCII case; `%`, `_` and `\\` match themselves. At most 200 characters, or 400.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": false,
+            "description": "Only wastes with a line of this item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only wastes made on or after this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only wastes made on or before this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "made_by",
+            "in": "query",
+            "required": false,
+            "description": "Only wastes made by this user.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "voided",
+            "in": "query",
+            "required": false,
+            "description": "`include` lists voided wastes too. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of wastes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WastePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createWaste",
+        "summary": "Write off goods",
+        "description": "Needs a `read-write` token. Stores the waste and takes each line's goods out of stock at the item's cost in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 422 for values that can't be stored, an unknown item or no currency, then 409 naming every line whose item is archived or that takes more than the item holds.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new waste.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWaste"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The waste, created, or, with `Idempotent-Replayed: true`, as it is now after the earlier create.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waste"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/WasteConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/waste/{id}": {
+      "get": {
+        "operationId": "getWaste",
+        "summary": "One waste",
+        "description": "The waste with the lines that are not removed, each with what its goods cost, and the total cost.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/wasteID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The waste.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waste"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putWaste",
+        "summary": "Edit a waste",
+        "description": "Replaces the waste with the body, whole, and takes the goods out of stock or back in, re-costs the later documents of each item whose quantities change, in one step, or changes nothing. Lines are matched by item: an item the waste does not hold is added, one the body leaves out is removed, and a kept line changes only when its quantity does. A body that changes nothing answers the waste with its version unchanged. Needs a `read-write` token and `If-Match` with the waste's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided waste, 422, and 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/wasteID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The waste as it should be, as a new waste is sent.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWaste"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The waste, edited, or as it was when nothing changed.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waste"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WasteChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/waste/{id}/void": {
+      "post": {
+        "operationId": "voidWaste",
+        "summary": "Void a waste",
+        "description": "Voids the waste, putting every line's goods back into stock, and re-costs the later documents of their items, in one step, or changes nothing. Takes no body. Needs a `read-write` token and `If-Match` with the waste's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a waste already voided, then 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/wasteID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The waste, voided.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waste"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WasteChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/waste/{id}/restore": {
+      "post": {
+        "operationId": "restoreWaste",
+        "summary": "Restore a voided waste",
+        "description": "Restores the voided waste, taking every line its void removed out of stock again, and re-costs the later documents of their items, in one step, or changes nothing. Takes no body and reads no `Idempotency-Key`. Needs a `read-write` token and `If-Match` with the waste's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a waste that is not voided, then 409 for archived items, stock limits and stock that would fall below zero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/wasteID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The waste, live again.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waste"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WasteChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/waste/{id}/versions": {
+      "get": {
+        "operationId": "listWasteVersions",
+        "summary": "A waste's versions",
+        "description": "The waste as each recorded version held it, newest first, the current one included, each with the action that made it, or the action whose re-costing made it, and what it changed, the cost of each changed line before and after included. The cursor is the last version seen, and the next page holds the versions below it. No version carries an address, session or token. An unknown waste gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/wasteID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasteVersionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/waste/{id}/versions/{n}": {
+      "get": {
+        "operationId": "getWasteVersion",
+        "summary": "One version of a waste",
+        "description": "The waste as version `n` held it. An unknown waste, or a version not recorded, gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/wasteID"
+          },
+          {
+            "$ref": "#/components/parameters/versionNumber"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasteVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/stocktakes": {
+      "get": {
+        "operationId": "listStocktakes",
+        "summary": "Every stocktake",
+        "description": "Stocktakes newest first, without their lines. Voided stocktakes are left out unless `voided=include`. A filter that can't be read gets 400; an unknown `item` or `made_by`, or `from` after `to`, finds nothing. No stocktake shows a cost.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Searched for in the note and in the SKU and name of the items on the lines, ignoring ASCII case; `%`, `_` and `\\` match themselves. At most 200 characters, or 400.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": false,
+            "description": "Only stocktakes with a line of this item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only stocktakes made on or after this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only stocktakes made on or before this day, as `YYYY-MM-DD` in UTC.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "made_by",
+            "in": "query",
+            "required": false,
+            "description": "Only stocktakes made by this user.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "voided",
+            "in": "query",
+            "required": false,
+            "description": "`include` lists voided stocktakes too. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of stocktakes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StocktakePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createStocktake",
+        "summary": "Record a stocktake",
+        "description": "Needs a `read-write` token. Stores the stocktake and moves each line's stock by the difference between what was counted and what was expected, in one step, or stores nothing. `expected` must be what the item holds now, or the line is refused as a stale count. `unit_cost` is the cost of each unit found, typed as a price is, and is allowed only on a line that found units. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 422 for values that can't be stored, an unknown item, a cost that breaks a rule or no currency, then 409 naming every line whose item is archived, whose count is stale or whose stock would go over a limit.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new stocktake.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewStocktake"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stocktake, created, or, with `Idempotent-Replayed: true`, as it is now after the earlier create.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stocktake"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/StocktakeConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/stocktakes/{id}": {
+      "get": {
+        "operationId": "getStocktake",
+        "summary": "One stocktake",
+        "description": "The stocktake with the lines that are not removed, each with its expected and counted numbers, their difference and the unit cost typed, if any. No cost or total is shown.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/stocktakeID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stocktake.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stocktake"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putStocktake",
+        "summary": "Edit a stocktake",
+        "description": "Replaces the stocktake with the body, whole, and moves the stock, re-costs the later documents of each item whose change is altered, in one step, or changes nothing. Lines are matched by item: an item the stocktake does not hold is added, with the `expected` the books held just before the stocktake, one the body leaves out is removed, and a kept line changes only when its `counted` or its `unit_cost` does; the `expected` of a kept line can't change. A body that changes nothing answers the stocktake with its version unchanged. Needs a `read-write` token and `If-Match` with the stocktake's current ETag; `Idempotency-Key` is not read. The answer is the first check that fails: 428, then 413, 415 or 400 for the body, then 404, 412, 409 for a voided stocktake, 422, and 409 for archived items, stale counts, stock limits, stock that would fall below zero and units found with no stock to value them at.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/stocktakeID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The stocktake as it should be, as a new stocktake is sent.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewStocktake"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stocktake, edited, or as it was when nothing changed.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stocktake"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/StocktakeChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/stocktakes/{id}/void": {
+      "post": {
+        "operationId": "voidStocktake",
+        "summary": "Void a stocktake",
+        "description": "Voids the stocktake, undoing every line's move of stock, and re-costs the later documents of their items, in one step, or changes nothing. Takes no body. Needs a `read-write` token and `If-Match` with the stocktake's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a stocktake already voided, then 409 for archived items, stock limits, stock that would fall below zero and units found with no stock to value them at.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/stocktakeID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stocktake, voided.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stocktake"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/StocktakeChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/stocktakes/{id}/restore": {
+      "post": {
+        "operationId": "restoreStocktake",
+        "summary": "Restore a voided stocktake",
+        "description": "Restores the voided stocktake, moving the stock by every line it held again, and re-costs the later documents of their items, in one step, or changes nothing. Takes no body and reads no `Idempotency-Key`. Needs a `read-write` token and `If-Match` with the stocktake's current ETag. The answer is the first check that fails: 428, then 404, 412, 409 for a stocktake that is not voided, then 409 for archived items, stock limits, stock that would fall below zero and units found with no stock to value them at.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/stocktakeID"
+          },
+          {
+            "$ref": "#/components/parameters/ifMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stocktake, live again.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stocktake"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/StocktakeChangeConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/stocktakes/{id}/versions": {
+      "get": {
+        "operationId": "listStocktakeVersions",
+        "summary": "A stocktake's versions",
+        "description": "The stocktake as each recorded version held it, newest first, the current one included, each with the action that made it, or the action whose re-costing made it, and what it changed, the counted number and typed unit cost of each changed line before and after included. The cursor is the last version seen, and the next page holds the versions below it. No version carries an address, session or token, or a cost. An unknown stocktake gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/stocktakeID"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StocktakeVersionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/stocktakes/{id}/versions/{n}": {
+      "get": {
+        "operationId": "getStocktakeVersion",
+        "summary": "One version of a stocktake",
+        "description": "The stocktake as version `n` held it. An unknown stocktake, or a version not recorded, gets 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/stocktakeID"
+          },
+          {
+            "$ref": "#/components/parameters/versionNumber"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StocktakeVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/items/{id}/stock": {
       "get": {
         "operationId": "getItemStock",
@@ -2887,6 +3813,26 @@
           "minimum": 1
         }
       },
+      "wasteID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The waste's ID. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "stocktakeID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The stocktake's ID. Anything else gets 404.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
       "idempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
@@ -3057,6 +4003,46 @@
       },
       "SaleConflict": {
         "description": "Items on the sale are archived, or lines take more than their item holds. `errors` names every refused line, in line order, one entry for each reason: an archived item at `/lines/0/item_id`, a lack of stock at `/lines/0/quantity` with what the item holds in its unit, as `Only 2 pcs in stock`.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "WasteChangeConflict": {
+        "description": "The waste is voided, or not voided when it is restored, or items on it are archived, or the change would take items' stock over a limit or below zero. A refusal by line has `errors` naming every refused line, one entry for each reason, lines of the body first, in line order: an archived item at `/lines/0/item_id`, a limit or a shortfall at `/lines/0/quantity`. A line not in the body, such as one an edit removes or any line of a void, is named at `/lines`, its detail naming the item. A shortfall says the stock it would reach and the date and time, in UTC, as `Item 3 (A-1): stock would fall to -2 pcs on 2026-11-28T14:05:09Z.`; a limit says the date and time.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "WasteConflict": {
+        "description": "Items on the waste are archived, or lines take more than their item holds. `errors` names every refused line, in line order, one entry for each reason: an archived item at `/lines/0/item_id`, a lack of stock at `/lines/0/quantity` with what the item holds in its unit, as `Only 2 pcs in stock`.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "StocktakeChangeConflict": {
+        "description": "The stocktake is voided, or not voided when it is restored, or items on it are archived, or counts on added lines are stale, or the change would take items' stock over a limit or below zero, or leave units found with no stock to value them at. A refusal by line has `errors` naming every refused line, one entry for each reason: an archived item at `/lines/0/item_id`, a limit or a shortfall at `/lines/0/counted`, a stale count at `/lines/0/expected`, units with nothing to value them at `/lines/0/unit_cost`, or at `/lines` where the line is not of this stocktake's body. A line not in the body, such as one an edit removes or any line of a void, is named at `/lines`, its detail naming the item. A shortfall says the stock it would reach and the date and time, in UTC, as `Item 3 (A-1): stock would fall to -2 pcs on 2026-11-28T14:05:09Z.`; a limit and units with nothing to value them at say the date and time. A stale count says what was expected and what the stock is now.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            }
+          }
+        }
+      },
+      "StocktakeConflict": {
+        "description": "Items on the stocktake are archived, a line was counted against stock that has since changed, or a line takes an item's stock over its limit. `errors` names every refused line, one entry for each reason: an archived item at `/lines/0/item_id`, a limit at `/lines/0/counted`, a stale count at `/lines/0/expected` saying the count expected and the stock now, as `Item 3: you expected 8 but the stock now is 7; count against the stock now.`",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -5435,6 +6421,680 @@
           }
         }
       },
+      "NewWaste": {
+        "type": "object",
+        "description": "A waste of 1 to 200 lines, each of a different item. The date is the server's. The note is trimmed and says why the goods were written off. The cost of each line is the item's, worked out by the store, and is never sent. No waste can be entered before a currency is set.",
+        "required": [
+          "note",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewWasteLine"
+            }
+          }
+        }
+      },
+      "NewWasteLine": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "quantity"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "An item that exists, is not archived and holds at least `quantity`. An error on a line is pointed at as `/lines/0/item_id`."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          }
+        }
+      },
+      "WasteLine": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "item_id",
+          "quantity",
+          "line_cost"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "line_cost": {
+            "type": "string",
+            "description": "What the line's goods cost, a decimal string in the stored currency."
+          }
+        }
+      },
+      "Waste": {
+        "type": "object",
+        "description": "A waste, with what its goods cost.",
+        "required": [
+          "id",
+          "note",
+          "lines",
+          "total_cost",
+          "voided_at",
+          "made_by",
+          "voided_by",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines that are not removed, in line order.",
+            "items": {
+              "$ref": "#/components/schemas/WasteLine"
+            }
+          },
+          "total_cost": {
+            "type": "string",
+            "description": "The sum of the line costs, a decimal string in the stored currency."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the waste is live."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who made the waste, or null where the audit has no record of it."
+          },
+          "voided_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who voided the waste, or null while it is live or where the audit has no record of it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version in the `ETag`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The waste's date."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WasteRow": {
+        "type": "object",
+        "description": "A waste as a list shows it, without its lines.",
+        "required": [
+          "id",
+          "created_at",
+          "note",
+          "line_count",
+          "total_cost",
+          "voided_at",
+          "made_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          },
+          "line_count": {
+            "type": "integer",
+            "description": "How many lines the waste has that are not removed. A voided waste shows what it held."
+          },
+          "total_cost": {
+            "type": "string",
+            "description": "A decimal string in the stored currency. A voided waste shows what it held."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "WastePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasteRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "WasteLineChange": {
+        "description": "One line of a waste a version added, removed or changed, with the cost of the line before and after.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LineChange"
+          },
+          {
+            "type": "object",
+            "required": [
+              "old_cost",
+              "new_cost"
+            ],
+            "properties": {
+              "old_cost": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The line's cost in the version before, a decimal string in the stored currency; null for an added line."
+              },
+              "new_cost": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The line's cost in this version, a decimal string in the stored currency; null for a removed line."
+              }
+            }
+          }
+        ]
+      },
+      "WasteChanges": {
+        "type": "object",
+        "description": "What a version of a waste changed.",
+        "required": [
+          "header",
+          "lines"
+        ],
+        "properties": {
+          "header": {
+            "type": "array",
+            "description": "The header fields the version changed.",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines the version added, removed or changed, in line order. The first version adds every line.",
+            "items": {
+              "$ref": "#/components/schemas/WasteLineChange"
+            }
+          }
+        }
+      },
+      "WasteVersion": {
+        "description": "A waste as one version held it, with the lines live at it. `updated_at` is that version's time.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Waste"
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "recost_by",
+              "changes"
+            ],
+            "properties": {
+              "action": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when no action of its own made this version, as for a re-cost."
+              },
+              "recost_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecostBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The action whose re-costing made this version, which then has no action of its own; null for any other version."
+              },
+              "changes": {
+                "$ref": "#/components/schemas/WasteChanges"
+              }
+            }
+          }
+        ]
+      },
+      "WasteVersionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasteVersion"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "NewStocktake": {
+        "type": "object",
+        "description": "A stocktake of 1 to 200 lines, each of a different item. The date is the server's. The note is trimmed and says why the count was made. A stocktake shows no cost: the typed `unit_cost` is the only one. No stocktake can be entered before a currency is set.",
+        "required": [
+          "note",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/NewStocktakeLine"
+            }
+          }
+        }
+      },
+      "NewStocktakeLine": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "expected",
+          "counted"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "An item that exists and is not archived. An error on a line is pointed at as `/lines/0/item_id`."
+          },
+          "expected": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What the books hold of the item now. Another number gets 409 as a stale count. A saved line's expected number can't change, or 422."
+          },
+          "counted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What was found. It may be 0."
+          },
+          "unit_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cost of each unit found, as a decimal string in the currency, as `12.50` in USD, read as a price is. Leave it out or send null for none. It is allowed only where `counted` is above `expected`, and needed where the item holds nothing."
+          }
+        }
+      },
+      "StocktakeLine": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "item_id",
+          "expected",
+          "counted",
+          "change",
+          "unit_cost"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "expected": {
+            "type": "integer"
+          },
+          "counted": {
+            "type": "integer"
+          },
+          "change": {
+            "type": "integer",
+            "description": "`counted` less `expected`."
+          },
+          "unit_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cost typed for each unit found, a decimal string in the stored currency; null if none was typed."
+          }
+        }
+      },
+      "Stocktake": {
+        "type": "object",
+        "description": "A stocktake: what was counted against what the books expected. It shows no cost but the unit cost typed on a line.",
+        "required": [
+          "id",
+          "note",
+          "lines",
+          "voided_at",
+          "made_by",
+          "voided_by",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines that are not removed, in line order. A voided stocktake shows the lines its void removed.",
+            "items": {
+              "$ref": "#/components/schemas/StocktakeLine"
+            }
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the stocktake is live."
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who made the stocktake, or null where the audit has no record of it."
+          },
+          "voided_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The ID of the user who voided the stocktake, or null while it is live or where the audit has no record of it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version in the `ETag`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The stocktake's date."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StocktakeRow": {
+        "type": "object",
+        "description": "A stocktake as a list shows it, without its lines.",
+        "required": [
+          "id",
+          "created_at",
+          "note",
+          "line_count",
+          "voided_at",
+          "made_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          },
+          "line_count": {
+            "type": "integer",
+            "description": "How many lines the stocktake has that are not removed. A voided stocktake shows what it held."
+          },
+          "voided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "made_by": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "StocktakePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StocktakeRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "StocktakeLineChange": {
+        "description": "One line of a stocktake a version added, removed or changed, with its counted number and typed unit cost before and after.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LineChange"
+          },
+          {
+            "type": "object",
+            "required": [
+              "expected",
+              "old_counted",
+              "new_counted",
+              "old_unit_cost",
+              "new_unit_cost"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "description": "The line's expected number, which never changes."
+              },
+              "old_counted": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The counted number in the version before; null for an added line."
+              },
+              "new_counted": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The counted number in this version; null for a removed line."
+              },
+              "old_unit_cost": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The unit cost typed in the version before, a decimal string in the stored currency; null for an added line or where none was typed."
+              },
+              "new_unit_cost": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The unit cost typed in this version, a decimal string in the stored currency; null for a removed line or where none was typed."
+              }
+            }
+          }
+        ]
+      },
+      "StocktakeChanges": {
+        "type": "object",
+        "description": "What a version of a stocktake changed.",
+        "required": [
+          "header",
+          "lines"
+        ],
+        "properties": {
+          "header": {
+            "type": "array",
+            "description": "The header fields the version changed.",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "description": "The lines the version added, removed or changed, in line order. The first version adds every line.",
+            "items": {
+              "$ref": "#/components/schemas/StocktakeLineChange"
+            }
+          }
+        }
+      },
+      "StocktakeVersion": {
+        "description": "A stocktake as one version held it, with the lines live at it. `updated_at` is that version's time. A version made by a re-costing shows no change to any line and names its cause in `recost_by`; a stocktake shows no cost.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Stocktake"
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "recost_by",
+              "changes"
+            ],
+            "properties": {
+              "action": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when no action of its own made this version, as for a re-cost."
+              },
+              "recost_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecostBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The action whose re-costing made this version, which then has no action of its own; null for any other version."
+              },
+              "changes": {
+                "$ref": "#/components/schemas/StocktakeChanges"
+              }
+            }
+          }
+        ]
+      },
+      "StocktakeVersionPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StocktakeVersion"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
       "ItemStock": {
         "type": "object",
         "required": [
@@ -5485,7 +7145,7 @@
           },
           "document_id": {
             "type": "integer",
-            "description": "The ID of the document, a purchase's for kind `purchase`."
+            "description": "The ID of the document: a purchase's for kind `purchase`, a waste's for kind `waste`."
           },
           "line_no": {
             "type": "integer"
@@ -5507,7 +7167,7 @@
           },
           "unit_price": {
             "type": "string",
-            "description": "The price of one unit on the line, as a decimal string in the currency. Present on rows of kind `sale` and `refund` only; on a refund it is the price of the sale line refunded. No other row shows a price."
+            "description": "The price of one unit on the line, as a decimal string in the currency. Present on rows of kind `sale` and `refund` only; on a refund it is the price of the sale line refunded. No other row shows a price. A `waste` or `stocktake` row shows neither."
           },
           "unit_cost": {
             "type": "string",

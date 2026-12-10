@@ -1,6 +1,6 @@
 {{/* layout wraps the pages inside the app. Each page embeds a viewer: one
      with no .Username gets the signed-out shell, no navbar or sidebar and
-     nothing to navigate to. Every signed-in user sees Items, Purchases and Sales; only root sees
+     nothing to navigate to. Every signed-in user sees Items, Purchases, Sales, Waste and Stocktakes; only root sees
      the Users and Audit entries, and the routes refuse everyone else whatever the
      sidebar shows. The currency page has no entry: root is led to it by
      sign-in and the banners while none is set. */}}
@@ -87,6 +87,14 @@
           <li><a href="/sales" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "sales"}} menu-active{{end}}" data-tip="Sales">
             <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "sales"}}</span>
             <span class="is-drawer-close:hidden">Sales</span>
+          </a></li>
+          <li><a href="/waste" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "waste"}} menu-active{{end}}" data-tip="Waste">
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "waste"}}</span>
+            <span class="is-drawer-close:hidden">Waste</span>
+          </a></li>
+          <li><a href="/stocktakes" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "stocktakes"}} menu-active{{end}}" data-tip="Stocktakes">
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "audit"}}</span>
+            <span class="is-drawer-close:hidden">Stocktakes</span>
           </a></li>
           <li class="menu-title text-base-content/70 is-drawer-close:hidden mt-2">Settings</li>
           {{if .IsRoot}}

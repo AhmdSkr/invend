@@ -1,0 +1,13 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{/* This block sits in the head, as the waste page's does: the scripts and the
+     print stylesheets, for 80 mm paper, and for 58 mm paper the override that
+     goes after it. */}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "receipt-print.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script><link rel="stylesheet" media="print" href="{{asset "receipt-print.css"}}">{{if .Is58}}<link rel="stylesheet" media="print" href="{{asset "receipt-print-58.css"}}">{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* The receipt is shell/receipt.html's, shared with the pages of past versions. */}}
+<div class="receipt-page mx-auto w-full max-w-3xl">
+{{template "doc-breadcrumbs" .Crumbs}}
+{{template "stocktake-receipt" .Receipt}}
+</div>
+{{end}}

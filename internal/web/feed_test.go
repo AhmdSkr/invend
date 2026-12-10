@@ -154,6 +154,38 @@ func TestFeedSentencesPerViewer(t *testing.T) {
 			rows: func() []feedRow {
 				return auditRows([]audit.Entry{bySession(feedMona, "sale.restore", "sales", 7)}, feedLookups(true))
 			}},
+		{name: "a created waste is named by its number", want: "mona created waste #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "waste.create", "waste", 7)}, feedLookups(true))
+			}},
+		{name: "an edited waste is named by its number", want: "mona edited waste #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "waste.edit", "waste", 7)}, feedLookups(true))
+			}},
+		{name: "a voided waste is named by its number", want: "mona voided waste #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "waste.void", "waste", 7)}, feedLookups(true))
+			}},
+		{name: "a restored waste is named by its number", want: "mona restored waste #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "waste.restore", "waste", 7)}, feedLookups(true))
+			}},
+		{name: "a created stocktake is named by its number", want: "mona created stocktake #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "stocktake.create", "stocktakes", 7)}, feedLookups(true))
+			}},
+		{name: "an edited stocktake is named by its number", want: "mona edited stocktake #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "stocktake.edit", "stocktakes", 7)}, feedLookups(true))
+			}},
+		{name: "a voided stocktake is named by its number", want: "mona voided stocktake #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "stocktake.void", "stocktakes", 7)}, feedLookups(true))
+			}},
+		{name: "a restored stocktake is named by its number", want: "mona restored stocktake #0007",
+			rows: func() []feedRow {
+				return auditRows([]audit.Entry{bySession(feedMona, "stocktake.restore", "stocktakes", 7)}, feedLookups(true))
+			}},
 		{name: "a created refund is named by its number", want: "mona created refund #0003",
 			rows: func() []feedRow {
 				return auditRows([]audit.Entry{bySession(feedMona, "refund.create", "refunds", 3)}, feedLookups(true))
@@ -827,5 +859,45 @@ func TestAppCSSHasTheFeedClasses(t *testing.T) {
 		if !strings.Contains(css, want) {
 			t.Errorf("app.css is missing %s", want)
 		}
+	}
+}
+
+func TestEffectsHintCountsEachKindOfRecostedDocument(t *testing.T) {
+	recosted := func(resource string, count int) effectGroup {
+		return effectGroup{Name: recostedEffect, Resource: resource, Count: count}
+	}
+	tests := []struct {
+		name    string
+		effects []effectGroup
+		want    string
+	}{
+		{name: "sales only", effects: []effectGroup{recosted("sales", 3)}, want: "3 sales re-costed"},
+		{name: "one sale", effects: []effectGroup{recosted("sales", 1)}, want: "1 sale re-costed"},
+		{name: "one waste", effects: []effectGroup{recosted("waste", 1)}, want: "1 waste re-costed"},
+		{name: "stocktakes only", effects: []effectGroup{recosted("stocktakes", 2)}, want: "2 stocktakes re-costed"},
+		{
+			name:    "sales and a waste",
+			effects: []effectGroup{recosted("sales", 2), recosted("waste", 1)},
+			want:    "2 sales and 1 waste re-costed",
+		},
+		{
+			name:    "all three",
+			effects: []effectGroup{recosted("sales", 2), recosted("waste", 1), recosted("stocktakes", 4)},
+			want:    "2 sales, 1 waste and 4 stocktakes re-costed",
+		},
+		{
+			name: "with another effect",
+			effects: []effectGroup{
+				recosted("sales", 2), recosted("waste", 1), {Name: "session.ended", Count: 1}, {Name: "token.revoked", Count: 1},
+			},
+			want: "2 sales and 1 waste re-costed, 1 session ended, 1 more",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := effectsHint(tt.effects); got != tt.want {
+				t.Errorf("hint %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

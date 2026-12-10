@@ -163,6 +163,8 @@ func TestEveryKnownActionRecords(t *testing.T) {
 		"refund.create": "refunds", "refund.edit": "refunds", "refund.void": "refunds",
 		"return.create": "returns", "return.edit": "returns", "return.void": "returns",
 		"currency.update": "currency",
+		"waste.create":    "waste", "waste.edit": "waste", "waste.void": "waste", "waste.restore": "waste",
+		"stocktake.create": "stocktakes", "stocktake.edit": "stocktakes", "stocktake.void": "stocktakes", "stocktake.restore": "stocktakes",
 	}
 	d := openAudit(t)
 	tx := begin(t, d)

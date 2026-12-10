@@ -46,7 +46,7 @@ func (s *site) voidRefund(w http.ResponseWriter, r *http.Request) {
 			s.refuseRefundVoid(w, r, sale, id, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if recosts(preview) {
 			c := purchaseConfirmPage{
 				SaleID:   sale.ID,
 				RefundID: id,

@@ -29,6 +29,8 @@ type Options struct {
 	Sales           *ledger.Sales
 	Refunds         *ledger.Refunds
 	PurchaseReturns *ledger.PurchaseReturns
+	Wastes          *ledger.Wastes
+	Stocktakes      *ledger.Stocktakes
 	Audit           *audit.Log
 	Logger          *slog.Logger
 	// TrustedProxies are the proxies whose X-Forwarded-For names the client
@@ -83,6 +85,8 @@ func (o Options) validate() error {
 		{"Sales", o.Sales == nil},
 		{"Refunds", o.Refunds == nil},
 		{"PurchaseReturns", o.PurchaseReturns == nil},
+		{"Wastes", o.Wastes == nil},
+		{"Stocktakes", o.Stocktakes == nil},
 		{"Audit", o.Audit == nil},
 		{"Logger", o.Logger == nil},
 	} {
@@ -144,6 +148,22 @@ func newAPI(o Options) *api {
 	a.handle("POST /api/v1/refunds/{id}/void", route{}, a.voidRefund)
 	a.handle("GET /api/v1/refunds/{id}/versions", route{}, a.listRefundVersions)
 	a.handle("GET /api/v1/refunds/{id}/versions/{n}", route{}, a.getRefundVersion)
+	a.handle("POST /api/v1/waste", route{}, a.createWaste)
+	a.handle("GET /api/v1/waste", route{}, a.listWaste)
+	a.handle("GET /api/v1/waste/{id}", route{}, a.getWaste)
+	a.handle("PUT /api/v1/waste/{id}", route{}, a.putWaste)
+	a.handle("POST /api/v1/waste/{id}/void", route{}, a.voidWaste)
+	a.handle("POST /api/v1/waste/{id}/restore", route{}, a.restoreWaste)
+	a.handle("GET /api/v1/waste/{id}/versions", route{}, a.listWasteVersions)
+	a.handle("GET /api/v1/waste/{id}/versions/{n}", route{}, a.getWasteVersion)
+	a.handle("POST /api/v1/stocktakes", route{}, a.createStocktake)
+	a.handle("GET /api/v1/stocktakes", route{}, a.listStocktakes)
+	a.handle("GET /api/v1/stocktakes/{id}", route{}, a.getStocktake)
+	a.handle("PUT /api/v1/stocktakes/{id}", route{}, a.putStocktake)
+	a.handle("POST /api/v1/stocktakes/{id}/void", route{}, a.voidStocktake)
+	a.handle("POST /api/v1/stocktakes/{id}/restore", route{}, a.restoreStocktake)
+	a.handle("GET /api/v1/stocktakes/{id}/versions", route{}, a.listStocktakeVersions)
+	a.handle("GET /api/v1/stocktakes/{id}/versions/{n}", route{}, a.getStocktakeVersion)
 	a.handle("GET /api/v1/items/{id}/stock", route{}, a.getItemStock)
 	a.handle("GET /api/v1/items/{id}/ledger", route{}, a.listItemLedger)
 	a.handle("GET /api/v1/audit", route{isRootOnly: true}, a.listAudit)

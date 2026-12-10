@@ -25,6 +25,7 @@ func TestRestoreUndoesAVoidAndRecostsTheLaterSale(t *testing.T) {
 		t.Fatalf("PreviewRestore = %v", err)
 	}
 	want := Preview{
+		Wastes: []PreviewWaste{}, Stocktakes: []PreviewStocktake{},
 		Sales: []PreviewSale{{SaleID: sale.ID, At: sale.CreatedAt, Old: 2000, New: 2114}},
 		Items: []PreviewItem{{
 			ItemID: 1, SKU: "A", Name: "Item A", Unit: "pcs",

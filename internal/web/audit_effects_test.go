@@ -306,3 +306,85 @@ func TestTheEffectsBreadcrumbSpacesTheActionNumber(t *testing.T) {
 		t.Errorf("the breadcrumb does not hold %q", want)
 	}
 }
+
+// recostSaleWasteAndCount stores 10 lamps bought at 10.00, then a sale, a
+// waste and a stocktake of lamps, and has who raise the purchase's unit cost,
+// which re-costs all three. It returns the edit's action ID.
+func (s *testSite) recostSaleWasteAndCount(t *testing.T, who audit.Actor) int64 {
+	t.Helper()
+	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
+	p := s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 10, "10.00")}})
+	time.Sleep(2 * time.Millisecond)
+	s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 2, "30.00")}})
+	time.Sleep(2 * time.Millisecond)
+	s.writeOff(t, "Dropped", ledger.NewWasteLine{ItemID: lamp.ID, Quantity: 1})
+	time.Sleep(2 * time.Millisecond)
+	s.countStock(t, lamp, 7, 6)
+	_, err := s.purchases.Edit(t.Context(), who, p.ID, ledger.PurchaseEdit{
+		Version:  p.Version,
+		Purchase: ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 10, "12.00")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return int64(s.queryCount(t, "SELECT max(id) FROM action_audit"))
+}
+
+func TestRecostedWastesAndStocktakesAreNamedByTheirOwnKind(t *testing.T) {
+	s := newSite(t).withWastes().withStocktakes()
+	_, root := s.setUp(t)
+	clerk := s.signInClerk(t)
+	action := s.recostSaleWasteAndCount(t, s.userActor(t, "clerk"))
+
+	tests := []struct {
+		name   string
+		target string
+		token  string
+	}{
+		{name: "the audit", target: "/audit", token: root},
+		{name: "the effects page", target: effectsPath(action), token: root},
+		{name: "the account of who edited", target: "/account", token: clerk},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := s.do(t, http.MethodGet, tt.target, nil, tt.token).Body.String()
+			for _, want := range []string{
+				"Sales re-costed",
+				"Wastes re-costed",
+				"Stocktakes re-costed",
+				`<a href="/sales/1/history/2" class="link link-hover">#1</a>`,
+				`<a href="/waste/1/history/2" class="link link-hover">#1</a>`,
+				`<a href="/stocktakes/1/history/2" class="link link-hover">#1</a>`,
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the page is missing %q", want)
+				}
+			}
+			for _, absent := range []string{"/sales/2/", "/sales/3/"} {
+				if strings.Contains(body, absent) {
+					t.Errorf("the page links %q, a sale that was not re-costed", absent)
+				}
+			}
+		})
+	}
+	t.Run("the row's hint counts each kind", func(t *testing.T) {
+		for _, token := range []string{root, clerk} {
+			target := "/audit"
+			if token == clerk {
+				target = "/account"
+			}
+			body := s.do(t, http.MethodGet, target, nil, token).Body.String()
+			if !strings.Contains(body, "1 sale, 1 waste and 1 stocktake re-costed") {
+				t.Errorf("%s does not count each kind in its hint", target)
+			}
+		}
+	})
+	t.Run("the effects table names each kind", func(t *testing.T) {
+		table := effectsTableOf(t, s.do(t, http.MethodGet, effectsPath(action), nil, root).Body.String())
+		for _, want := range []string{"Sales re-costed", "Wastes re-costed", "Stocktakes re-costed"} {
+			if got := strings.Count(table, `<td class="wrap-anywhere">`+want+`</td>`); got != 1 {
+				t.Errorf("the table names %d effects %s, want 1", got, want)
+			}
+		}
+	})
+}

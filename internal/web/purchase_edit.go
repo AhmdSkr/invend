@@ -43,7 +43,9 @@ type sentField struct {
 
 // purchaseConfirmPage asks to confirm a change to the purchase PurchaseID
 // that re-costs later sales: an edit, a void when IsVoid, or a restore when
-// IsRestore. When SaleID is set the change is to that sale instead, and a
+// IsRestore. When WasteID is set the change is to that waste instead, and when
+// StocktakeID is set to that stocktake; Wastes and Stocktakes are the later
+// wastes and stocktakes it re-costs. When SaleID is set the change is to that sale instead, and a
 // new refund of it when IsRefund; when RefundID is set too it is to that
 // refund of the sale. A new return of the purchase is IsReturn; when ReturnID
 // is set the change is to that return of the purchase. Sent is the
@@ -55,23 +57,27 @@ type sentField struct {
 type purchaseConfirmPage struct {
 	viewer
 	prices
-	PurchaseID int64
-	SaleID     int64
-	RefundID   int64
-	ReturnID   int64
-	IsVoid     bool
-	IsRestore  bool
-	IsRefund   bool
-	IsReturn   bool
-	Action     string
-	Sent       []sentField
-	Sales      []ledger.PreviewSale
-	AllSales   int
-	Page       int
-	Pages      int
-	Items      []ledger.PreviewItem
-	Refunds    []int64
-	Returns    []int64
+	PurchaseID  int64
+	SaleID      int64
+	WasteID     int64
+	StocktakeID int64
+	RefundID    int64
+	ReturnID    int64
+	IsVoid      bool
+	IsRestore   bool
+	IsRefund    bool
+	IsReturn    bool
+	Action      string
+	Sent        []sentField
+	Sales       []ledger.PreviewSale
+	AllSales    int
+	Wastes      []ledger.PreviewWaste
+	Stocktakes  []ledger.PreviewStocktake
+	Page        int
+	Pages       int
+	Items       []ledger.PreviewItem
+	Refunds     []int64
+	Returns     []int64
 	// Header names the document the change is to, and RelatedRows are the
 	// refunds or returns a void or restore of it voids or restores too.
 	Header      docHeader
@@ -81,6 +87,12 @@ type purchaseConfirmPage struct {
 func (purchaseConfirmPage) templateName() string { return "purchase-confirm" }
 
 func (p purchaseConfirmPage) Section() string {
+	if p.StocktakeID != 0 {
+		return "stocktakes"
+	}
+	if p.WasteID != 0 {
+		return "waste"
+	}
 	if p.SaleID != 0 {
 		return "sales"
 	}
@@ -98,12 +110,24 @@ func (p purchaseConfirmPage) Noun() string {
 	if p.SaleID != 0 {
 		return "sale"
 	}
+	if p.WasteID != 0 {
+		return "waste"
+	}
+	if p.StocktakeID != 0 {
+		return "stocktake"
+	}
 	return "purchase"
 }
 
 // ListPath and ListLabel are the list of what the change is to, DocPath its
 // receipt, and Crumb the receipt's name in the breadcrumbs.
 func (p purchaseConfirmPage) ListPath() string {
+	if p.StocktakeID != 0 {
+		return stocktakesPath
+	}
+	if p.WasteID != 0 {
+		return wasteListPath
+	}
 	if p.SaleID != 0 {
 		return salesPath
 	}
@@ -111,6 +135,12 @@ func (p purchaseConfirmPage) ListPath() string {
 }
 
 func (p purchaseConfirmPage) ListLabel() string {
+	if p.StocktakeID != 0 {
+		return "Stocktakes"
+	}
+	if p.WasteID != 0 {
+		return "Waste"
+	}
 	if p.SaleID != 0 {
 		return "Sales"
 	}
@@ -127,6 +157,12 @@ func (p purchaseConfirmPage) DocPath() string {
 	if p.SaleID != 0 {
 		return salePath(p.SaleID)
 	}
+	if p.WasteID != 0 {
+		return wastePath(p.WasteID)
+	}
+	if p.StocktakeID != 0 {
+		return stocktakePath(p.StocktakeID)
+	}
 	return purchasePath(p.PurchaseID)
 }
 
@@ -140,6 +176,12 @@ func (p purchaseConfirmPage) Crumb() string {
 	if p.SaleID != 0 {
 		return "Sale " + saleNumber(p.SaleID)
 	}
+	if p.WasteID != 0 {
+		return "Waste " + wasteNumber(p.WasteID)
+	}
+	if p.StocktakeID != 0 {
+		return "Stocktake " + stocktakeNumber(p.StocktakeID)
+	}
 	return "Purchase " + purchaseNumber(p.PurchaseID)
 }
 
@@ -147,6 +189,12 @@ func (p purchaseConfirmPage) Title() string {
 	number := purchaseNumber(p.PurchaseID)
 	if p.SaleID != 0 {
 		number = saleNumber(p.SaleID)
+	}
+	if p.WasteID != 0 {
+		number = wasteNumber(p.WasteID)
+	}
+	if p.StocktakeID != 0 {
+		number = stocktakeNumber(p.StocktakeID)
 	}
 	if p.RefundID != 0 {
 		number = refundNumber(p.RefundID)
@@ -272,7 +320,7 @@ func (s *site) updatePurchase(w http.ResponseWriter, r *http.Request) {
 			s.refusePurchaseEdit(w, r, p, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if recosts(preview) {
 			c := purchaseConfirmPage{PurchaseID: id, Action: purchaseEditPath(id), Sent: sentEdit(r, "version", fieldSupplier, fieldReference, fieldNote, fieldLineItem, fieldLineQty, fieldLineCost)}
 			s.confirmPurchaseChange(w, r, c, preview)
 			return
@@ -311,6 +359,8 @@ func (s *site) confirmPurchaseChange(w http.ResponseWriter, r *http.Request, p p
 		s.fail(w, r, err)
 		return
 	}
+	p.Wastes = preview.Wastes
+	p.Stocktakes = preview.Stocktakes
 	p.AllSales = len(preview.Sales)
 	p.Pages = max(1, (p.AllSales+tablePageSize-1)/tablePageSize)
 	page, err := strconv.Atoi(r.PostFormValue(fieldPage))

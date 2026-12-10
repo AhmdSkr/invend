@@ -342,11 +342,113 @@ func TestReplayRefusedRefundNamesTheRow(t *testing.T) {
 	}
 }
 
+func TestReplayAtAverage(t *testing.T) {
+	buy := func(quantity, unitCost int64) Row { return Row{Incoming: true, Quantity: quantity, UnitCost: unitCost} }
+	out := func(quantity int64) Row { return Row{Quantity: quantity} }
+	atAverage := func(quantity int64) Row { return Row{AtAverage: true, Quantity: quantity} }
+
+	tests := []struct {
+		name      string
+		rows      []Row
+		wantCosts []int64
+		wantLeft  []int64
+		wantStock Stock
+	}{
+		{
+			name:      "buy, sell, then count one above expected",
+			rows:      []Row{buy(10, 5), out(2), atAverage(1)},
+			wantCosts: []int64{50, 10, 5},
+			wantLeft:  []int64{10, 8, 9},
+			wantStock: Stock{Quantity: 9, Value: 45},
+		},
+		{
+			name:      "an outgoing row after an at-average row costs from the new stock",
+			rows:      []Row{buy(3, 3), atAverage(2), out(4)},
+			wantCosts: []int64{9, 6, 12},
+			wantLeft:  []int64{3, 5, 1},
+			wantStock: Stock{Quantity: 1, Value: 3},
+		},
+		{
+			name:      "rounding up at the average",
+			rows:      []Row{buy(1, 4), buy(2, 3), atAverage(2)},
+			wantCosts: []int64{4, 6, 7},
+			wantLeft:  []int64{1, 3, 5},
+			wantStock: Stock{Quantity: 5, Value: 17},
+		},
+		{
+			name:      "an at-average row ignores the other fields",
+			rows:      []Row{buy(4, 5), {AtAverage: true, Incoming: true, UnitCost: 999, Refund: true, Of: 7, Quantity: 2}},
+			wantCosts: []int64{20, 10},
+			wantLeft:  []int64{4, 6},
+			wantStock: Stock{Quantity: 6, Value: 30},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Replay(tt.rows)
+			if err != nil {
+				t.Fatalf("Replay error = %v; want none", err)
+			}
+			if !slices.Equal(got.Costs, tt.wantCosts) || !slices.Equal(got.Left, tt.wantLeft) || got.Stock != tt.wantStock {
+				t.Errorf("Replay = %v, %v, %+v; want %v, %v, %+v", got.Costs, got.Left, got.Stock, tt.wantCosts, tt.wantLeft, tt.wantStock)
+			}
+		})
+	}
+}
+
+func TestReplayAtAverageRefusalNamesTheRow(t *testing.T) {
+	tests := []struct {
+		name    string
+		rows    []Row
+		wantRow int
+		wantErr error
+	}{
+		{
+			name:    "an at-average row first has no stock to value at",
+			rows:    []Row{{AtAverage: true, Quantity: 1}},
+			wantRow: 0,
+			wantErr: ErrNoAverage,
+		},
+		{
+			name: "an at-average row after everything was sold",
+			rows: []Row{
+				{Incoming: true, Quantity: 2, UnitCost: 5},
+				{Quantity: 2},
+				{AtAverage: true, Quantity: 1},
+			},
+			wantRow: 2,
+			wantErr: ErrNoAverage,
+		},
+		{
+			name: "an at-average row over the quantity limit",
+			rows: []Row{
+				{Incoming: true, Quantity: MaxQuantity, UnitCost: 0},
+				{AtAverage: true, Quantity: 1},
+			},
+			wantRow: 1,
+			wantErr: ErrQuantityLimit,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Replay(tt.rows)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Replay error = %v; want %v", err, tt.wantErr)
+			}
+			re, ok := errors.AsType[*RowError](err)
+			if !ok || re.Row != tt.wantRow {
+				t.Fatalf("Replay error = %v; want a *RowError at row %d", err, tt.wantRow)
+			}
+		})
+	}
+}
+
 func TestReplayLeavesRowsUnchanged(t *testing.T) {
 	rows := []Row{
 		{Incoming: true, Quantity: 3, UnitCost: 1000},
 		{Incoming: true, Quantity: 4, UnitCost: 1100},
 		{Quantity: 2},
+		{AtAverage: true, Quantity: 1},
 	}
 	before := slices.Clone(rows)
 	if _, err := Replay(rows); err != nil {

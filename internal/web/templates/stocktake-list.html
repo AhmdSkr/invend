@@ -1,0 +1,126 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{/* The toasts sit in a container of their own, which a search answered to
+     htmx replaces out of band, so a dropped filter says so without the page
+     reloading. */}}
+{{define "page-toasts"}}<div id="stocktake-toasts">{{template "toasts" .Toasts}}</div>{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+<div class="dot-grid" aria-hidden="true"><span></span></div>
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+    <p class="text-sm text-base-content/70">Counts of stock, newest first.</p>
+    <a href="/stocktakes/new" class="btn btn-primary btn-sm gap-1.5">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z"/></svg>
+      New stocktake
+    </a>
+  </div>
+  {{/* Without script this is a plain GET form, sent with Enter or the
+       Search button only it then shows. With htmx, typing (after a pause)
+       and each filter change fetch only the results below and push the
+       address, as on the sales list. The item is typed: an SKU, or a name
+       that only one item has, and the server finds the item. The dates are
+       days in UTC. */}}
+  <form method="get" action="/stocktakes" role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"
+        hx-get="/stocktakes" hx-target="#table-stocktakes" hx-swap="innerHTML" hx-push-url="true" hx-sync="this:replace"
+        hx-trigger="input changed delay:300ms from:#stocktake-q, input changed delay:300ms from:#stocktake-item, change from:#stocktake-from, change from:#stocktake-to, change from:#stocktake-made-by, change from:#stocktake-voided">
+    <label class="input input-sm w-full sm:w-80"><span class="label">Search</span>
+      <input type="search" id="stocktake-q" name="q" value="{{.Filter.Q}}" maxlength="200" placeholder="Note or item"
+             title="Search note or item" aria-label="Search note or item" autocomplete="off" spellcheck="false" class="grow">
+    </label>
+    <label class="input input-sm w-full sm:w-44"><span class="label">Item</span>
+      <input type="text" id="stocktake-item" name="item" value="{{.Filter.Item}}" maxlength="200" placeholder="SKU or name"
+             aria-label="Item, by SKU or name" autocomplete="off" spellcheck="false" class="grow">
+    </label>
+    <label class="select select-sm w-full sm:w-44"><span class="label">Made by</span>
+      <select id="stocktake-made-by" name="made_by" aria-label="Made by">{{range .Users}}<option value="{{.Value}}"{{if eq .Value $.Filter.MadeByValue}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </label>
+    {{/* One flex item, so the two dates wrap together and never apart. */}}
+    <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row" data-dates>
+      <label class="input input-sm w-full sm:w-52"><span class="label">From</span>
+        <input type="date" id="stocktake-from" name="from" value="{{.Filter.From}}" aria-label="From day, in UTC">
+      </label>
+      <label class="input input-sm w-full sm:w-52"><span class="label">To</span>
+        <input type="date" id="stocktake-to" name="to" value="{{.Filter.To}}" aria-label="To day, in UTC">
+      </label>
+    </div>
+    <p class="w-full text-xs text-base-content/70">The two dates are days in UTC, both included. Times in the table show in your own time zone.</p>
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <label class="flex items-center gap-2 cursor-pointer text-sm">
+        <input type="checkbox" id="stocktake-voided" name="voided" value="include"{{if .Filter.IncludeVoided}} checked{{end}} class="toggle toggle-sm">
+        Show voided
+      </label>
+      <noscript><button type="submit" class="btn btn-sm">Search</button></noscript>
+    </div>
+  </form>
+  {{/* display: contents, so an empty row leaves no gap or border. */}}
+  <div id="stocktake-badges" class="contents">{{template "filter-badges" .BadgeRow}}</div>
+  <div id="table-stocktakes" class="scroll-mt-20">{{template "table-stocktakes" .}}</div>
+</div>
+{{end}}
+
+{{/* The results and their pager, also answered alone to htmx searching or
+     turning pages; that answer carries the toasts and the filter badges out
+     of band, as a live search can start or end the filtering. */}}
+{{define "table-stocktakes"}}
+{{if .IsFragment}}<div id="stocktake-toasts" hx-swap-oob="true">{{template "toasts" .Toasts}}</div>
+<div id="stocktake-badges" hx-swap-oob="innerHTML">{{template "filter-badges" .BadgeRow}}</div>{{end}}
+{{template "stocktake-results" .Table}}
+{{template "pager" .Pager}}
+{{end}}
+
+{{/* stocktake-results is the results of the list, given a stocktakeListTable: a table
+     from md up and stacked rows below it, or the empty sentence. A voided
+     row is muted and its number struck through. No cost or value is shown. */}}
+{{define "stocktake-results"}}
+<div class="hidden md:block overflow-x-auto min-h-[50vh]">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="whitespace-nowrap">Stocktake</th>
+        <th class="whitespace-nowrap">Date</th>
+        <th>Note</th>
+        <th class="text-right">Lines</th>
+        <th>Made by</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr class="row-hover{{if .IsVoided}} opacity-60{{end}}">
+        <td class="whitespace-nowrap"><div class="flex items-center gap-2">{{template "stocktake-number" .}}</div></td>
+        <td class="whitespace-nowrap"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
+        <td class="max-w-40 truncate"{{with .FullNote}} title="{{.}}"{{end}}>{{with .Note}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
+        <td class="text-right tabular-nums">{{.Lines}}</td>
+        <td class="max-w-40 truncate"{{with .MadeBy}} title="{{.}}"{{end}}>{{with .MadeBy}}<bdi dir="auto">{{.}}</bdi>{{else}}—{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5" class="text-center text-base-content/60 py-12">{{.Empty}}{{if .IsEmpty}}
+        <div class="mt-4"><a href="/stocktakes/new" class="btn btn-sm gap-1.5">New stocktake</a></div>{{end}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{if .Rows}}
+<ul class="divide-y divide-base-300 md:hidden">
+  {{range .Rows}}
+  <li class="px-4 py-3{{if .IsVoided}} opacity-60{{end}}">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 flex-col gap-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">{{template "stocktake-number" .}}</div>
+        <div class="text-sm text-base-content/70"><time datetime="{{rfc3339 .At}}">{{when .At}}</time> &middot; {{with .Note}}<bdi dir="auto" class="break-words">{{.}}</bdi>{{else}}—{{end}}</div>
+        <div class="text-xs text-base-content/60">{{.LinesText}}{{with .MadeBy}} &middot; Made by <bdi dir="auto" class="break-words">{{.}}</bdi>{{end}}</div>
+      </div>
+    </div>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<div class="px-4 py-12 text-center text-base-content/60 md:hidden">{{.Empty}}{{if .IsEmpty}}
+  <div class="mt-4"><a href="/stocktakes/new" class="btn btn-sm gap-1.5">New stocktake</a></div>{{end}}</div>
+{{end}}
+{{end}}
+
+{{/* stocktake-number is the number of a row, linked, with its status badge: Live
+     or Voided with the date of its void. */}}
+{{define "stocktake-number"}}<a href="{{.Href}}" class="link link-primary font-semibold{{if .IsVoided}} line-through{{end}}">{{.Number}}</a>
+{{if .IsVoided}}<span class="badge badge-error badge-soft badge-sm whitespace-nowrap">Voided</span>{{if not .VoidedAt.IsZero}} <time datetime="{{rfc3339 .VoidedAt}}" class="text-xs text-base-content/60 whitespace-nowrap">{{when .VoidedAt}}</time>{{end}}
+{{else}}<span class="badge badge-success badge-soft badge-sm whitespace-nowrap">Live</span>{{end}}{{end}}

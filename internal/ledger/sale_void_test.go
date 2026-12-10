@@ -498,6 +498,7 @@ func TestSalePreviewVoidShowsWhatVoidRecostsAndWritesNothing(t *testing.T) {
 	// All 7 are sold now; with the first sale's 2 back, the later sales take
 	// 5 of the 7, and 2 worth 2114 are left.
 	want := Preview{
+		Wastes: []PreviewWaste{}, Stocktakes: []PreviewStocktake{},
 		Sales: []PreviewSale{
 			{SaleID: sales[1].ID, At: sales[1].CreatedAt, Old: 3172, New: 3171},
 			{SaleID: sales[2].ID, At: sales[2].CreatedAt, Old: 2114, New: 2115},

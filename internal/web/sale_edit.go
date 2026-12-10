@@ -123,7 +123,7 @@ func (s *site) updateSale(w http.ResponseWriter, r *http.Request) {
 			s.refuseSaleEdit(w, r, p, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if recosts(preview) {
 			c := purchaseConfirmPage{
 				SaleID: id,
 				Action: saleEditPath(id),

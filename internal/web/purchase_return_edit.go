@@ -111,7 +111,7 @@ func (s *site) updatePurchaseReturn(w http.ResponseWriter, r *http.Request) {
 			s.refuseReturn(w, r, refused, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if recosts(preview) {
 			names := []string{"version", fieldNote}
 			for _, l := range p.Lines {
 				names = append(names, l.Field())

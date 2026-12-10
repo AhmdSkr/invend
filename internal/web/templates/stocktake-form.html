@@ -1,0 +1,34 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
+{{define "scripts"}}{{if .NamesTime}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}<script src="{{asset "dialog-commands.js"}}" defer></script><script src="{{asset "combobox.js"}}" defer></script><script src="{{asset "cart.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{/* The new stocktake form: one card in one column, the cart first (search,
+     the lines and their count), then the note, then Save and Cancel (the
+     pieces are in shell/cart-parts.html). A line is an item, what the books
+     expected (the stock when the line was added: shown, never typed, and sent
+     in a hidden field), what was counted, the change, and where units were
+     found a cost box. No other cost or value is shown. The cart is filled by
+     script, so the page has no plain-form way to add a line; a refused form
+     comes back with the lines it was sent, drawn by the same row the script
+     clones, each saying why it was refused when it was, and the key comes back
+     with it. Nothing can be saved while no currency is set, so every control
+     is disabled then. */}}
+<div class="mx-auto w-full max-w-3xl">
+{{template "currency-banner" .}}
+{{if and (not .HasCurrency) (not .NeedsCurrency)}}
+<div role="alert" class="alert alert-warning alert-soft mb-4">
+  <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
+  <span>Root hasn't set the currency yet, so no stocktake can be saved.</span>
+</div>
+{{end}}
+<noscript>
+  <div role="alert" class="alert alert-warning alert-soft mb-4">
+    <span class="size-5 shrink-0">{{template "icon" "alert"}}</span>
+    <span>This page needs script to add items to a stocktake, and has no plain form for it. Turn script on in your browser, then reload.</span>
+  </div>
+</noscript>
+{{template "doc-breadcrumbs" .Crumbs}}
+{{template "cart-form" .Form}}
+{{template "cart-scan"}}
+</div>
+{{end}}

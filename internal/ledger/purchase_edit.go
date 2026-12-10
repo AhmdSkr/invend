@@ -30,6 +30,10 @@ var (
 	insertEditedPurchaseLineSQL string
 	//go:embed queries/sale_costs.sql
 	saleCostsSQL string
+	//go:embed queries/waste_costs.sql
+	wasteCostsSQL string
+	//go:embed queries/stocktake_dates.sql
+	stocktakeDatesSQL string
 	//go:embed queries/stock_items.sql
 	stockItemsSQL string
 )
@@ -41,16 +45,35 @@ type PurchaseEdit struct {
 	Purchase NewPurchase
 }
 
-// Preview is what an edit would change: the sales it re-costs, by date and
+// Preview is what an edit would change: the sales and the wastes it
+// re-costs, each by date and then ID, the stocktakes it re-costs, by date and
 // then ID, the stock of each item it touches, by SKU, the IDs of the refunds
 // a sale's void or restore would void or restore with it, and the IDs of the
 // returns a purchase's void or restore would void or restore with it, both
 // oldest first, which are none for any other change.
 type Preview struct {
-	Sales   []PreviewSale
-	Items   []PreviewItem
-	Refunds []int64
-	Returns []int64
+	Sales      []PreviewSale
+	Wastes     []PreviewWaste
+	Stocktakes []PreviewStocktake
+	Items      []PreviewItem
+	Refunds    []int64
+	Returns    []int64
+}
+
+// PreviewWaste is a waste an edit re-costs, dated At, with what its goods cost
+// before the edit, Old, and after it, New, in minor units.
+type PreviewWaste struct {
+	WasteID int64
+	At      time.Time
+	Old     int64
+	New     int64
+}
+
+// PreviewStocktake is a stocktake an edit re-costs, dated At. A stocktake
+// never shows a cost, so it has none here.
+type PreviewStocktake struct {
+	StocktakeID int64
+	At          time.Time
 }
 
 // PreviewSale is a sale an edit re-costs, dated At, with what its goods cost
@@ -428,18 +451,75 @@ func execOne(ctx context.Context, tx *sql.Tx, what, query string, args ...any) e
 // and when it was made, and each planned item's stock now, SKU, name and
 // unit, in one statement each.
 func readPreview(ctx context.Context, q db.Querier, plans []cascadePlan) (Preview, error) {
-	pv := Preview{Sales: []PreviewSale{}, Items: []PreviewItem{}}
+	pv := Preview{
+		Sales: []PreviewSale{}, Wastes: []PreviewWaste{}, Stocktakes: []PreviewStocktake{}, Items: []PreviewItem{},
+	}
 	if len(plans) == 0 {
 		return pv, nil
 	}
 	deltas := map[int64]int64{}
+	wasteDeltas := map[int64]int64{}
+	stocktakeIDs := map[int64]bool{}
 	after := map[int64]costing.Stock{}
 	for _, p := range plans {
 		for _, r := range p.Recosts {
-			deltas[r.SaleID] += r.New - r.Old
+			switch r.Kind {
+			case kindSale:
+				deltas[r.DocumentID] += r.New - r.Old
+			case kindWaste:
+				wasteDeltas[r.DocumentID] += r.New - r.Old
+			case kindStocktake:
+				stocktakeIDs[r.DocumentID] = true
+			}
 		}
 		after[p.ItemID] = p.After
 	}
+
+	if len(wasteDeltas) > 0 {
+		ids, err := json.Marshal(slices.Sorted(maps.Keys(wasteDeltas)))
+		if err != nil {
+			return Preview{}, fmt.Errorf("read waste costs: %w", err)
+		}
+		err = scanRows(ctx, q, wasteCostsSQL, string(ids), func(rows *sql.Rows) error {
+			var pw PreviewWaste
+			var at int64
+			if err := rows.Scan(&pw.WasteID, &at, &pw.Old); err != nil {
+				return err
+			}
+			pw.At, pw.New = time.UnixMilli(at), pw.Old+wasteDeltas[pw.WasteID]
+			pv.Wastes = append(pv.Wastes, pw)
+			return nil
+		})
+		if err != nil {
+			return Preview{}, fmt.Errorf("read waste costs: %w", err)
+		}
+	}
+	slices.SortFunc(pv.Wastes, func(a, b PreviewWaste) int {
+		return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.WasteID, b.WasteID))
+	})
+
+	if len(stocktakeIDs) > 0 {
+		ids, err := json.Marshal(slices.Sorted(maps.Keys(stocktakeIDs)))
+		if err != nil {
+			return Preview{}, fmt.Errorf("read stocktake dates: %w", err)
+		}
+		err = scanRows(ctx, q, stocktakeDatesSQL, string(ids), func(rows *sql.Rows) error {
+			var ps PreviewStocktake
+			var at int64
+			if err := rows.Scan(&ps.StocktakeID, &at); err != nil {
+				return err
+			}
+			ps.At = time.UnixMilli(at)
+			pv.Stocktakes = append(pv.Stocktakes, ps)
+			return nil
+		})
+		if err != nil {
+			return Preview{}, fmt.Errorf("read stocktake dates: %w", err)
+		}
+	}
+	slices.SortFunc(pv.Stocktakes, func(a, b PreviewStocktake) int {
+		return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.StocktakeID, b.StocktakeID))
+	})
 
 	if len(deltas) > 0 {
 		ids, err := json.Marshal(slices.Sorted(maps.Keys(deltas)))

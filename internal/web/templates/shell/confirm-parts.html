@@ -24,3 +24,17 @@
      is a link where the page has no form to go back to, otherwise a button
      that sends the form again with cancel. */}}
 {{define "confirm-bar"}}<div class="flex flex-col gap-3"><p class="text-sm text-base-content/70 sm:text-right">{{.Sentence}}</p><div class="flex flex-wrap items-center justify-end gap-2">{{if .CancelHref}}<a href="{{.CancelHref}}" class="btn btn-sm">Cancel</a>{{else}}<button type="submit" name="cancel" value="1" class="btn btn-sm">Cancel</button>{{end}}<button type="submit" name="confirm" value="1" class="btn btn-sm {{if .IsVoid}}btn-error{{else}}btn-primary{{end}}">Confirm</button></div></div>{{end}}
+
+{{/* confirm-wastes is the table of wastes a change re-costs, given a
+     confirmWastes: the number, the date, and the cost now to after, the new
+     figure bold, as the sales table shows a sale's. */}}
+{{define "confirm-wastes"}}<section><div class="flex items-center justify-between gap-3"><h3 class="font-semibold">Wastes re-costed <span class="badge badge-neutral badge-soft badge-sm">{{len .Rows}}</span></h3></div><p class="mt-2 text-sm text-base-content/60">Later wastes of the same items. Their quantities do not change, only the cost of the goods.</p><div class="mt-3 overflow-x-auto rounded-box border border-base-300"><table class="table table-sm"><thead class="bg-base-200/60 text-xs uppercase tracking-wide"><tr><th>Waste</th><th class="hidden sm:table-cell">Date</th><th class="text-right">Cost, now &rarr; after{{with .Currency}} ({{.}}){{end}}</th></tr></thead><tbody>
+{{range .Rows}}<tr data-confirm-waste><td><a href="{{.Href}}" class="link">Waste&nbsp;{{.Number}}</a><div class="text-xs text-base-content/60 sm:hidden"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></div></td><td class="hidden sm:table-cell"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td><td class="text-right tabular-nums"><span class="whitespace-nowrap">{{template "price" .Old}}</span> &rarr; <span class="whitespace-nowrap font-semibold">{{template "price" .New}}</span></td></tr>
+{{end}}</tbody></table></div></section>{{end}}
+
+{{/* confirm-stocktakes is the table of stocktakes a change re-costs, given a
+     confirmStocktakes: the number, linked, and the date alone. A stocktake never shows
+     a cost, so this table has none. */}}
+{{define "confirm-stocktakes"}}<section><div class="flex items-center justify-between gap-3"><h3 class="font-semibold">Stocktakes re-costed <span class="badge badge-neutral badge-soft badge-sm">{{len .Rows}}</span></h3></div><p class="mt-2 text-sm text-base-content/60">Later stocktakes of the same items. Nothing on them is shown to change.</p><div class="mt-3 overflow-x-auto rounded-box border border-base-300"><table class="table table-sm"><thead class="bg-base-200/60 text-xs uppercase tracking-wide"><tr><th>Stocktake</th><th class="text-right">Date</th></tr></thead><tbody>
+{{range .Rows}}<tr data-confirm-stocktake><td><a href="{{.Href}}" class="link">Stocktake&nbsp;{{.Number}}</a></td><td class="text-right"><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td></tr>
+{{end}}</tbody></table></div></section>{{end}}

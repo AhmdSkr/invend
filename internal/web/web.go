@@ -52,7 +52,10 @@ type Options struct {
 	Items     *catalog.Items
 	Purchases *ledger.Purchases
 	Sales     *ledger.Sales
-	Refunds   *ledger.Refunds
+	Wastes    *ledger.Wastes
+	// Stocktakes are the counts of stock.
+	Stocktakes *ledger.Stocktakes
+	Refunds    *ledger.Refunds
 	// PurchaseReturns are the returns of purchases.
 	PurchaseReturns *ledger.PurchaseReturns
 	Audit           *audit.Log
@@ -70,6 +73,8 @@ type site struct {
 	items           *catalog.Items
 	purchases       *ledger.Purchases
 	sales           *ledger.Sales
+	wastes          *ledger.Wastes
+	stocktakes      *ledger.Stocktakes
 	refunds         *ledger.Refunds
 	purchaseReturns *ledger.PurchaseReturns
 	audit           *audit.Log
@@ -109,6 +114,8 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 		items:           o.Items,
 		purchases:       o.Purchases,
 		sales:           o.Sales,
+		wastes:          o.Wastes,
+		stocktakes:      o.Stocktakes,
 		refunds:         o.Refunds,
 		purchaseReturns: o.PurchaseReturns,
 		audit:           o.Audit,
@@ -177,6 +184,30 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m.Handle("POST /purchases/{id}/edit", s.requireSession(s.updatePurchase))
 	m.Handle("POST /purchases/{id}/void", s.requireSession(s.voidPurchase))
 	m.Handle("POST /purchases/{id}/restore", s.requireSession(s.restorePurchase))
+	m.Handle("GET /waste", s.requireSession(s.listWastes))
+	m.Handle("GET /waste/new", s.requireSession(s.newWasteForm))
+	m.Handle("POST /waste/new", s.requireSession(s.createWaste))
+	m.Handle("GET /waste/new/lookup", s.requireSession(s.lookupCartItems))
+	m.Handle("GET /waste/{id}", s.requireSession(s.showWaste))
+	m.Handle("GET /waste/{id}/history", s.requireSession(s.wasteHistory))
+	m.Handle("GET /waste/{id}/history/{n}", s.requireSession(s.wasteVersion))
+	m.Handle("GET /stocktakes", s.requireSession(s.listStocktakes))
+	m.Handle("GET /stocktakes/new", s.requireSession(s.newStocktakeForm))
+	m.Handle("POST /stocktakes/new", s.requireSession(s.createStocktake))
+	m.Handle("GET /stocktakes/new/lookup", s.requireSession(s.lookupCartItems))
+	m.Handle("GET /waste/{id}/edit", s.requireSession(s.editWasteForm))
+	m.Handle("POST /waste/{id}/edit", s.requireSession(s.updateWaste))
+	m.Handle("GET /waste/{id}/edit/lookup", s.requireSession(s.lookupWasteItems))
+	m.Handle("POST /waste/{id}/void", s.requireSession(s.voidWaste))
+	m.Handle("POST /waste/{id}/restore", s.requireSession(s.restoreWaste))
+	m.Handle("GET /stocktakes/{id}", s.requireSession(s.showStocktake))
+	m.Handle("GET /stocktakes/{id}/history", s.requireSession(s.stocktakeHistory))
+	m.Handle("GET /stocktakes/{id}/history/{n}", s.requireSession(s.stocktakeVersion))
+	m.Handle("GET /stocktakes/{id}/edit", s.requireSession(s.editStocktakeForm))
+	m.Handle("POST /stocktakes/{id}/edit", s.requireSession(s.updateStocktake))
+	m.Handle("GET /stocktakes/{id}/edit/lookup", s.requireSession(s.lookupStocktakeItems))
+	m.Handle("POST /stocktakes/{id}/void", s.requireSession(s.voidStocktake))
+	m.Handle("POST /stocktakes/{id}/restore", s.requireSession(s.restoreStocktake))
 	m.Handle("GET /sales", s.requireSession(s.listSales))
 	m.Handle("GET /sales/new", s.requireSession(s.newSaleForm))
 	m.Handle("POST /sales/new", s.requireSession(s.createSale))

@@ -42,8 +42,15 @@ const pendingRefundID = math.MaxInt64
 // Unix milliseconds; the other ops leave them out. UnitCost is the unit cost
 // of an undoReturn's purchase line; the other ops leave it out. RefundID and
 // RefundLineNo name the stored refund line an addRefund puts back, and are 0
-// for a refund not yet stored; the other ops leave them out.
+// for a refund not yet stored; the other ops leave them out. Kind is the kind
+// of document a setQuantity, removeLine or addLine acts on: empty for a sale,
+// kindWaste for a waste, or kindStocktake for a stocktake; any other kind is
+// errNoTimelineRow. The other ops leave it out. For a stocktake line, Quantity
+// is how far the count is from what was expected, Up says it found more,
+// Typed says it has a unit cost and UnitCost is that cost; a sale or a waste
+// leaves them out.
 type saleChange struct {
+	Kind         string
 	Op           int
 	DocumentID   int64
 	LineNo       int
@@ -52,6 +59,8 @@ type saleChange struct {
 	UnitCost     int64
 	RefundID     int64
 	RefundLineNo int
+	Up           bool
+	Typed        bool
 }
 
 // kindRank is the place of a kind among the rows of one moment, as the
@@ -88,8 +97,11 @@ func compareTimeline(a, b timelineRow) int {
 // order. A setRefundQuantity or a removeRefund changes the refund row it
 // names, and an addReturn or an undoReturn the purchase row it names; every
 // other change names a sale line. Rows no change names are kept as they are.
-// An added line has a LineCost of 0. An addRefund adds a refund row bringing
-// back units of the line it names, of document RefundID and line
+// An added line has a LineCost of 0. A setQuantity or an addLine of a
+// stocktake line takes the change's Up, Typed and UnitCost too; a stocktake
+// line with no change has no row, so setting one to a change adds it and
+// setting one to none removes it, which the caller decides. An addRefund adds
+// a refund row bringing back units of the line it names, of document RefundID and line
 // RefundLineNo, or of document pendingRefundID and line 0 for a refund not yet
 // stored; adding a stored refund line the rows hold is errNoTimelineRow. An addReturn lowers its purchase row's quantity by the units it
 // sends back, as a return is not a row of the timeline, and removes the row
@@ -102,12 +114,19 @@ func compareTimeline(a, b timelineRow) int {
 func patchTimeline(rows []timelineRow, changes ...saleChange) ([]timelineRow, error) {
 	out := slices.Clone(rows)
 	for _, c := range changes {
-		kind := kindSale
+		kind := cmp.Or(c.Kind, kindSale)
 		switch c.Op {
 		case setRefundQuantity, removeRefund:
 			kind = kindRefund
 		case addReturn, undoReturn:
 			kind = kindPurchase
+		case addRefund:
+			kind = kindSale
+		}
+		isOwnKind := kind == kindSale || kind == kindWaste || kind == kindStocktake
+		isLineOp := c.Op == setQuantity || c.Op == removeLine || c.Op == addLine
+		if isLineOp && !isOwnKind {
+			return nil, fmt.Errorf("change line %d of %s %d: unsupported kind: %w", c.LineNo, kind, c.DocumentID, errNoTimelineRow)
 		}
 		i := slices.IndexFunc(out, func(r timelineRow) bool {
 			return r.Kind == kind && r.DocumentID == c.DocumentID && r.LineNo == c.LineNo
@@ -115,9 +134,12 @@ func patchTimeline(rows []timelineRow, changes ...saleChange) ([]timelineRow, er
 		found := i >= 0
 		switch {
 		case c.Op == addLine && found:
-			return nil, fmt.Errorf("add line %d of sale %d: %w", c.LineNo, c.DocumentID, errNoTimelineRow)
+			return nil, fmt.Errorf("add line %d of %s %d: %w", c.LineNo, kind, c.DocumentID, errNoTimelineRow)
 		case c.Op == addLine:
-			out = append(out, timelineRow{Kind: kindSale, DocumentID: c.DocumentID, LineNo: c.LineNo, At: c.At, Quantity: c.Quantity})
+			out = append(out, timelineRow{
+				Kind: kind, DocumentID: c.DocumentID, LineNo: c.LineNo, At: c.At, Quantity: c.Quantity,
+				UnitCost: c.UnitCost, Up: c.Up, Typed: c.Typed,
+			})
 		case c.Op == undoReturn && !found:
 			out = append(out, timelineRow{
 				Kind: kindPurchase, DocumentID: c.DocumentID, LineNo: c.LineNo, At: c.At, Quantity: c.Quantity, UnitCost: c.UnitCost,
@@ -145,6 +167,8 @@ func patchTimeline(rows []timelineRow, changes ...saleChange) ([]timelineRow, er
 			out[i].Quantity -= c.Quantity
 		case c.Op == undoReturn:
 			out[i].Quantity += c.Quantity
+		case c.Op == setQuantity && kind == kindStocktake:
+			out[i].Quantity, out[i].UnitCost, out[i].Up, out[i].Typed = c.Quantity, c.UnitCost, c.Up, c.Typed
 		case c.Op == setQuantity || c.Op == setRefundQuantity:
 			out[i].Quantity = c.Quantity
 		case c.Op == removeLine || c.Op == removeRefund:

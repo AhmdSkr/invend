@@ -39,6 +39,41 @@ type confirmSales struct {
 	Rows     []confirmSaleRow
 }
 
+// confirmWasteRow is a waste the change re-costs, with what its goods cost
+// before the change, Old, and after it, New.
+type confirmWasteRow struct {
+	Number string
+	Href   string
+	At     time.Time
+	Old    *shownPrice
+	New    *shownPrice
+}
+
+// confirmWastes is the table of the wastes a change re-costs, "confirm-wastes".
+type confirmWastes struct {
+	Currency string
+	Rows     []confirmWasteRow
+}
+
+// confirmStocktakeRow is a stocktake the change re-costs, linked to its page. A
+// stocktake never shows a cost, so it has none here.
+type confirmStocktakeRow struct {
+	Number string
+	Href   string
+	At     time.Time
+}
+
+// confirmStocktakes is the table of the stocktakes a change re-costs,
+// "confirm-stocktakes".
+type confirmStocktakes struct {
+	Rows []confirmStocktakeRow
+}
+
+// recosts says the preview re-costs a sale, a waste or a stocktake.
+func recosts(pv ledger.Preview) bool {
+	return len(pv.Sales)+len(pv.Wastes)+len(pv.Stocktakes) > 0
+}
+
 // confirmItemRow is an item whose average cost changes, from Now to After;
 // either is nil where the item holds no stock.
 type confirmItemRow struct {
@@ -150,8 +185,12 @@ func plural(n int, one, many string) string {
 func (p purchaseConfirmPage) stockStep() string {
 	noun := p.Noun()
 	switch {
-	case p.IsRestore && noun == "sale":
-		return "the sale is restored and its goods leave stock again"
+	case p.IsRestore && noun == "stocktake":
+		return "the stocktake is restored and its change in stock is applied again"
+	case p.IsVoid && noun == "stocktake":
+		return "the stocktake is voided and its change in stock is taken back"
+	case p.IsRestore && (noun == "sale" || noun == "waste"):
+		return "the " + noun + " is restored and its goods leave stock again"
 	case p.IsRestore:
 		return "the purchase is restored and its goods go back into stock"
 	case p.IsVoid && noun == "purchase" || p.IsVoid && noun == "refund":
@@ -166,18 +205,50 @@ func (p purchaseConfirmPage) stockStep() string {
 	return "the " + noun + " is saved with your changes"
 }
 
+// Recosted is how many later sales, wastes and stocktakes the change re-costs.
+func (p purchaseConfirmPage) Recosted() int { return p.AllSales + len(p.Wastes) + len(p.Stocktakes) }
+
+// recostedPhrase counts what the change re-costs, as "2 later sales", "2 later
+// sales and 1 later waste" or "2 later sales, 1 later waste and 1 later
+// stocktake".
+func (p purchaseConfirmPage) recostedPhrase() string {
+	parts := []string{}
+	if p.AllSales > 0 {
+		parts = append(parts, plural(p.AllSales, "later sale", "later sales"))
+	}
+	if len(p.Wastes) > 0 {
+		parts = append(parts, plural(len(p.Wastes), "later waste", "later wastes"))
+	}
+	if len(p.Stocktakes) > 0 {
+		parts = append(parts, plural(len(p.Stocktakes), "later stocktake", "later stocktakes"))
+	}
+	if len(parts) < 2 {
+		return strings.Join(parts, "")
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+}
+
+// recostStep says how the later documents are re-costed. A stocktake shows no
+// cost, so it is only recalculated.
+func (p purchaseConfirmPage) recostStep() string {
+	if len(p.Stocktakes) > 0 {
+		return p.recostedPhrase() + " " + pluralAre(p.Recosted()) + " recalculated from the purchases that remain"
+	}
+	return "the costs of " + p.recostedPhrase() + " are recalculated from the purchases that remain"
+}
+
 // Banner is the warning at the top: what the change re-costs, then the steps
 // in the order they happen.
 func (p purchaseConfirmPage) Banner() docBanner {
 	subject := p.subject()
 	switch {
-	case p.AllSales > 0:
-		title := fmt.Sprintf("%s %s re-costs %s.", p.verbing(), subject, plural(p.AllSales, "later sale", "later sales"))
+	case p.Recosted() > 0:
+		title := fmt.Sprintf("%s %s re-costs %s.", p.verbing(), subject, p.recostedPhrase())
 		steps := []string{p.stockStep()}
 		if p.relatedCount() > 0 {
 			steps = append(steps, p.relatedStep())
 		}
-		steps = append(steps, "the costs of "+plural(p.AllSales, "later sale", "later sales")+" are recalculated from the purchases that remain")
+		steps = append(steps, p.recostStep())
 		return docBanner{Title: title, Detail: "In this order: " + orderedSteps(steps) + ". Nothing is changed until you press Confirm."}
 	case p.relatedCount() > 0:
 		steps := []string{p.stockStep(), p.relatedStep()}
@@ -269,6 +340,30 @@ func (p purchaseConfirmPage) SalesTable() confirmSales {
 	return table
 }
 
+// WastesTable is the wastes the change re-costs, each with its cost now and
+// after.
+func (p purchaseConfirmPage) WastesTable() confirmWastes {
+	table := confirmWastes{Currency: p.CurrencyCode(), Rows: make([]confirmWasteRow, 0, len(p.Wastes))}
+	for _, w := range p.Wastes {
+		table.Rows = append(table.Rows, confirmWasteRow{
+			Number: wasteNumber(w.WasteID), Href: wastePath(w.WasteID), At: w.At,
+			Old: p.Money(w.Old), New: p.Money(w.New),
+		})
+	}
+	return table
+}
+
+// StocktakesTable is the stocktakes the change re-costs, by number and date.
+func (p purchaseConfirmPage) StocktakesTable() confirmStocktakes {
+	table := confirmStocktakes{Rows: make([]confirmStocktakeRow, 0, len(p.Stocktakes))}
+	for _, st := range p.Stocktakes {
+		table.Rows = append(table.Rows, confirmStocktakeRow{
+			Number: stocktakeNumber(st.StocktakeID), Href: stocktakePath(st.StocktakeID), At: st.At,
+		})
+	}
+	return table
+}
+
 // ItemsTable is the items whose average cost changes.
 func (p purchaseConfirmPage) ItemsTable() confirmItems {
 	table := confirmItems{Currency: p.CurrencyCode(), Rows: make([]confirmItemRow, 0, len(p.Items))}
@@ -289,12 +384,12 @@ func (p purchaseConfirmPage) Bar() confirmBar {
 	}
 	subject := p.subject()
 	switch {
-	case p.relatedCount() > 0 && p.AllSales > 0:
-		bar.Sentence = fmt.Sprintf("Confirm %s %s, its %s, and re-costs %s.", p.verbs(), subject, p.relatedName(), plural(p.AllSales, "later sale", "later sales"))
+	case p.relatedCount() > 0 && p.Recosted() > 0:
+		bar.Sentence = fmt.Sprintf("Confirm %s %s, its %s, and re-costs %s.", p.verbs(), subject, p.relatedName(), p.recostedPhrase())
 	case p.relatedCount() > 0:
 		bar.Sentence = fmt.Sprintf("Confirm %s %s and its %s.", p.verbs(), subject, p.relatedName())
-	case p.AllSales > 0:
-		bar.Sentence = fmt.Sprintf("Confirm %s %s and re-costs %s.", p.verbs(), subject, plural(p.AllSales, "later sale", "later sales"))
+	case p.Recosted() > 0:
+		bar.Sentence = fmt.Sprintf("Confirm %s %s and re-costs %s.", p.verbs(), subject, p.recostedPhrase())
 	default:
 		bar.Sentence = fmt.Sprintf("Confirm %s %s. Nothing else changes.", p.verbs(), subject)
 	}
@@ -318,6 +413,24 @@ func (s *site) fillConfirmDocument(ctx context.Context, p *purchaseConfirmPage) 
 			return fmt.Errorf("read return %d to confirm: %w", p.ReturnID, err)
 		}
 		p.Header = docHeader{Kind: "Return", Number: returnNumber(ret.ID), At: ret.CreatedAt, MadeBy: ret.MadeByName, IsVoided: !ret.VoidedAt.IsZero(), VoidedAt: ret.VoidedAt}
+	case "stocktake":
+		stocktake, err := s.stocktakes.Get(ctx, p.StocktakeID)
+		if err != nil {
+			return fmt.Errorf("read stocktake %d to confirm: %w", p.StocktakeID, err)
+		}
+		p.Header = docHeader{
+			Kind: "Stocktake", Number: stocktakeNumber(stocktake.ID), At: stocktake.CreatedAt, MadeBy: stocktake.MadeByName,
+			IsVoided: !stocktake.VoidedAt.IsZero(), VoidedAt: stocktake.VoidedAt,
+		}
+	case "waste":
+		waste, err := s.wastes.Get(ctx, p.WasteID)
+		if err != nil {
+			return fmt.Errorf("read waste %d to confirm: %w", p.WasteID, err)
+		}
+		p.Header = docHeader{
+			Kind: "Waste", Number: wasteNumber(waste.ID), At: waste.CreatedAt, MadeBy: waste.MadeByName,
+			IsVoided: !waste.VoidedAt.IsZero(), VoidedAt: waste.VoidedAt,
+		}
 	case "sale":
 		sale, err := s.sales.Get(ctx, p.SaleID)
 		if err != nil {

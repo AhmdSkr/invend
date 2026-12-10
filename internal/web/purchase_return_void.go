@@ -47,7 +47,7 @@ func (s *site) voidPurchaseReturn(w http.ResponseWriter, r *http.Request) {
 			s.refusePurchaseReturnVoid(w, r, purchase, id, err)
 			return
 		}
-		if len(preview.Sales) > 0 {
+		if recosts(preview) {
 			c := purchaseConfirmPage{
 				PurchaseID: purchase.ID,
 				ReturnID:   id,

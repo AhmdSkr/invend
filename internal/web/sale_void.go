@@ -45,7 +45,7 @@ func (s *site) voidSale(w http.ResponseWriter, r *http.Request) {
 			s.refuseSaleVoid(w, r, id, err)
 			return
 		}
-		if len(preview.Sales) > 0 || len(preview.Refunds) > 0 {
+		if recosts(preview) || len(preview.Refunds) > 0 {
 			c := purchaseConfirmPage{
 				SaleID: id,
 				IsVoid: true,

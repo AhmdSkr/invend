@@ -1,6 +1,9 @@
 package web
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // The views of the pieces the sale form and the purchase form share, drawn
 // by shell/cart-parts.html. A form builds one cartForm and the page template
@@ -16,6 +19,8 @@ import "strconv"
 // text of the Save button.
 type cartForm struct {
 	IsSale       bool
+	IsWaste      bool
+	IsStocktake  bool
 	Action       string
 	HiddenName   string
 	HiddenValue  string
@@ -46,6 +51,8 @@ type cartCurrency struct {
 // clones.
 type cartView struct {
 	IsSale      bool
+	IsWaste     bool
+	IsStocktake bool
 	Heading     string
 	Noun        string
 	HasCurrency bool
@@ -65,13 +72,24 @@ func (v cartView) CountText() string {
 
 // cartRow is one line of the cart as "cart-line" draws it: the line itself
 // and what its cells need of the form. Symbol and Code are the currency's;
-// IsNowOnly says the form is a purchase's edit form.
+// IsNowOnly says the form is a purchase's edit form. On a stocktake's form
+// Expected and Counted are the numbers of the line as sent, and the two Is...
+// flags say its count or its cost box was refused. IsLocked says a waste's or
+// stocktake's edit form shows the line as it is, its item being archived: its
+// boxes are read-only, it is marked and it cannot be removed.
 type cartRow struct {
 	cartLine
-	IsSale    bool
-	IsNowOnly bool
-	Symbol    string
-	Code      string
+	IsLocked       bool
+	IsSale         bool
+	IsWaste        bool
+	IsStocktake    bool
+	IsNowOnly      bool
+	Symbol         string
+	Code           string
+	Expected       string
+	Counted        string
+	IsCountRefused bool
+	IsCostRefused  bool
 }
 
 // AverageLabel names the average cost under an item of a purchase.
@@ -80,6 +98,14 @@ func (r cartRow) AverageLabel() string {
 		return "Average cost now"
 	}
 	return "Average cost"
+}
+
+// lockArchivedRows sets IsLocked on each row of an edit form whose item is
+// archived, which the ledger refuses to change or remove.
+func lockArchivedRows(rows []cartRow) {
+	for i := range rows {
+		rows[i].IsLocked = rows[i].IsKnown && rows[i].IsArchived
+	}
 }
 
 // cartDetails are the fields under the cart, "cart-details": the client or
@@ -98,6 +124,8 @@ type cartDetails struct {
 	NoteReason      string
 	NoteFocus       bool
 	IsDisabled      bool
+	IsWaste         bool
+	IsStocktake     bool
 }
 
 // cartRows are lines as the form draws them: each with the form's own flags
@@ -128,4 +156,78 @@ func newCartView(isSale, isNowOnly bool, lines []cartLine, c cartCurrency, reaso
 		v.Heading, v.Noun = "Items sold", "sale"
 	}
 	return v
+}
+
+// newWasteCartView is the cart of a waste form: lines of an item and a
+// quantity only, with no price or cost anywhere. reason is why the cart as a
+// whole was refused.
+func newWasteCartView(lines []cartLine, c cartCurrency, reason string) cartView {
+	rows := make([]cartRow, len(lines))
+	for i, l := range lines {
+		rows[i] = cartRow{cartLine: l, IsWaste: true}
+	}
+	return cartView{
+		IsWaste: true, Heading: "Items wasted", Noun: "waste", HasCurrency: c.HasCurrency, Code: c.Code, Reason: reason,
+		Rows: rows, Blank: cartRow{IsWaste: true},
+	}
+}
+
+// countOf reads a count a stocktake line was sent with, ok being false when it
+// is not a whole number.
+func countOf(text string) (n int64, ok bool) {
+	n, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	return n, err == nil
+}
+
+// ChangeText is what the line's count changes the stock by, as "+3", "-2" or
+// "0", or "—" while either number can't be read.
+func (r cartRow) ChangeText() string {
+	expected, isExpectedOK := countOf(r.Expected)
+	counted, isCountedOK := countOf(r.Counted)
+	if !isExpectedOK || !isCountedOK {
+		return "—"
+	}
+	change := counted - expected
+	if change > 0 {
+		return "+" + strconv.FormatInt(change, 10)
+	}
+	return strconv.FormatInt(change, 10)
+}
+
+// ShowsCost says a stocktake line draws its cost box: it counted more than was
+// expected, or its cost was refused, which the box must show.
+func (r cartRow) ShowsCost() bool {
+	expected, isExpectedOK := countOf(r.Expected)
+	counted, isCountedOK := countOf(r.Counted)
+	return r.IsCostRefused || (isExpectedOK && isCountedOK && counted > expected)
+}
+
+// ShowsCostHint says the cost box offers to leave the cost empty: the item
+// holds some stock, so it can be valued at the average.
+func (r cartRow) ShowsCostHint() bool {
+	expected, isExpectedOK := countOf(r.Expected)
+	return isExpectedOK && expected > 0
+}
+
+// newStocktakeCartView is the cart of a stocktake form: lines of an item, what
+// was expected, what was counted and, where units were found, a cost. No other
+// price or cost is shown. reason is why the cart as a whole was refused.
+func newStocktakeCartView(lines []stocktakeLine, c cartCurrency, reason string) cartView {
+	rows := make([]cartRow, len(lines))
+	for i, l := range lines {
+		rows[i] = cartRow{
+			cartLine:       l.cartLine,
+			IsStocktake:    true,
+			Symbol:         c.Symbol,
+			Code:           c.Code,
+			Expected:       l.Expected,
+			Counted:        l.Counted,
+			IsCountRefused: l.isCountRefused,
+			IsCostRefused:  l.isCostRefused,
+		}
+	}
+	return cartView{
+		IsStocktake: true, Heading: "Items counted", Noun: "stocktake", HasCurrency: c.HasCurrency, Code: c.Code, Reason: reason,
+		Rows: rows, Blank: cartRow{IsStocktake: true, Symbol: c.Symbol, Code: c.Code},
+	}
 }

@@ -45,7 +45,7 @@ func (s *site) restoreSale(w http.ResponseWriter, r *http.Request) {
 			s.refuseSaleRestore(w, r, id, err)
 			return
 		}
-		if len(preview.Sales) > 0 || len(preview.Refunds) > 0 {
+		if recosts(preview) || len(preview.Refunds) > 0 {
 			c := purchaseConfirmPage{
 				SaleID:    id,
 				IsVoid:    true,

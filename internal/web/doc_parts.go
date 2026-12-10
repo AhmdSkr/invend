@@ -106,37 +106,47 @@ type docNotes struct {
 // Refunded); a return page uses the purchase wording and a refund page the
 // sale one. HasBack adds the columns of what was given back and the net.
 // Muted dims the lines of a voided document. Currency is what the money
-// headings carry in brackets.
+// headings carry in brackets. Waste shows a waste's lines as an item, its
+// quantity and its cost, with no unit price. Stocktake shows a stocktake's
+// lines as an item, what was expected, what was counted and the change, with
+// no money at all.
 type docLines struct {
-	Purchase bool
-	HasBack  bool
-	Muted    bool
-	Currency string
-	Rows     []docLineRow
+	Purchase  bool
+	Waste     bool
+	Stocktake bool
+	HasBack   bool
+	Muted     bool
+	Currency  string
+	Rows      []docLineRow
 }
 
 // docLineRow is a line of docLines. Quantity is the units sold or bought,
 // Back the units refunded or returned, Net what is left of them. Price is
 // the unit price or cost and Amount the line's amount. IsAllBack tags a line
-// given back in full.
+// given back in full. A stocktake's line has Expected, Counted and ChangeText,
+// the change written with its sign, and no money.
 type docLineRow struct {
-	Name      string
-	SKU       string
-	Unit      string
-	Price     *shownPrice
-	Quantity  int64
-	Back      int64
-	Net       int64
-	Amount    *shownPrice
-	IsAllBack bool
+	Name       string
+	SKU        string
+	Unit       string
+	Price      *shownPrice
+	Quantity   int64
+	Back       int64
+	Net        int64
+	Amount     *shownPrice
+	IsAllBack  bool
+	Expected   int64
+	Counted    int64
+	ChangeText string
 }
 
 // docSummary is the card of totals under the lines, "doc-summary". Total
 // alone, or with HasBack the total, Back (what was refunded or returned) and
 // Net. Purchase says Returned instead of Refunded and Muted dims the card of
-// a voided document.
+// a voided document. Waste names the total a cost.
 type docSummary struct {
 	Purchase bool
+	Waste    bool
 	HasBack  bool
 	Muted    bool
 	Currency string

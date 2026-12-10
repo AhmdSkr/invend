@@ -302,9 +302,9 @@ func TestCascadeRecostsTheLaterSalesOfTheWorkedExample(t *testing.T) {
 	want := cascadePlan{
 		ItemID: 1,
 		Recosts: []recost{
-			{SaleID: sales[0].ID, LineNo: 1, Old: 2114, New: 2229},
-			{SaleID: sales[1].ID, LineNo: 1, Old: 3172, New: 3343},
-			{SaleID: sales[2].ID, LineNo: 1, Old: 2114, New: 2228},
+			{Kind: kindSale, DocumentID: sales[0].ID, LineNo: 1, Old: 2114, New: 2229},
+			{Kind: kindSale, DocumentID: sales[1].ID, LineNo: 1, Old: 3172, New: 3343},
+			{Kind: kindSale, DocumentID: sales[2].ID, LineNo: 1, Old: 2114, New: 2228},
 		},
 		After: costing.Stock{},
 	}
@@ -512,7 +512,7 @@ func TestPlanCascadeCountsAPurchaseLessItsReturns(t *testing.T) {
 	// second is left, 5 worth 10, all of which the sale takes.
 	returnedAt(t, d, 10, p1, 5)
 	plan = mustPlan(t, d, 1, same)
-	want = cascadePlan{ItemID: 1, Recosts: []recost{{SaleID: sale, LineNo: 1, Old: 30, New: 10}}, After: costing.Stock{}}
+	want = cascadePlan{ItemID: 1, Recosts: []recost{{Kind: kindSale, DocumentID: sale, LineNo: 1, Old: 30, New: 10}}, After: costing.Stock{}}
 	if !reflect.DeepEqual(plan, want) {
 		t.Errorf("plan with the return = %+v, want %+v", plan, want)
 	}
@@ -596,7 +596,7 @@ func TestPlanCascadeCostsARefundFromItsSale(t *testing.T) {
 			plan := mustPlan(t, d, 1, func(rows []timelineRow) []timelineRow { return rows })
 			want := cascadePlan{ItemID: 1, Recosts: []recost{}, After: tt.after}
 			if tt.third != 2114 {
-				want.Recosts = []recost{{SaleID: third, LineNo: 1, Old: 2114, New: tt.third}}
+				want.Recosts = []recost{{Kind: kindSale, DocumentID: third, LineNo: 1, Old: 2114, New: tt.third}}
 			}
 			if !reflect.DeepEqual(plan, want) {
 				t.Errorf("plan = %+v, want %+v", plan, want)
@@ -629,4 +629,249 @@ func TestPlanCascadeRefusesARefundOfNoEarlierSale(t *testing.T) {
 			}
 		})
 	}
+}
+
+// wastedAt stores a waste dated at, with one line of quantity units of itemID
+// stored at cost, as no code stores one yet, and returns its ID.
+func wastedAt(t *testing.T, d *db.DB, at, itemID, quantity, cost int64) int64 {
+	t.Helper()
+	var id int64
+	err := d.QueryRowContext(t.Context(), "INSERT INTO wastes (note, version, created_at, updated_at) VALUES ('spoiled', 1, ?1, ?1) RETURNING id", at).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "INSERT INTO waste_lines (waste_id, line_no, item_id, quantity, line_cost, version, created_at, updated_at) VALUES (?, 1, ?, ?, ?, 1, ?, ?)",
+		id, itemID, quantity, cost, at, at)
+	return id
+}
+
+// countedAt stores a stocktake dated at, with one line of itemID that expected
+// and counted units, a unit cost (nil for none) and a stored cost, as no code
+// stores one yet, and returns its ID.
+func countedAt(t *testing.T, d *db.DB, at, itemID, expected, counted int64, unitCost any, cost int64) int64 {
+	t.Helper()
+	var id int64
+	err := d.QueryRowContext(t.Context(), "INSERT INTO stocktakes (note, version, created_at, updated_at) VALUES ('counted', 1, ?1, ?1) RETURNING id", at).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "INSERT INTO stocktake_lines (stocktake_id, line_no, item_id, expected, counted, unit_cost, line_cost, version, created_at, updated_at) VALUES (?, 1, ?, ?, ?, ?, ?, 1, ?, ?)",
+		id, itemID, expected, counted, unitCost, cost, at, at)
+	return id
+}
+
+// otherLine is the stored cost, cause and version of line 1 of a waste or a
+// stocktake.
+func otherLine(t *testing.T, d *db.DB, table, column string, id int64) storedLine {
+	t.Helper()
+	var l storedLine
+	var cause sql.NullString
+	err := d.QueryRowContext(t.Context(), "SELECT line_cost, cause, version FROM "+table+" WHERE "+column+" = ? AND line_no = 1", id).
+		Scan(&l.cost, &cause, &l.version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.cause = cause.String
+	return l
+}
+
+func TestPlanCascadeCostsWasteAndStocktakeLines(t *testing.T) {
+	// A stocktake counts 10 at a typed 5 each (50), waste takes 2 at 5 (10),
+	// and a second stocktake expects 8 and counts 9, valued at the average,
+	// 5. The item ends with 9 worth 45.
+	type stored struct{ typed, waste, uncosted int64 }
+	tests := []struct {
+		name   string
+		stored stored
+		want   []recost
+	}{
+		{name: "costs as stored", stored: stored{typed: 50, waste: 10, uncosted: 5}, want: []recost{}},
+		{
+			name:   "costs not yet worked out",
+			stored: stored{typed: 50, waste: 0, uncosted: 0},
+			want: []recost{
+				{Kind: kindWaste, DocumentID: 1, LineNo: 1, Old: 0, New: 10},
+				{Kind: kindStocktake, DocumentID: 2, LineNo: 1, Old: 0, New: 5},
+			},
+		},
+		{name: "a typed cost is never re-costed", stored: stored{typed: 7, waste: 10, uncosted: 5}, want: []recost{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, _, _ := openStore(t)
+			countedAt(t, d, 10, 1, 0, 10, 5, tt.stored.typed)
+			wastedAt(t, d, 20, 1, 2, tt.stored.waste)
+			countedAt(t, d, 30, 1, 8, 9, nil, tt.stored.uncosted)
+			// The first stocktake has ID 1 and the waste 1; the second
+			// stocktake is 2.
+			plan := mustPlan(t, d, 1, func(rows []timelineRow) []timelineRow { return rows })
+			want := cascadePlan{ItemID: 1, Recosts: tt.want, After: costing.Stock{Quantity: 9, Value: 45}}
+			if !reflect.DeepEqual(plan, want) {
+				t.Errorf("plan = %+v, want %+v", plan, want)
+			}
+		})
+	}
+}
+
+func TestEditRecostsALaterWasteAndUncostedStocktakeButNotATypedOne(t *testing.T) {
+	d, p := openShop(t)
+	id := mustBuy(t, p, buy(1, 10, "5.00"))
+	at := time.Now().Add(time.Hour).UnixMilli()
+	// 10 worth 5000; waste of 2 costs 1000, leaving 8 worth 4000; 1 found at
+	// the average costs 500; 1 found at a typed 700 costs 700.
+	waste := wastedAt(t, d, at, 1, 2, 1000)
+	uncosted := countedAt(t, d, at+1, 1, 8, 9, nil, 500)
+	typed := countedAt(t, d, at+2, 1, 9, 10, 700, 700)
+
+	if _, err := p.Edit(t.Context(), actor, id, edit(1, buy(1, 10, "6.00"))); err != nil {
+		t.Fatalf("Edit = %v", err)
+	}
+
+	// The waste now costs 2 x 6000 / 10 = 1200, leaving 8 worth 4800; the
+	// uncosted line takes 1 in at 4800 / 8 = 600.
+	if got, want := otherLine(t, d, "waste_lines", "waste_id", waste), (storedLine{cost: 1200, cause: "recost", version: 2}); got != want {
+		t.Errorf("waste line = %+v, want %+v", got, want)
+	}
+	if got, want := otherLine(t, d, "stocktake_lines", "stocktake_id", uncosted), (storedLine{cost: 600, cause: "recost", version: 2}); got != want {
+		t.Errorf("uncosted stocktake line = %+v, want %+v", got, want)
+	}
+	if got, want := otherLine(t, d, "stocktake_lines", "stocktake_id", typed), (storedLine{cost: 700, version: 1}); got != want {
+		t.Errorf("typed stocktake line = %+v, want %+v untouched", got, want)
+	}
+	wantEffects := []effect{
+		{name: "cost.recosted", resource: "waste", resourceID: waste, version: 2},
+		{name: "cost.recosted", resource: "stocktakes", resourceID: uncosted, version: 2},
+	}
+	if got := effects(t, d); !slices.Equal(got, wantEffects) {
+		t.Errorf("effects = %+v, want %+v", got, wantEffects)
+	}
+	if got, want := stockOf(t, d, 1), (costing.Stock{Quantity: 10, Value: 6100}); got != want {
+		t.Errorf("stock = %+v, want %+v", got, want)
+	}
+}
+
+func TestPlanCascadeNamesTheWasteOrStocktakeAnEarlierRemovalLeavesShort(t *testing.T) {
+	tests := []struct {
+		name string
+		// add stores the row that runs short and returns its document ID.
+		add  func(t *testing.T, d *db.DB) int64
+		kind string
+		want int64
+	}{
+		{
+			name: "waste",
+			add:  func(t *testing.T, d *db.DB) int64 { return wastedAt(t, d, 3, 1, 8, 80) },
+			kind: kindWaste,
+			want: -3,
+		},
+		{
+			name: "a stocktake that found less",
+			add:  func(t *testing.T, d *db.DB) int64 { return countedAt(t, d, 3, 1, 10, 2, nil, 80) },
+			kind: kindStocktake,
+			want: -3,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, _, _ := openStore(t)
+			p1 := boughtAt(t, d, 1, 1, 5, 10)
+			boughtAt(t, d, 2, 1, 5, 10)
+			doc := tt.add(t, d)
+
+			rows, err := loadTimeline(t.Context(), d, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := planCascade(1, rows); err != nil {
+				t.Fatalf("planCascade before the removal = %v", err)
+			}
+			_, err = planCascade(1, withoutDocument(rows, kindPurchase, p1))
+			se, ok := errors.AsType[*ShortfallError](err)
+			if !ok || !errors.Is(err, ErrNotEnoughStock) {
+				t.Fatalf("planCascade = %v, want a *ShortfallError", err)
+			}
+			want := ShortfallError{ItemID: 1, At: time.UnixMilli(3), Stock: tt.want, DocumentKind: tt.kind, DocumentID: doc, LineNo: 1}
+			if *se != want {
+				t.Errorf("shortfall = %+v, want %+v", *se, want)
+			}
+		})
+	}
+}
+
+func TestPlanCascadeRefusesAnUncostedStocktakeLineWithNoStockBeforeIt(t *testing.T) {
+	tests := []struct {
+		name string
+		// change drops what comes before the stocktake line.
+		change func(rows []timelineRow, purchase int64) []timelineRow
+	}{
+		{name: "nothing was ever bought", change: func(rows []timelineRow, purchase int64) []timelineRow {
+			return withoutDocument(rows, kindPurchase, purchase)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, _, _ := openStore(t)
+			purchase := boughtAt(t, d, 1, 1, 5, 10)
+			doc := countedAt(t, d, 2, 1, 5, 6, nil, 10)
+			rows, err := loadTimeline(t.Context(), d, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = planCascade(1, tt.change(rows, purchase))
+			ne, ok := errors.AsType[*NoAverageError](err)
+			if !ok || !errors.Is(err, costing.ErrNoAverage) {
+				t.Fatalf("planCascade = %v, want a *NoAverageError", err)
+			}
+			want := NoAverageError{ItemID: 1, At: time.UnixMilli(2), DocumentID: doc, LineNo: 1}
+			if *ne != want {
+				t.Errorf("error = %+v, want %+v", *ne, want)
+			}
+		})
+	}
+}
+
+func TestCostingRowsMapsStocktakeAndWasteRows(t *testing.T) {
+	tests := []struct {
+		name string
+		row  timelineRow
+		want costing.Row
+	}{
+		{
+			name: "a stocktake that found more, with a unit cost",
+			row:  timelineRow{Kind: kindStocktake, Quantity: 3, UnitCost: 40, Up: true, Typed: true},
+			want: costing.Row{Incoming: true, Quantity: 3, UnitCost: 40},
+		},
+		{
+			name: "a stocktake that found more, with none",
+			row:  timelineRow{Kind: kindStocktake, Quantity: 3, Up: true},
+			want: costing.Row{AtAverage: true, Quantity: 3},
+		},
+		{
+			name: "a stocktake that found less",
+			row:  timelineRow{Kind: kindStocktake, Quantity: 3},
+			want: costing.Row{Quantity: 3},
+		},
+		{
+			name: "waste",
+			row:  timelineRow{Kind: kindWaste, Quantity: 2, LineCost: 9},
+			want: costing.Row{Quantity: 2},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := costingRows(1, []timelineRow{tt.row})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []costing.Row{tt.want}; !reflect.DeepEqual(got, want) {
+				t.Errorf("costingRows = %+v, want %+v", got, want)
+			}
+		})
+	}
+	t.Run("an unknown kind", func(t *testing.T) {
+		if _, err := costingRows(1, []timelineRow{{Kind: "other", Quantity: 1}}); err == nil {
+			t.Error("costingRows = nil, want an error")
+		}
+	})
 }

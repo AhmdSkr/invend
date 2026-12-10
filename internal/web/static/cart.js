@@ -1,5 +1,10 @@
-// The cart of the new purchase page ([data-purchase-form]) and of the new sale
-// page ([data-sale-form]): search for items by SKU or name and add them as
+// The cart of the new purchase page ([data-purchase-form]), of the new sale
+// page ([data-sale-form]), of the new waste page ([data-waste-form]; its
+// lines are an item and a quantity, with no price, cost or total) and of the
+// new stocktake page ([data-stocktake-form]; its lines are an item, the stock
+// it was expected to hold, a count, the change, and a cost box that shows only
+// where units were found): search for
+// items by SKU or name and add them as
 // lines, or scan a code with the camera. A purchase line shows what it costs,
 // and what the item's average cost is now and would be after the line (only
 // now, on a purchase's edit form, [data-average-now]); a sale
@@ -73,6 +78,9 @@
   // The reason for a quantity that is not a whole number; a blank one gets it
   // too, once the field has been touched.
   var QUANTITY_UNREAD = "A quantity is a whole number.";
+  var COUNT_UNREAD = "A count is a whole number.";
+  var COUNT_REQUIRED = "A count is required.";
+  var EXPECTED_UNREAD = "This line's expected count could not be read.";
 
   // costShape says what a price looks like, with an example.
   function costShape(exponent) {
@@ -112,6 +120,9 @@
   //   reason(c) is the sentence, worded as the server words it
   // The entries are in the order their reasons are shown.
   var BOTH = ["purchase", "sale"];
+  var WITH_WASTE = ["purchase", "sale", "waste"];
+  var WITH_ALL = ["purchase", "sale", "waste", "stocktake"];
+  var WITH_MONEY = ["purchase", "sale", "stocktake"];
 
   // What is said when a line was blocked by stock the page may have out of
   // date.
@@ -175,7 +186,7 @@
 
   var RULES = [
     {
-      name: "lines-count", scope: "cart", modes: BOTH, marks: ["lines"],
+      name: "lines-count", scope: "cart", modes: WITH_ALL, marks: ["lines"],
       fails: function (c) { return c.count < 1 || c.count > MAX_LINES; },
       reason: function (c) { return sentence("a " + c.mode + " has 1 to " + MAX_LINES + " lines"); },
     },
@@ -183,39 +194,63 @@
     textRules("supplier", "a supplier", 200, ["purchase"]),
     textRules("client", "a client", 200, ["sale"]),
     textRules("reference", "a reference", 100, BOTH),
-    textRules("note", "a note", 500, BOTH, true),
+    textRules("note", "a note", 500, WITH_ALL, true),
     [
       {
-        name: "quantity-whole", scope: "line", modes: BOTH, marks: ["quantity"],
+        // A waste's or a stocktake's note is required: the server's wording, after the length
+        // and control rules, which a blank note cannot break.
+        name: "note-required", scope: "header", modes: ["waste", "stocktake"], field: "note", marks: ["note"],
+        fails: function (c) { return trimText(c.text) === ""; },
+        reason: function () { return sentence("a note is required"); },
+      }, {
+        name: "quantity-whole", scope: "line", modes: WITH_WASTE, marks: ["quantity"],
         fails: function (c) { return c.q.kind === "quantity-whole" || (c.q.state === "blank" && c.isQuantityTouched); },
         reason: function () { return QUANTITY_UNREAD; },
       }, {
-        name: "quantity-range", scope: "line", modes: BOTH, marks: ["quantity"],
+        name: "quantity-range", scope: "line", modes: WITH_WASTE, marks: ["quantity"],
         fails: function (c) { return c.q.kind === "quantity-range"; },
         reason: function () { return sentence("a quantity is 1 to " + MAX_QUANTITY.toString()); },
       }, {
-        name: "item-once", scope: "line", modes: BOTH, marks: ["quantity"],
+        name: "item-once", scope: "line", modes: WITH_ALL, marks: ["quantity"],
         fails: function (c) { return c.isRepeat; },
         reason: function (c) { return sentence("an item appears once in a " + c.mode); },
       }, {
-        // A blank amount is said to be unreadable once its field was touched.
-        name: "money-shape", scope: "line", modes: BOTH, marks: ["money"],
-        fails: function (c) { return c.m.kind === "money-shape" || (c.m.state === "blank" && c.isMoneyTouched); },
+        // A stocktake line's expected number is the stock it was added with,
+        // sent as it was read; one that is not a whole number, or not what the
+        // line holds, was changed on the way.
+        name: "expected-read", scope: "line", modes: ["stocktake"], marks: ["quantity"],
+        fails: function (c) { return c.e.state !== "ok" || c.e.value !== c.stockQuantity; },
+        reason: function () { return EXPECTED_UNREAD; },
+      }, {
+        name: "count-whole", scope: "line", modes: ["stocktake"], marks: ["quantity"],
+        fails: function (c) { return c.k.kind === "count-whole" || (c.k.state === "blank" && c.isQuantityTouched); },
+        reason: function (c) { return c.k.state === "blank" ? COUNT_REQUIRED : COUNT_UNREAD; },
+      }, {
+        name: "count-range", scope: "line", modes: ["stocktake"], marks: ["quantity"],
+        fails: function (c) { return c.k.kind === "count-range"; },
+        reason: function () { return sentence("a counted number is 0 to " + MAX_QUANTITY.toString()); },
+      }, {
+        // A blank amount is said to be unreadable once its field was touched;
+        // on a stocktake a blank cost is allowed, unless the item holds none.
+        name: "money-shape", scope: "line", modes: WITH_MONEY, marks: ["money"],
+        fails: function (c) {
+          return c.m.kind === "money-shape" || (c.m.state === "blank" && c.isMoneyTouched && c.mode !== "stocktake");
+        },
         reason: function (c) { return sentence(costShape(c.exponent)); },
       }, {
-        name: "money-point", scope: "line", modes: BOTH, marks: ["money"],
+        name: "money-point", scope: "line", modes: WITH_MONEY, marks: ["money"],
         fails: function (c) { return c.m.kind === "money-point"; },
         reason: function (c) { return sentence("a price in " + (c.code || "this currency") + " takes no decimal point"); },
       }, {
-        name: "money-decimals", scope: "line", modes: BOTH, marks: ["money"],
+        name: "money-decimals", scope: "line", modes: WITH_MONEY, marks: ["money"],
         fails: function (c) { return c.m.kind === "money-decimals"; },
         reason: function (c) { return sentence("a price in " + (c.code || "this currency") + " has at most " + c.exponent + " decimals"); },
       }, {
-        name: "money-ceiling", scope: "line", modes: BOTH, marks: ["money"],
+        name: "money-ceiling", scope: "line", modes: WITH_MONEY, marks: ["money"],
         fails: function (c) { return c.m.kind === "money-ceiling"; },
         reason: function (c) { return sentence("a price is at most " + format(MAX_PRICE, c.exponent, true)); },
       }, {
-        name: "unit-limit", scope: "line", modes: BOTH, marks: ["money"],
+        name: "unit-limit", scope: "line", modes: WITH_MONEY, marks: ["money"],
         fails: function (c) { return c.m.kind === "unit-limit"; },
         reason: function (c) { return sentence("a unit " + (c.mode === "sale" ? "price" : "cost") + " is at most " + format(MAX_UNIT_COST, c.exponent, false)); },
       }, {
@@ -223,9 +258,18 @@
         fails: function (c) { return c.m.kind === "price-min"; },
         reason: function (c) { return sentence("a unit price is at least " + format(1n, c.exponent, false)); },
       }, {
-        name: "line-limit", scope: "line", modes: BOTH, marks: ["quantity", "money"],
+        name: "line-limit", scope: "line", modes: WITH_MONEY, marks: ["quantity", "money"],
         fails: function (c) { return c.total !== null && c.total > MAX_LINE_VALUE; },
         reason: function (c) { return sentence("a line " + (c.mode === "sale" ? "totals" : "costs") + " at most " + format(MAX_LINE_VALUE, c.exponent, false)); },
+      }, {
+        // Units found of an item that holds none cannot be valued at its
+        // average, so the cost is required. Where the change is zero or less
+        // the cost box is hidden and nothing is sent.
+        name: "cost-required", scope: "line", modes: ["stocktake"], marks: ["money"],
+        fails: function (c) {
+          return c.change !== null && c.change > 0n && c.e.value === 0n && c.m.state === "blank" && c.isMoneyTouched;
+        },
+        reason: function () { return sentence("a cost is required"); },
       }, {
         name: "stock-limit", scope: "line", modes: ["purchase"], marks: ["quantity", "money"], isStock: true,
         fails: function (c) {
@@ -234,7 +278,7 @@
         },
         reason: function () { return "This line takes the item's stock over its limit."; },
       }, {
-        name: "stock-quantity", scope: "line", modes: ["sale"], marks: ["quantity"], isStock: true,
+        name: "stock-quantity", scope: "line", modes: ["sale", "waste"], marks: ["quantity"], isStock: true,
         fails: function (c) { return !c.isArchived && c.q.state === "ok" && c.q.value > c.stockQuantity; },
         reason: function (c) {
           var units = c.stockQuantity.toString() + (c.unit ? " " + c.unit : "");
@@ -284,6 +328,20 @@
       return { state: "invalid", kind: "quantity-whole" };
     }
     if (value < 1n || value > MAX_QUANTITY) return { state: "invalid", kind: "quantity-range" };
+    return { state: "ok", value: value };
+  }
+
+  // readCount reads a stocktake's count as the server does: trimmed, a whole
+  // number that fits 64 bits, then 0 to MAX_QUANTITY. state and kind are as
+  // readQuantity's.
+  function readCount(text) {
+    var trimmed = text.trim();
+    if (trimmed === "") return { state: "blank" };
+    var value = /^[+-]?[0-9]+$/.test(trimmed) ? BigInt(trimmed) : null;
+    if (value === null || value > MAX_INT64 || value < -MAX_INT64 - 1n) {
+      return { state: "invalid", kind: "count-whole" };
+    }
+    if (value < 0n || value > MAX_QUANTITY) return { state: "invalid", kind: "count-range" };
     return { state: "ok", value: value };
   }
 
@@ -345,8 +403,19 @@
       stockQuantity: line.stockQuantity, stockValue: line.stockValue,
       isUpTo: line.isUpTo === true, isArchived: line.isUpTo === true && line.isArchived === true,
       isQuantityTouched: line.isQuantityTouched === true, isMoneyTouched: line.isMoneyTouched === true,
-      isRepeat: line.isRepeat === true, q: readQuantity(line.quantity), m: readAmount(line.money, line.exponent, mode), total: null,
+      isRepeat: line.isRepeat === true, q: readQuantity(line.quantity), total: null, change: null,
     };
+    if (mode === "stocktake") {
+      // The count is the one number a line types. A cost counts only where
+      // units were found, the change being the count less what was expected.
+      c.k = readCount(line.quantity);
+      c.e = readCount(line.expected || "");
+      if (c.k.state === "ok" && c.e.state === "ok") c.change = c.k.value - c.e.value;
+      c.m = readAmount(c.change !== null && c.change > 0n ? line.money : "", line.exponent, mode);
+      if (c.change !== null && c.change > 0n && c.m.state === "ok") c.total = c.change * c.m.minor;
+      return c;
+    }
+    c.m = readAmount(line.money, line.exponent, mode);
     if (c.q.state === "ok" && c.m.state === "ok") c.total = c.q.value * c.m.minor;
     return c;
   }
@@ -480,8 +549,20 @@
     return -1;
   }
 
+  // keepCost says what a stocktake line's cost box holds and what the line
+  // remembers of it. Where units were found (isShown) the box holds what it
+  // has, or else the text remembered while it was hidden; where none were, the
+  // box is empty so that no cost is sent, and the text it held is remembered,
+  // so a count passing through a change of zero or less while it is typed
+  // loses no cost.
+  function keepCost(isShown, current, kept) {
+    if (!isShown) return { value: "", kept: current !== "" ? current : kept };
+    return { value: current !== "" ? current : kept, kept: "" };
+  }
+
   if (typeof module === "object" && module.exports) {
     module.exports = {
+      keepCost: keepCost,
       format: format, average: average, parseQuantity: parseQuantity, parseCost: parseCost, figures: figures,
       parsePrice: parsePrice, saleFigures: saleFigures, money: money, reopened: reopened, firstActive: firstActive, nextSelectable: nextSelectable,
       checkCart: checkCart, checkHeader: checkHeader, checkLine: checkLine, checkForm: checkForm, saysLimit: saysLimit,
@@ -513,8 +594,14 @@
     // A form is a sale's or a purchase's, for good. The money a line takes is
     // a unit price or a unit cost, and the cell that shows the line's amount
     // is named for it.
+    // A waste's lines take no money at all: it has no price or cost column, no
+    // amount and no total.
+    var isWaste = form.hasAttribute("data-waste-form");
     var isSale = form.hasAttribute("data-sale-form");
-    var mode = isSale ? "sale" : "purchase";
+    // A stocktake's lines have a count, a change and a cost box, and no price,
+    // amount or total.
+    var isStocktake = form.hasAttribute("data-stocktake-form");
+    var mode = isWaste ? "waste" : isStocktake ? "stocktake" : isSale ? "sale" : "purchase";
     // A purchase being edited shows each line's average cost on hand now
     // alone: that stock already holds the purchase, so an average after the
     // line would count it twice.
@@ -522,9 +609,10 @@
     // A sale being edited holds the sale's own units already, so a line says
     // the most it could take rather than the stock.
     var isUpTo = form.hasAttribute("data-up-to");
-    var moneyName = isSale ? "line_price[]" : "line_cost[]";
+    var moneyName = isWaste ? "" : isSale ? "line_price[]" : "line_cost[]";
     var amountSelector = isSale ? "[data-line-amount]" : "[data-line-cost]";
-    var editable = 'input[name="line_quantity[]"], input[name="' + moneyName + '"]';
+    var quantityName = isStocktake ? "line_counted[]" : "line_quantity[]";
+    var editable = 'input[name="' + quantityName + '"]:not([readonly])' + (isWaste ? "" : ', input[name="' + moneyName + '"]:not([readonly])');
     var currencyCode = form.getAttribute("data-currency-code") || "";
     var currencySymbol = form.getAttribute("data-currency-symbol") || "";
     var exponent = Math.max(0, parseInt(form.getAttribute("data-currency-exponent"), 10) || 0);
@@ -540,11 +628,13 @@
     var template = form.querySelector("#cart-line-template");
     var dialog = document.getElementById("scan-dialog");
     var errorBox = form.querySelector("#cart-error");
-    if (!lookupURL || !search || !results || !body || !emptyRow || !totalCell || !countCell || !template || !template.content.firstElementChild) return;
+    if (!lookupURL || !search || !results || !body || !emptyRow || (!totalCell && !isWaste && !isStocktake) || !countCell || !template || !template.content.firstElementChild) return;
 
     // Rows whose figures and marks the script owns. A row the server drew
     // refused is left as the server drew it until it is edited.
     var edited = new WeakSet();
+    // The cost text a stocktake row holds back while its box is hidden, by row.
+    var keptCosts = new WeakMap();
     // Inputs the user has typed in or left; a blank one shows its reason only
     // then.
     var touched = new WeakSet();
@@ -712,13 +802,46 @@
       return found;
     }
 
+    // expectedOf is the text of a stocktake row's expected number, as it will
+    // be sent.
+    function expectedOf(row) {
+      var input = inputOf(row, "line_expected[]");
+      return input ? input.value : "";
+    }
+
+    // renderCount works out a stocktake row's change from its count and what
+    // it expected, and shows its cost box only where units were found: the
+    // box is then hidden and emptied, so no cost is sent, and its text is kept
+    // to put back when units are found again. A row the server
+    // drew refused keeps its boxes as drawn until it is edited.
+    function renderCount(row, counted, money) {
+      var expected = readCount(expectedOf(row));
+      var count = readCount(counted.value);
+      var change = expected.state === "ok" && count.state === "ok" ? count.value - expected.value : null;
+      var cell = row.querySelector("[data-line-change]");
+      if (cell) cell.textContent = change === null ? "—" : change > 0n ? "+" + change.toString() : change.toString();
+      var box = row.querySelector("[data-cost-box]");
+      if (!box || (!edited.has(row) && row.querySelector("[data-line-reason]"))) return;
+      var isShown = change !== null && change > 0n;
+      box.hidden = !isShown;
+      box.closest("td").classList.toggle("max-md:hidden", !isShown);
+      if (money && !money.readOnly) {
+        var costs = keepCost(isShown, money.value, keptCosts.get(row) || "");
+        money.value = costs.value;
+        keptCosts.set(row, costs.kept);
+      }
+      var hint = box.querySelector("[data-cost-hint]");
+      if (hint) hint.hidden = expected.state !== "ok" || expected.value === 0n;
+    }
+
     // lineOf reads a row into what the line rules check.
     function lineOf(row) {
       var item = inputOf(row, "line_item[]");
-      var quantity = inputOf(row, "line_quantity[]");
+      var quantity = inputOf(row, quantityName);
       var money = inputOf(row, moneyName);
       return {
         item: item ? item.value : "", quantity: quantity ? quantity.value : "", money: money ? money.value : "",
+        expected: expectedOf(row),
         stockQuantity: stockOf(row, "data-stock-quantity"), stockValue: stockOf(row, "data-stock-value"),
         unit: row.getAttribute("data-unit") || "", exponent: exponent, code: currencyCode,
         isUpTo: isUpTo, isArchived: row.hasAttribute("data-archived"),
@@ -730,12 +853,16 @@
     // its inputs. Once the row is edited it also marks the inputs that are
     // refused, with why.
     function renderRow(row) {
-      var quantity = inputOf(row, "line_quantity[]");
+      var quantity = inputOf(row, quantityName);
       var money = inputOf(row, moneyName);
-      if (!quantity || !money) return;
-      var f;
-      var amount;
-      if (isSale) {
+      if (!quantity || (!money && !isWaste)) return;
+      var f = null;
+      var amount = null;
+      if (isWaste || isStocktake) {
+        // No figures: the rules below are all a waste line has, and a stocktake
+        // line has them and its change.
+        if (isStocktake) renderCount(row, quantity, money);
+      } else if (isSale) {
         f = saleFigures(quantity.value, money.value, stockOf(row, "data-stock-quantity"), row.getAttribute("data-unit") || "", exponent, currencyCode, {
           isUpTo: isUpTo, isArchived: row.hasAttribute("data-archived"),
         });
@@ -750,7 +877,7 @@
         if (amount === null) lineCell.textContent = "—";
         else setMoney(lineCell, amount);
       }
-      if (averageCell) {
+      if (averageCell && f) {
         averageCell.textContent = averageText(f);
         if (amount === null) averageCell.removeAttribute("title");
         else averageCell.setAttribute("title", isNowOnly ? "Average cost on hand now" : "Average cost on hand now, then after this line");
@@ -766,7 +893,7 @@
       var stock = row.querySelector("[data-line-stock]");
       if (stock) stock.hidden = saysLimit(broken, isUpTo);
       mark(quantity, note.id, isMarked(broken, "quantity"));
-      mark(money, note.id, isMarked(broken, "money"));
+      if (money) mark(money, note.id, isMarked(broken, "money"));
     }
 
     // touch is called when a row is first edited: what the server said was
@@ -792,7 +919,8 @@
       var total = 0n;
       var hasAny = false;
       rows.forEach(function (row) {
-        var quantity = inputOf(row, "line_quantity[]");
+        var quantity = inputOf(row, quantityName);
+        if (isWaste || isStocktake) return;
         var money = inputOf(row, moneyName);
         if (!quantity || !money) return;
         var amount = isSale
@@ -803,8 +931,8 @@
           hasAny = true;
         }
       });
-      if (hasAny) setMoney(totalCell, total);
-      else totalCell.textContent = "—";
+      if (totalCell && hasAny) setMoney(totalCell, total);
+      else if (totalCell) totalCell.textContent = "—";
       countCell.textContent = rows.length === 1 ? "1 line" : rows.length + " lines";
       emptyRow.hidden = rows.length > 0;
       if (tableBox) tableBox.hidden = rows.length === 0;
@@ -816,12 +944,23 @@
       row.setAttribute("data-item-id", String(item.id));
       row.setAttribute("data-sku", item.sku);
       row.setAttribute("data-stock-quantity", String(item.quantity));
-      row.setAttribute("data-stock-value", String(item.value));
-      if (isSale) {
+      if (!isStocktake) row.setAttribute("data-stock-value", String(item.value));
+      if (isStocktake) {
+        // What the books hold now is what the count is made against; it is
+        // shown and sent, never typed.
+        inputOf(row, "line_expected[]").value = String(item.quantity);
+        var shownExpected = row.querySelector("[data-line-expected]");
+        shownExpected.textContent = String(item.quantity);
+        if (item.unit) {
+          shownExpected.append(" ");
+          shownExpected.appendChild(bdi(item.unit));
+        }
+      }
+      if (isSale || isWaste || isStocktake) {
         row.setAttribute("data-unit", item.unit);
         var stock = row.querySelector("[data-line-stock]");
         if (stock) {
-          stock.textContent = "Most you can sell: " + item.quantity;
+          stock.textContent = "Most you can " + (isWaste ? "waste" : "sell") + ": " + item.quantity;
           if (item.unit) {
             stock.append(" ");
             stock.appendChild(bdi(item.unit));
@@ -829,8 +968,8 @@
         }
       }
       inputOf(row, "line_item[]").value = String(item.id);
-      inputOf(row, "line_quantity[]").value = "1";
-      inputOf(row, moneyName).value = isSale && item.price !== null ? format(BigInt(item.price), exponent, false) : "";
+      inputOf(row, quantityName).value = isStocktake ? "" : "1";
+      if (!isWaste) inputOf(row, moneyName).value = isSale && item.price !== null ? format(BigInt(item.price), exponent, false) : "";
       var sku = row.querySelector("[data-line-sku]");
       var name = row.querySelector("[data-line-name]");
       sku.textContent = "";
@@ -843,7 +982,8 @@
         slot.appendChild(bdi(item.unit));
       }
       // The boxes and the remove button name the item for a screen reader.
-      var labelled = [["line_quantity[]", "Quantity"], [moneyName, isSale ? "Unit price" : "Unit cost"]];
+      var labelled = [[quantityName, isStocktake ? "Counted" : "Quantity"]];
+      if (!isWaste) labelled.push([moneyName, isSale ? "Unit price" : "Unit cost"]);
       labelled.forEach(function (pair) {
         inputOf(row, pair[0]).setAttribute("aria-label", pair[1] + ": " + item.name);
       });
@@ -855,17 +995,18 @@
     function addItem(item) {
       clearError();
       var row = findRow(item.id);
+      if (row && isStocktake) return { row: row, isNew: false }; // a count is not added to
       if (row) {
-        var now = parseQuantity(inputOf(row, "line_quantity[]").value);
+        var now = parseQuantity(inputOf(row, quantityName).value);
         var next = now.state === "ok" ? now.value + 1n : 1n;
         if (next > MAX_QUANTITY) return { error: "A line takes at most " + MAX_QUANTITY.toString() + " units." };
-        inputOf(row, "line_quantity[]").value = next.toString();
+        inputOf(row, quantityName).value = next.toString();
         touch(row);
         renderRow(row);
         renderTotal();
         return { row: row, isNew: false };
       }
-      if (lines().length >= MAX_LINES) return { error: "A " + (isSale ? "sale" : "purchase") + " has at most " + MAX_LINES + " lines." };
+      if (lines().length >= MAX_LINES) return { error: "A " + mode + " has at most " + MAX_LINES + " lines." };
       row = template.content.firstElementChild.cloneNode(true);
       fillRow(row, item);
       body.appendChild(row);
@@ -879,6 +1020,7 @@
       var row = e.target.closest && e.target.closest("[data-cart-line]");
       if (!row || !e.target.matches(editable)) return;
       touched.add(e.target);
+      if (e.target.getAttribute("name") === moneyName) keptCosts.delete(row); // what is typed in the box wins
       touch(row);
       renderRow(row);
       renderTotal();
@@ -951,9 +1093,13 @@
         showError(added.error);
         search.focus();
       } else if (added.isNew) {
-        var quantity = inputOf(added.row, "line_quantity[]");
+        var quantity = inputOf(added.row, quantityName);
         quantity.focus();
         quantity.select();
+      } else if (isStocktake) {
+        var counted = inputOf(added.row, quantityName);
+        counted.focus();
+        counted.select();
       } else {
         search.focus();
       }
@@ -1396,7 +1542,7 @@
       }
       var verdict = checkForm(mode, readForm());
       lines().forEach(function (row) {
-        [inputOf(row, "line_quantity[]"), inputOf(row, moneyName)].forEach(function (input) {
+        [inputOf(row, quantityName), inputOf(row, moneyName)].forEach(function (input) {
           if (input) touched.add(input);
         });
         touch(row);
@@ -1431,7 +1577,7 @@
   }
 
   function startAll() {
-    document.querySelectorAll("form[data-purchase-form], form[data-sale-form]").forEach(start);
+    document.querySelectorAll("form[data-purchase-form], form[data-sale-form], form[data-waste-form], form[data-stocktake-form]").forEach(start);
   }
 
   startAll();

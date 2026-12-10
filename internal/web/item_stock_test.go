@@ -235,7 +235,9 @@ func TestMovementRowsNameAndLinkTheirDocument(t *testing.T) {
 		{"sale", ledger.LedgerRow{Kind: "sale", DocumentID: 4, Quantity: -2}, "Sale #0004", "/sales/4", "-2", "out"},
 		{"refund", ledger.LedgerRow{Kind: "refund", DocumentID: 3, ParentID: 7, Quantity: 1}, "Refund #0003", "/sales/7/refunds/3", "+1", "in"},
 		{"return", ledger.LedgerRow{Kind: "return", DocumentID: 3, ParentID: 7, Quantity: -1}, "Return #0003", "/purchases/7/returns/3", "-1", "out"},
-		{"a kind with no page", ledger.LedgerRow{Kind: "waste", DocumentID: 4, Quantity: -1}, "Waste 4", "", "-1", ""},
+		{"waste", ledger.LedgerRow{Kind: "waste", DocumentID: 4, Quantity: -1}, "Waste #0004", "/waste/4", "-1", "out"},
+		{"stocktake", ledger.LedgerRow{Kind: "stocktake", DocumentID: 4, Quantity: 2}, "Stocktake #0004", "/stocktakes/4", "+2", ""},
+		{"a kind with no page", ledger.LedgerRow{Kind: "adjustment", DocumentID: 4, Quantity: -1}, "Adjustment 4", "", "-1", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

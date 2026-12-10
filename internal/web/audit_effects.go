@@ -167,7 +167,7 @@ func effectBadges(id int64, f auditFilter) []filterBadge {
 func effectLines(c sentenceCtx, effects []audit.Effect) []effectLine {
 	out := make([]effectLine, 0, len(effects))
 	for _, ef := range effects {
-		g := newEffectGroup(c, ef.Name)
+		g := newEffectGroup(c, ef)
 		line := effectLine{
 			Label:    g.Label,
 			Other:    g.Other,

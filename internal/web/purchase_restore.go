@@ -45,7 +45,7 @@ func (s *site) restorePurchase(w http.ResponseWriter, r *http.Request) {
 			s.refusePurchaseRestore(w, r, id, err)
 			return
 		}
-		if len(preview.Sales) > 0 || len(preview.Returns) > 0 {
+		if recosts(preview) || len(preview.Returns) > 0 {
 			c := purchaseConfirmPage{
 				PurchaseID: id,
 				IsVoid:     true,

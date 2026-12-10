@@ -33,6 +33,8 @@ type fixture struct {
 	sales           *ledger.Sales
 	refunds         *ledger.Refunds
 	purchaseReturns *ledger.PurchaseReturns
+	wastes          *ledger.Wastes
+	stocktakes      *ledger.Stocktakes
 	audit           *audit.Log
 	log             *bytes.Buffer
 	api             *api
@@ -57,6 +59,8 @@ func newFixture(t *testing.T) *fixture {
 		sales:           ledger.NewSales(d),
 		refunds:         ledger.NewRefunds(d),
 		purchaseReturns: ledger.NewPurchaseReturns(d),
+		wastes:          ledger.NewWastes(d),
+		stocktakes:      ledger.NewStocktakes(d),
 		audit:           audit.NewLog(d),
 		log:             &bytes.Buffer{},
 	}
@@ -69,6 +73,8 @@ func newFixture(t *testing.T) *fixture {
 		Sales:           f.sales,
 		Refunds:         f.refunds,
 		PurchaseReturns: f.purchaseReturns,
+		Wastes:          f.wastes,
+		Stocktakes:      f.stocktakes,
 		Audit:           f.audit,
 		Logger:          slog.New(slog.NewJSONHandler(f.log, nil)),
 	})
@@ -487,6 +493,8 @@ func TestHandlerRefusesOptionsMissingAStore(t *testing.T) {
 		{"sales", func(o *Options) { o.Sales = nil }},
 		{"refunds", func(o *Options) { o.Refunds = nil }},
 		{"purchase returns", func(o *Options) { o.PurchaseReturns = nil }},
+		{"wastes", func(o *Options) { o.Wastes = nil }},
+		{"stocktakes", func(o *Options) { o.Stocktakes = nil }},
 		{"audit", func(o *Options) { o.Audit = nil }},
 		{"logger", func(o *Options) { o.Logger = nil }},
 	}

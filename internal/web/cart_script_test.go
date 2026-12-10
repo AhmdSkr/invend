@@ -1114,3 +1114,153 @@ func TestACartResultWrapsALongName(t *testing.T) {
 		t.Error("the list of results is not kept from scrolling sideways")
 	}
 }
+
+// stocktakeFormLine is a stocktake line as the page reads it from its row: the
+// count typed in quantity, the expected number sent, the cost typed, and the
+// stock the row was drawn with.
+func stocktakeFormLine(item, counted, expected, cost string, stock int64) map[string]any {
+	return map[string]any{
+		"item": item, "quantity": counted, "expected": expected, "money": cost, "stockQuantity": big(stock), "stockValue": big(0), "unit": "",
+	}
+}
+
+// A stocktake is checked as the server checks one: its note is required, a
+// count is a whole number from 0, an expected number must be the stock the line
+// was added with, an item appears once, and a cost is required for units found
+// of an item that holds none and is never read where the change is zero or
+// less.
+func TestCartChecksAStocktakeAsTheServerDoes(t *testing.T) {
+	note := map[string]string{"note": "Shelf count"}
+	_, tooFine := currency.Currency{Code: "USD", Exponent: 2}.Parse("1.005")
+	tests := []struct {
+		name   string
+		fields map[string]string
+		lines  []map[string]any
+		want   [][]string
+		wantOk bool
+	}{
+		{
+			name: "a good count", fields: note, wantOk: true,
+			lines: []map[string]any{stocktakeFormLine("1", "0", "5", "", 5), stocktakeFormLine("2", "7", "5", "", 5)},
+			want:  [][]string{{}, {}},
+		},
+		{
+			name: "units found with a cost", fields: note, wantOk: true,
+			lines: []map[string]any{stocktakeFormLine("1", "9", "5", "1.50", 5), stocktakeFormLine("2", "3", "0", "0", 0)},
+			want:  [][]string{{}, {}},
+		},
+		{
+			name: "no cost for units found of an item that holds none", fields: note,
+			lines: []map[string]any{stocktakeFormLine("1", "3", "0", "", 0)},
+			want:  [][]string{{"A cost is required."}},
+		},
+		{
+			name: "a cost typed on a line that lost units is not read", fields: note, wantOk: true,
+			lines: []map[string]any{stocktakeFormLine("1", "2", "5", "not money", 5)},
+			want:  [][]string{{}},
+		},
+		{
+			name: "a count that is not a whole number or out of range", fields: note,
+			lines: []map[string]any{stocktakeFormLine("1", "two", "5", "", 5), stocktakeFormLine("2", "-1", "5", "", 5), stocktakeFormLine("3", "", "5", "", 5)},
+			want: [][]string{
+				{"A count is a whole number."}, {"A counted number is 0 to 1000000000."}, {"A count is required."},
+			},
+		},
+		{
+			name: "an expected number that is not the stock of the line", fields: note,
+			lines: []map[string]any{stocktakeFormLine("1", "5", "6", "", 5), stocktakeFormLine("2", "5", "five", "", 5)},
+			want: [][]string{
+				{"This line's expected count could not be read."}, {"This line's expected count could not be read."},
+			},
+		},
+		{
+			name: "an item twice", fields: note,
+			lines: []map[string]any{stocktakeFormLine("1", "5", "5", "", 5), stocktakeFormLine("1", "4", "5", "", 5)},
+			want:  [][]string{{}, {"An item appears once in a stocktake."}},
+		},
+		{
+			name: "a cost that is not money", fields: note,
+			lines: []map[string]any{stocktakeFormLine("1", "9", "5", "1.005", 5)},
+			want:  [][]string{{sentence(tooFine.Error())}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := checkForm(t, "stocktake", tt.fields, tt.lines)
+			if got.IsOk != tt.wantOk {
+				t.Errorf("ok = %v, want %v: %+v", got.IsOk, tt.wantOk, got)
+			}
+			if len(got.Lines) != len(tt.want) {
+				t.Fatalf("the form has %d lines, want %d", len(got.Lines), len(tt.want))
+			}
+			for i, want := range tt.want {
+				if reasons := failureReasons(got.Lines[i]); !slices.Equal(reasons, want) && (len(reasons) != 0 || len(want) != 0) {
+					t.Errorf("line %d says %v, want %v", i+1, reasons, want)
+				}
+			}
+		})
+	}
+	t.Run("the note is required and has no lines to check without a cart", func(t *testing.T) {
+		got := checkForm(t, "stocktake", map[string]string{"note": "  "}, []map[string]any{})
+		if want := []string{"A note is required."}; !slices.Equal(failureReasons(got.Header), want) {
+			t.Errorf("the header says %v, want %v", failureReasons(got.Header), want)
+		}
+		if want := []string{"A stocktake has 1 to 200 lines."}; !slices.Equal(failureReasons(got.Cart), want) {
+			t.Errorf("the cart says %v, want %v", failureReasons(got.Cart), want)
+		}
+	})
+}
+
+// costKept is what a stocktake line's cost box holds and what the line
+// remembers of it, as cart.js says.
+type costKept struct {
+	Value string `json:"value"`
+	Kept  string `json:"kept"`
+}
+
+// A stocktake line's cost box is emptied, so that no cost is sent, while the
+// change is zero or less, and the text it held is put back once the change is
+// positive again, so typing a count through a negative change loses no cost.
+func TestCartKeepsATypedCostWhileItsCountIsRetyped(t *testing.T) {
+	tests := []struct {
+		name    string
+		isShown bool
+		current string
+		kept    string
+		want    costKept
+	}{
+		{"a cost stays while units are found", true, "8.00", "", costKept{Value: "8.00"}},
+		{"a cost is emptied and remembered when the change is not positive", false, "8.00", "", costKept{Kept: "8.00"}},
+		{"nothing is sent while the box stays hidden", false, "", "8.00", costKept{Kept: "8.00"}},
+		{"the remembered cost comes back with the box", true, "", "8.00", costKept{Value: "8.00"}},
+		{"what is typed in the box wins over the remembered text", true, "9.50", "8.00", costKept{Value: "9.50"}},
+		{"a line that never had a cost stays empty", true, "", "", costKept{}},
+		{"a hidden line that never had a cost stays empty", false, "", "", costKept{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got costKept
+			if err := json.Unmarshal(runCart(t, []cartJob{{Fn: "keepCost", Args: []any{tt.isShown, tt.current, tt.kept}}})[0], &got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("keepCost(%v, %q, %q) = %+v, want %+v", tt.isShown, tt.current, tt.kept, got, tt.want)
+			}
+		})
+	}
+	t.Run("counted typed as 1 then 12 on a line with a cost loses nothing and posts it", func(t *testing.T) {
+		box, kept := "8.00", ""
+		var posted []string
+		for _, isShown := range []bool{false, true} { // the change after "1", then after "12"
+			var got costKept
+			if err := json.Unmarshal(runCart(t, []cartJob{{Fn: "keepCost", Args: []any{isShown, box, kept}}})[0], &got); err != nil {
+				t.Fatal(err)
+			}
+			box, kept = got.Value, got.Kept
+			posted = append(posted, box)
+		}
+		if want := []string{"", "8.00"}; !slices.Equal(posted, want) {
+			t.Errorf("line_cost[] posted after each keystroke = %q, want %q", posted, want)
+		}
+	})
+}

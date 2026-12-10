@@ -4,7 +4,8 @@
 //
 // Every number is a whole number of the currency's minor unit (or of units, for
 // quantities). The steps, in order, for one incoming line (1 to 3), one
-// outgoing line (4 and 5) and one refund line (6 and 7):
+// outgoing line (4 and 5), one refund line (6 and 7) and one line of units
+// taken in at the average (9 to 11); step 8 is for display:
 //
 //  1. The line's cost is quantity x unit cost, checked for overflow and
 //     refused over MaxLineValue (LineCost).
@@ -26,6 +27,13 @@
 //     V + the refund's cost, refused over MaxValue (AddRefunded).
 //  8. The average, for display only, is V divided by Q in minor units,
 //     rounded half up (Average). It is never stored.
+//  9. Units taken in at the average cost: with no stock (Q is 0) there is
+//     nothing to value them at, and the line is refused (AddAtAverage).
+//  10. The line's cost is quantity x V divided by Q, formed in 128 bits and
+//     rounded half up once, as in step 4; it is 0 when V is 0 (AddAtAverage).
+//  11. The new Q is Q + quantity, refused over MaxQuantity, and the new V is
+//     V + the line's cost, refused over MaxValue, so the average does not
+//     move beyond rounding (AddAtAverage).
 //
 // Arithmetic never wraps: where a result does not fit, the answer is an error.
 package costing
@@ -62,6 +70,7 @@ var (
 	ErrNotEnoughStock  = errors.New("the quantity is more than is on hand")
 	ErrRefundTooMany   = errors.New("the refunded units are more than were sold")
 	ErrRefundTarget    = errors.New("a refund names a sale row before it")
+	ErrNoAverage       = errors.New("there is no stock to value the units at")
 )
 
 // Stock is what an item has on hand: Quantity (Q) units, worth Value (V) in
@@ -211,6 +220,44 @@ func AddRefunded(s Stock, share, quantity int64) (Stock, error) {
 	}
 
 	return Stock{Quantity: newQuantity, Value: newValue}, nil
+}
+
+// AddAtAverage takes quantity units into stock s valued at the average cost,
+// running steps 9 to 11 in order, and returns the new stock and the line's
+// cost. A quantity below 1 is refused (ErrInvalidQuantity), as is a negative V
+// (ErrInvalidValue), a Q of 0 (ErrNoAverage), a new quantity over MaxQuantity
+// (ErrQuantityLimit) and a new value over MaxValue (ErrValueLimit). On any
+// error s comes back unchanged.
+func AddAtAverage(s Stock, quantity int64) (Stock, int64, error) {
+	if quantity < 1 {
+		return s, 0, fmt.Errorf("%w: got %d", ErrInvalidQuantity, quantity)
+	}
+	if s.Value < 0 {
+		return s, 0, fmt.Errorf("%w: got %d", ErrInvalidValue, s.Value)
+	}
+
+	// Step 9: with no stock there is no average to value the units at.
+	if s.Quantity < 1 {
+		return s, 0, fmt.Errorf("%w: %d units to take in and none on hand", ErrNoAverage, quantity)
+	}
+
+	// Step 10: the line's cost, worked out as TakeOutgoing's is.
+	cost, ok := mulDivRound(quantity, s.Value, s.Quantity)
+	if !ok {
+		return s, 0, fmt.Errorf("%w: %d x %d / %d does not fit", ErrLineValueLimit, quantity, s.Value, s.Quantity)
+	}
+
+	// Step 11: the new Q, then the new V.
+	newQuantity, ok := addChecked(s.Quantity, quantity)
+	if !ok || newQuantity > MaxQuantity {
+		return s, 0, fmt.Errorf("%w: %d on hand and %d more is over %d", ErrQuantityLimit, s.Quantity, quantity, MaxQuantity)
+	}
+	newValue, ok := addChecked(s.Value, cost)
+	if !ok || newValue > MaxValue {
+		return s, 0, fmt.Errorf("%w: %d on hand and %d more is over %d", ErrValueLimit, s.Value, cost, MaxValue)
+	}
+
+	return Stock{Quantity: newQuantity, Value: newValue}, cost, nil
 }
 
 // Average is step 8: the cost of one unit on hand, V divided by Q, in minor

@@ -434,3 +434,190 @@
   </div>
 </article>
 {{end}}
+
+{{/* waste-receipt is a waste's receipt, given a wasteReceipt. On screen it is
+     the waste's page in the document design: its heading with the status, the
+     notice of a void, the note, the lines with their cost and the total cost.
+     A waste shows its cost. The paper print is an internal sheet, a second
+     copy hidden on screen, which the print stylesheet lays out as a sale's
+     receipt: the brand, the number and the date, the note, the lines and the
+     total cost, with no party, reference or footer. A past version says
+     "Version N" and offers only Print. */}}
+{{define "waste-receipt"}}
+{{with .Waste}}
+<article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Waste {{$.Number}}">
+  <div class="card-body gap-6 p-4 sm:p-6">
+    <div class="no-print flex flex-col gap-6">
+      {{template "doc-header" $.Header}}
+      {{if not .VoidedAt.IsZero}}{{template "doc-banner-voided" $.Banner}}{{end}}
+      {{template "doc-notes" $.Notes}}
+      {{template "doc-lines" $.DocLines}}
+      {{template "doc-summary" $.Summary}}
+      {{if $.IsLive}}
+      {{if .VoidedAt.IsZero}}
+      <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
+        <div class="modal-box whitespace-normal text-left">
+          <h3 id="confirm-void-title" class="text-lg font-bold">Void waste {{$.Number}}</h3>
+          <p class="py-4 break-words">Its goods go back in stock, and later documents of those items are recalculated. A voided waste can't be edited.</p>
+          <div class="modal-action">
+            <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
+            <form method="post" action="/waste/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+      </dialog>
+      {{else}}
+      <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
+        <div class="modal-box whitespace-normal text-left">
+          <h3 id="confirm-restore-title" class="text-lg font-bold">Restore waste {{$.Number}}</h3>
+          <p class="py-4 break-words">Its goods leave stock again, and later documents of those items are recalculated.</p>
+          <div class="modal-action">
+            <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
+            <form method="post" action="/waste/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+      </dialog>
+      {{end}}
+      {{end}}
+    </div>
+
+    <div class="hidden print:block">
+    <header class="receipt-head text-center">
+      <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
+      <div class="receipt-title">
+        <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Waste </span>{{$.Number}}</p>
+        {{with $.Version}}<p class="text-sm">Version {{.}}</p>{{end}}
+        {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="font-semibold">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
+      </div>
+    </header>
+
+    <dl class="receipt-meta grid grid-cols-1 gap-y-2 text-sm">
+      <div class="flex justify-between gap-4"><dt class="opacity-60">Date</dt><dd class="text-right"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></dd></div>
+      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-wrap"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
+    </dl>
+
+    <div class="overflow-x-auto">
+      <table class="receipt-lines table" role="table">
+        <thead class="bg-base-200/60 text-xs uppercase tracking-wide" role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">SKU</th>
+            <th role="columnheader">Name</th>
+            <th role="columnheader" class="text-right">Quantity</th>
+            <th role="columnheader" class="text-right">Cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {{range $.Lines}}
+          <tr role="row">
+            <td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemSKU}}</bdi></td>
+            <td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.ItemName}}</bdi></td>
+            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Quantity}}{{template "unit" .ItemUnit}}</td>
+            <td role="cell" class="line-cost text-right tabular-nums">{{template "price" ($.Cost .)}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+        <tfoot role="rowgroup">
+          <tr role="row" class="receipt-total font-semibold">
+            <th role="rowheader" colspan="3" class="text-right">Total cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+            <td role="cell" class="text-right tabular-nums">{{template "price" $.Total}}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    </div>
+  </div>
+</article>
+{{end}}
+{{end}}
+
+{{/* stocktake-receipt is a stocktake's receipt, given a stocktakeReceipt. On
+     screen it is the stocktake's page in the document design: its heading with
+     the status, the notice of a void, the note and the lines with what was
+     expected, counted and changed. A stocktake shows no cost anywhere. The
+     paper print is an internal sheet, a second copy hidden on screen, which
+     the print stylesheet lays out as a sale's receipt: the brand, the number
+     and the date, the note and the lines, with no party, reference, total or
+     footer. A past version says "Version N" and offers only Print. */}}
+{{define "stocktake-receipt"}}
+{{with .Stocktake}}
+<article class="receipt card bg-base-100 border border-base-300 shadow-sm" aria-label="Stocktake {{$.Number}}">
+  <div class="card-body gap-6 p-4 sm:p-6">
+    <div class="no-print flex flex-col gap-6">
+      {{template "doc-header" $.Header}}
+      {{if not .VoidedAt.IsZero}}{{template "doc-banner-voided" $.Banner}}{{end}}
+      {{template "doc-notes" $.Notes}}
+      {{template "doc-lines" $.DocLines}}
+      {{if $.IsLive}}
+      {{if .VoidedAt.IsZero}}
+      <dialog id="confirm-void" class="modal" aria-labelledby="confirm-void-title">
+        <div class="modal-box whitespace-normal text-left">
+          <h3 id="confirm-void-title" class="text-lg font-bold">Void stocktake {{$.Number}}</h3>
+          <p class="py-4 break-words">Its change in stock is taken back, and later documents of those items are recalculated. A voided stocktake can't be edited.</p>
+          <div class="modal-action">
+            <button type="button" command="close" commandfor="confirm-void" class="btn btn-sm">Cancel</button>
+            <form method="post" action="/stocktakes/{{.ID}}/void"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+      </dialog>
+      {{else}}
+      <dialog id="confirm-restore" class="modal" aria-labelledby="confirm-restore-title">
+        <div class="modal-box whitespace-normal text-left">
+          <h3 id="confirm-restore-title" class="text-lg font-bold">Restore stocktake {{$.Number}}</h3>
+          <p class="py-4 break-words">Its change in stock is applied again, and later documents of those items are recalculated.</p>
+          <div class="modal-action">
+            <button type="button" command="close" commandfor="confirm-restore" class="btn btn-sm">Cancel</button>
+            <form method="post" action="/stocktakes/{{.ID}}/restore"><input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+      </dialog>
+      {{end}}
+      {{end}}
+    </div>
+
+    <div class="hidden print:block">
+    <header class="receipt-head text-center">
+      <h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>
+      <div class="receipt-title">
+        <p class="receipt-number text-lg font-semibold"><span class="sr-only print:not-sr-only">Stocktake </span>{{$.Number}}</p>
+        {{with $.Version}}<p class="text-sm">Version {{.}}</p>{{end}}
+        {{if not .VoidedAt.IsZero}}<p class="receipt-voided"><span class="font-semibold">Voided</span> <time datetime="{{rfc3339 .VoidedAt}}">{{when .VoidedAt}}</time></p>{{end}}
+      </div>
+    </header>
+
+    <dl class="receipt-meta grid grid-cols-1 gap-y-2 text-sm">
+      <div class="flex justify-between gap-4"><dt class="opacity-60">Date</dt><dd class="text-right"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></dd></div>
+      {{with .Note}}<div class="receipt-note flex justify-between gap-4"><dt class="opacity-60">Note</dt><dd class="text-right wrap-anywhere min-w-0 whitespace-pre-wrap"><bdi dir="auto">{{.}}</bdi></dd></div>{{end}}
+    </dl>
+
+    <div class="overflow-x-auto">
+      <table class="receipt-lines table" role="table">
+        <thead class="bg-base-200/60 text-xs uppercase tracking-wide" role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">SKU</th>
+            <th role="columnheader">Name</th>
+            <th role="columnheader" class="text-right">Expected</th>
+            <th role="columnheader" class="text-right">Counted</th>
+            <th role="columnheader" class="text-right">Change</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {{range $.Lines}}
+          <tr role="row">
+            <td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.SKU}}</bdi></td>
+            <td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere"><bdi dir="auto">{{.Name}}</bdi></td>
+            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Expected}}{{template "unit" .Unit}}</td>
+            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{.Counted}}{{template "unit" .Unit}}</td>
+            <td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">{{$.Change .}}{{template "unit" .Unit}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    </div>
+  </div>
+</article>
+{{end}}
+{{end}}

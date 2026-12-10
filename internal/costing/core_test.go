@@ -297,6 +297,43 @@ func TestAddRefunded(t *testing.T) {
 	}
 }
 
+func TestAddAtAverage(t *testing.T) {
+	tests := []struct {
+		name     string
+		stock    Stock
+		quantity int64
+		want     Stock
+		wantCost int64
+		wantErr  error
+	}{
+		{name: "one unit at an even average", stock: Stock{Quantity: 8, Value: 40}, quantity: 1, want: Stock{Quantity: 9, Value: 45}, wantCost: 5},
+		{name: "rounding 6.67 up to 7", stock: Stock{Quantity: 3, Value: 10}, quantity: 2, want: Stock{Quantity: 5, Value: 17}, wantCost: 7},
+		{name: "no value on hand costs 0", stock: Stock{Quantity: 5, Value: 0}, quantity: 3, want: Stock{Quantity: 8, Value: 0}, wantCost: 0},
+		{name: "no stock has no average", stock: Stock{}, quantity: 1, wantErr: ErrNoAverage},
+		{name: "a quantity of 0", stock: Stock{Quantity: 5, Value: 10}, quantity: 0, wantErr: ErrInvalidQuantity},
+		{name: "a negative value on hand", stock: Stock{Quantity: 5, Value: -1}, quantity: 1, wantErr: ErrInvalidValue},
+		{name: "quantity exactly at the limit", stock: Stock{Quantity: MaxQuantity - 1, Value: 0}, quantity: 1, want: Stock{Quantity: MaxQuantity, Value: 0}},
+		{name: "quantity one past the limit", stock: Stock{Quantity: MaxQuantity, Value: 0}, quantity: 1, wantErr: ErrQuantityLimit},
+		{name: "value exactly at the limit", stock: Stock{Quantity: 3, Value: 6_755_399_441_055_743}, quantity: 1, want: Stock{Quantity: 4, Value: MaxValue}, wantCost: 2_251_799_813_685_248},
+		{name: "value one past the limit", stock: Stock{Quantity: 1, Value: MaxValue}, quantity: 1, wantErr: ErrValueLimit},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, cost, err := AddAtAverage(tt.stock, tt.quantity)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("AddAtAverage(%+v, %d) error = %v; want %v", tt.stock, tt.quantity, err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				// A refusal hands the stock back as it was.
+				tt.want = tt.stock
+			}
+			if got != tt.want || cost != tt.wantCost {
+				t.Errorf("AddAtAverage(%+v, %d) = %+v, %d; want %+v, %d", tt.stock, tt.quantity, got, cost, tt.want, tt.wantCost)
+			}
+		})
+	}
+}
+
 func TestAverage(t *testing.T) {
 	tests := []struct {
 		name   string

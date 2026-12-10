@@ -1,13 +1,14 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{end}}
 {{define "content"}}
-{{/* The confirmation step of a change to a purchase or a sale that re-costs later
-     sales or voids or restores refunds or returns with it: an edit, a void, a
+{{/* The confirmation step of a change to a purchase, a sale, a waste or a stocktake that re-costs later
+     sales, wastes or stocktakes, or voids or restores refunds or returns with it: an edit, a void, a
      restore, a new refund or a new return. It names the document, warns what
      the change does in order, lists the refunds or returns that go with it,
      the sales it re-costs (each with its cost now and after, a page at a time)
      and the average cost of each item whose stock it changes ("none" with no
-     stock). This is the only page that shows a sale's cost.
+     stock). Wastes re-costed show their cost as sales do, stocktakes only
+     their number and date. This is the only page that shows these costs.
 
      Everything is one form holding, hidden, the form the change was asked
      with. Its buttons send that form again, each adding its own name: page
@@ -22,8 +23,10 @@
 {{template "doc-header" .Header}}
 {{template "doc-banner-recost" .Banner}}
 {{if .RelatedRows}}{{template "doc-related" .Related}}{{end}}
-{{if .AllSales}}{{template "confirm-sales" .SalesTable}}
-{{template "confirm-items" .ItemsTable}}{{end}}
+{{if .Recosted}}{{if .AllSales}}{{template "confirm-sales" .SalesTable}}
+{{end}}{{if .Wastes}}{{template "confirm-wastes" .WastesTable}}
+{{end}}{{if .Stocktakes}}{{template "confirm-stocktakes" .StocktakesTable}}
+{{end}}{{template "confirm-items" .ItemsTable}}{{end}}
 {{template "confirm-bar" .Bar}}
 </div></form>
 </div>

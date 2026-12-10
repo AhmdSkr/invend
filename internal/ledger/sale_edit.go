@@ -305,7 +305,7 @@ func planSaleChanges(ctx context.Context, tx *sql.Tx, saleID int64, byItem map[i
 		}
 		others := []recost{}
 		for _, r := range p.Recosts {
-			if r.SaleID == saleID {
+			if r.Kind == kindSale && r.DocumentID == saleID {
 				costs[r.LineNo] = r.New
 				continue
 			}

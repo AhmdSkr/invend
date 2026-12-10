@@ -595,6 +595,14 @@ func (s *site) answerLookup(w http.ResponseWriter, r *http.Request, restock func
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusNotFound, Detail: lookupNoSKU})
 	case errors.Is(err, ledger.ErrNoSale):
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusNotFound, Detail: noSuchPage})
+	case errors.Is(err, ledger.ErrNoWaste):
+		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusNotFound, Detail: noSuchPage})
+	case errors.Is(err, ledger.ErrWasteVoided):
+		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusConflict, Detail: wasteVoidedEdit})
+	case errors.Is(err, ledger.ErrNoStocktake):
+		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusNotFound, Detail: noSuchPage})
+	case errors.Is(err, ledger.ErrStocktakeVoided):
+		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusConflict, Detail: stocktakeVoidedEdit})
 	case errors.Is(err, ledger.ErrSaleVoided):
 		jsonproblem.Write(w, &jsonproblem.Problem{Status: http.StatusConflict, Detail: saleVoidedEdit})
 	case err != nil:

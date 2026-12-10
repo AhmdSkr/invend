@@ -240,6 +240,83 @@ var samplePages = []struct {
 	{name: "sales, none yet", page: salesPage{
 		viewer: viewer{Username: "root", IsRoot: true}, Pager: pager{Table: "sales", Page: 1, Last: 1},
 	}, want: []string{"No sales yet."}},
+	{name: "waste", page: wastesPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},
+		Rows: []ledger.WasteRow{
+			{ID: 7, Note: hostile + "\nsecond", Lines: 3, TotalCost: 123456789, MadeByID: 2, MadeByName: hostile, CreatedAt: signedIn},
+			{ID: 6, Note: "Gone", Lines: 1, TotalCost: 500, CreatedAt: signedIn, VoidedAt: signedIn},
+		},
+		Pager:  pager{Table: "waste", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+		Filter: purchaseFilter{Q: hostile, Item: hostile, From: "2026-03-01", MadeBy: 2, IncludeVoided: true},
+		Users:  []choice{{Value: "", Label: "Anyone"}, {Value: "2", Label: hostile}},
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		`href="/waste"`, "menu-active", "Waste · Invend", `id="table-waste"`, `name="q"`, `href="/waste/7"`, ">#0007</a>",
+		"<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89", `line-through`, `>Voided</span>`, "Cost (USD)",
+		`hx-get="/waste"`, `<div id="waste-toasts">`, toastStack, "Showing 1–2 of 2",
+	}},
+	{name: "waste, none yet", page: wastesPage{
+		viewer: viewer{Username: "root", IsRoot: true}, Pager: pager{Table: "waste", Page: 1, Last: 1},
+	}, want: []string{"No waste yet.", `href="/waste/new"`}},
+	{name: "new waste", page: wasteFormPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		Note:   hostile,
+		Lines: []cartLine{
+			{ItemText: "4", Quantity: "3", SKU: hostile, Name: hostile, Unit: hostile, OnHand: 2, IsKnown: true, Reason: []messagePart{{Text: hostile}}},
+			{ItemText: hostile, Quantity: "1"},
+		},
+		Reasons: map[string]string{"note": hostile, "lines": hostile},
+		Key:     hostile,
+		Toasts:  []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"New waste · Invend", `href="/waste"`, "menu-active", `action="/waste/new"`, `data-waste-form`, `data-lookup-url="/waste/new/lookup"`,
+		`aria-describedby="note-error"`, `id="cart-error"`, `name="line_item[]" value="4"`, `data-stock-quantity="2"`, `data-line-stock`,
+		`data-line-reason`, `Unknown item <bdi dir="auto">&#34;&gt;&lt;script&gt;`, `<template id="cart-line-template">`, toastStack,
+	}},
+	{name: "stocktakes", page: stocktakesPage{
+		viewer: viewer{Username: hostile},
+		Rows: []ledger.StocktakeRow{
+			{ID: 7, Note: hostile + "\nsecond", Lines: 3, MadeByID: 2, MadeByName: hostile, CreatedAt: signedIn},
+			{ID: 6, Note: "Gone", Lines: 1, CreatedAt: signedIn, VoidedAt: signedIn},
+		},
+		Pager:  pager{Table: "stocktakes", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+		Filter: purchaseFilter{Q: hostile, Item: hostile, From: "2026-03-01", MadeBy: 2, IncludeVoided: true},
+		Users:  []choice{{Value: "", Label: "Anyone"}, {Value: "2", Label: hostile}},
+		Toasts: []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		`href="/stocktakes"`, "menu-active", "Stocktakes · Invend", `id="table-stocktakes"`, `name="q"`, `href="/stocktakes/7"`, ">#0007</a>",
+		"<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", `line-through`, `>Voided</span>`,
+		`hx-get="/stocktakes"`, `<div id="stocktake-toasts">`, toastStack, "Showing 1–2 of 2",
+	}},
+	{name: "stocktakes, none yet", page: stocktakesPage{
+		viewer: viewer{Username: "root", IsRoot: true}, Pager: pager{Table: "stocktakes", Page: 1, Last: 1},
+	}, want: []string{"No stocktakes yet.", `href="/stocktakes/new"`}},
+	{name: "new stocktake", page: stocktakeFormPage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		Note:   hostile,
+		Lines: []stocktakeLine{
+			{
+				cartLine: cartLine{
+					ItemText: "4", SKU: hostile, Name: hostile, Unit: hostile, IsKnown: true, Cost: "1.50",
+					Reason: []messagePart{{Text: hostile}},
+				},
+				Expected: "2", Counted: "5",
+			},
+			{cartLine: cartLine{ItemText: hostile}, Expected: hostile, Counted: hostile},
+		},
+		Reasons: map[string]string{"note": hostile, "lines": hostile},
+		Key:     hostile,
+		Toasts:  []toast{{Text: hostile, IsError: true}},
+	}, want: []string{
+		"New stocktake · Invend", `href="/stocktakes"`, "menu-active", `action="/stocktakes/new"`, `data-stocktake-form`,
+		`data-lookup-url="/stocktakes/new/lookup"`, `aria-describedby="note-error"`, `id="cart-error"`, `name="line_item[]" value="4"`,
+		`name="line_expected[]" value="2"`, `name="line_counted[]" value="5"`, `name="line_cost[]" value="1.50"`, `data-line-change`,
+		`data-cost-box`, `data-line-reason`, `Unknown item <bdi dir="auto">&#34;&gt;&lt;script&gt;`,
+		`<template id="cart-line-template">`, toastStack,
+	}},
 	{name: "sale", page: salePage{
 		viewer: viewer{Username: hostile},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
@@ -255,6 +332,198 @@ var samplePages = []struct {
 		`<span class="sr-only print:not-sr-only">Sale </span>#0007</p>`, `aria-label="Sale #0007"`, "<li>Sale #0007</li>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;",
 		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", `datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5"><span class="block size-4 shrink-0"><svg `,
 		`<link rel="stylesheet" media="print" href="/static/receipt-print.`,
+	}},
+	{name: "waste page", page: wastePage{
+		viewer: viewer{Username: hostile},
+		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		Waste: ledger.Waste{
+			ID: 7, Note: hostile, MadeByID: 2, MadeByName: hostile, CreatedAt: signedIn, TotalCost: 3000,
+			Lines: []ledger.WasteLine{
+				{LineNo: 1, ItemID: 4, ItemSKU: hostile, ItemName: hostile, ItemUnit: hostile, Quantity: 3, LineCost: 3000},
+				{LineNo: 2, ItemID: 5, ItemSKU: "GONE", ItemName: "Removed line", Quantity: 1, LineCost: 100, RemovedAt: signedIn},
+			},
+		},
+	}, want: []string{
+		`href="/waste"`, "menu-active", "Waste #0007 · Invend", `<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
+		`<span class="sr-only print:not-sr-only">Waste </span>#0007</p>`, `aria-label="Waste #0007"`, "<li>Waste #0007</li>",
+		"<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", "<bdi>$</bdi>&nbsp;30.00", "Total cost (USD)", `href="/waste/7/history"`,
+		`datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" hidden`, `<link rel="stylesheet" media="print" href="/static/receipt-print.`,
+	}},
+	{name: "waste page voided", page: wastePage{
+		viewer: viewer{Username: "root"}, Is58: true,
+		Waste: ledger.Waste{ID: 8, CreatedAt: signedIn, VoidedAt: signedIn, VoidedByName: "Sam"},
+	}, want: []string{"Voided", "This waste is voided.", " by Sam.", `href="/static/receipt-print-58.`}},
+	{name: "waste page with a refusal", page: wastePage{
+		viewer: viewer{Username: "root"},
+		Waste:  ledger.Waste{ID: 7, Version: 3, CreatedAt: signedIn},
+		Toasts: []toast{{Text: wasteNotVoided, Parts: []messagePart{{Text: " " + hostile + ": stock would fall to −2 pcs on "}, {At: signedIn}, {Text: "."}}, IsError: true}},
+	}, want: []string{
+		`<a href="/waste/7/edit" class="btn btn-sm">Edit</a>`, `command="show-modal" commandfor="confirm-void"`, `action="/waste/7/void"`,
+		`<input type="hidden" name="version" value="3">`, "<title>Waste #0007", "Void waste #0007", "&#34;&gt;&lt;script&gt;", toastStack,
+	}},
+	{name: "waste page voided with restore", page: wastePage{
+		viewer: viewer{Username: "root"},
+		Waste:  ledger.Waste{ID: 8, Version: 4, CreatedAt: signedIn, VoidedAt: signedIn},
+	}, want: []string{
+		`command="show-modal" commandfor="confirm-restore"`, `action="/waste/8/restore"`, "Restore waste #0008", `href="/waste/8/history"`,
+	}},
+	{name: "edit waste", page: wasteEditPage{
+		wasteFormPage: wasteFormPage{
+			viewer: viewer{Username: hostile},
+			prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+			Note:   hostile,
+			Lines: []cartLine{
+				{ItemText: "4", Quantity: "3", SKU: hostile, Name: hostile, Unit: hostile, OnHand: 7, IsKnown: true, IsUpTo: true, Reason: []messagePart{{Text: hostile}}},
+			},
+			Toasts: []toast{{Text: hostile, IsError: true}},
+		},
+		WasteID: 7, Version: 3,
+	}, want: []string{
+		"Edit waste #0007 · Invend", `action="/waste/7/edit"`, `data-waste-form`, `name="version" value="3"`, `href="/waste/7">Waste #0007</a>`,
+		`data-submit>Save changes`, `href="/waste/7" class="btn btn-ghost w-full">Cancel`, `data-up-to`, `data-lookup-url="/waste/7/edit/lookup"`,
+		`Most you can waste: 7&nbsp;`, "&gt;&lt;script&gt;", toastStack,
+	}},
+	{name: "waste edit to confirm", page: purchaseConfirmPage{
+		viewer:  viewer{Username: hostile},
+		prices:  prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		WasteID: 7, Action: "/waste/7/edit",
+		Sent:       []sentField{{Name: "note", Value: hostile}, {Name: "version", Value: "3"}},
+		Sales:      []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2229}},
+		Wastes:     []ledger.PreviewWaste{{WasteID: 9, At: signedIn, Old: 1000, New: 1150}},
+		Stocktakes: []ledger.PreviewStocktake{{StocktakeID: 5, At: signedIn}},
+		Items: []ledger.PreviewItem{
+			{ItemID: 4, SKU: hostile, Name: hostile, Now: costing.Stock{Quantity: 2, Value: 2229}, After: costing.Stock{}},
+		},
+		AllSales: 1, Page: 1, Pages: 1,
+	}, want: []string{
+		"Edit waste #0007 · Invend", `action="/waste/7/edit"`, `<input type="hidden" name="note" value="&#34;&gt;&lt;script&gt;`,
+		`<li><a href="/waste">Waste</a></li>`, `<li><a href="/waste/7">Waste #0007</a></li>`, "<li>Edit</li>",
+		" re-costs 1 later sale, 1 later waste and 1 later stocktake.",
+		`href="/waste/9" class="link">Waste&nbsp;#0009</a>`, "&nbsp;10.00</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;11.50</span>",
+		"Stocktake&nbsp;#0005", `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
+	}},
+	{name: "waste version", page: documentVersionPage{
+		viewer: viewer{Username: hostile},
+		Doc:    document{documentKind: wasteDocs, ID: 7},
+		Number: 2, Latest: 3,
+		Row: documentRow{
+			feedRow: feedRow{
+				Key: "v2", At: signedIn, Kind: feedKindVersion, ChangesFrom: 1,
+				Verb: []sentencePart{{Text: "Re-cost by the edit of "}, {Text: "Purchase #0002", Href: "/purchases/2/history/2"}},
+			},
+			Lines: []lineChangeRow{{
+				Title: "Changed", SKU: "LMP", Name: hostile, CostChanged: true,
+				Fields: []fieldChange{{Label: "Cost", Kind: changeInline, Old: "$10.00", New: "$12.00"}},
+			}},
+		},
+		PrevHref: "/waste/7/history/1", NextHref: "/waste/7/history/3", HistoryHref: "/waste/7/history#v2",
+		Waste: &wasteReceipt{
+			prices:  prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+			Waste:   ledger.Waste{ID: 7, Note: hostile, CreatedAt: signedIn, TotalCost: 1200},
+			Version: 2,
+			lines:   []ledger.WasteLine{{LineNo: 1, ItemSKU: "LMP", ItemName: hostile, Quantity: 2, LineCost: 1200}},
+		},
+	}, want: []string{
+		"v2 of waste #0007 · Invend", `href="/waste"`, "menu-active", `<a href="/waste/7/history">History</a>`, "version 2 of 3",
+		`<p class="text-sm">Version 2</p>`, "Cost re-calculated", "$12.00", `rel="prev"`, `rel="next"`, "<bdi>$</bdi>&nbsp;12.00",
+	}},
+	{name: "stocktake page", page: stocktakePage{
+		viewer: viewer{Username: hostile},
+		Stocktake: ledger.Stocktake{
+			ID: 7, Note: hostile, MadeByID: 2, MadeByName: hostile, CreatedAt: signedIn,
+			Lines: []ledger.StocktakeLine{
+				{LineNo: 1, ItemID: 4, SKU: hostile, Name: hostile, Unit: hostile, Expected: 5, Counted: 8, Change: 3},
+				{LineNo: 2, ItemID: 5, SKU: "GONE", Name: "Removed line", Expected: 1, Counted: 1, RemovedAt: signedIn},
+			},
+		},
+	}, want: []string{
+		`href="/stocktakes"`, "menu-active", "Stocktake #0007 · Invend",
+		`<h2 class="receipt-brand hidden print:block text-2xl font-bold">Invend</h2>`,
+		`<span class="sr-only print:not-sr-only">Stocktake </span>#0007</p>`, `aria-label="Stocktake #0007"`,
+		"<li>Stocktake #0007</li>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", ">Expected</th>", ">Counted</th>", ">Change</th>", "&#43;3",
+		`href="/stocktakes/7/history"`, `datetime="2026-03-01T09:30:00Z"`, `id="receipt-print" hidden`,
+		`<link rel="stylesheet" media="print" href="/static/receipt-print.`,
+	}},
+	{name: "stocktake page voided", page: stocktakePage{
+		viewer: viewer{Username: "root"}, Is58: true,
+		Stocktake: ledger.Stocktake{ID: 8, CreatedAt: signedIn, VoidedAt: signedIn, VoidedByName: "Sam"},
+	}, want: []string{"Voided", "This stocktake is voided.", " by Sam.", `href="/static/receipt-print-58.`}},
+	{name: "stocktake page with a refusal", page: stocktakePage{
+		viewer:    viewer{Username: "root"},
+		Stocktake: ledger.Stocktake{ID: 7, Version: 3, CreatedAt: signedIn},
+		Toasts: []toast{{
+			Text:    stocktakeNotVoided,
+			Parts:   []messagePart{{Text: " " + hostile + ": stock would fall to −2 pcs on "}, {At: signedIn}, {Text: "."}},
+			IsError: true,
+		}},
+	}, want: []string{
+		`<a href="/stocktakes/7/edit" class="btn btn-sm">Edit</a>`, `command="show-modal" commandfor="confirm-void"`,
+		`action="/stocktakes/7/void"`, `<input type="hidden" name="version" value="3">`, "Void stocktake #0007",
+		"Its change in stock is taken back", "&#34;&gt;&lt;script&gt;", toastStack,
+	}},
+	{name: "stocktake page voided with restore", page: stocktakePage{
+		viewer:    viewer{Username: "root"},
+		Stocktake: ledger.Stocktake{ID: 8, Version: 4, CreatedAt: signedIn, VoidedAt: signedIn},
+	}, want: []string{
+		`command="show-modal" commandfor="confirm-restore"`, `action="/stocktakes/8/restore"`, "Restore stocktake #0008",
+		"Its change in stock is applied again", `href="/stocktakes/8/history"`,
+	}},
+	{name: "edit stocktake", page: stocktakeEditPage{
+		stocktakeFormPage: stocktakeFormPage{
+			viewer: viewer{Username: hostile},
+			prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+			Note:   hostile,
+			Lines: []stocktakeLine{{
+				cartLine: cartLine{ItemText: "4", SKU: hostile, Name: hostile, Unit: hostile, IsKnown: true, Cost: "1.50"},
+				Expected: "2", Counted: "5",
+			}},
+			Toasts: []toast{{Text: hostile, IsError: true}},
+		},
+		StocktakeID: 7, Version: 3,
+	}, want: []string{
+		"Edit stocktake #0007 · Invend", `action="/stocktakes/7/edit"`, `data-stocktake-form`, `name="version" value="3"`,
+		`href="/stocktakes/7">Stocktake #0007</a>`, `data-submit>Save changes`, `href="/stocktakes/7" class="btn btn-ghost w-full">Cancel`,
+		`data-lookup-url="/stocktakes/7/edit/lookup"`, `name="line_cost[]" value="1.50"`, "&gt;&lt;script&gt;", toastStack,
+	}},
+	{name: "stocktake edit to confirm", page: purchaseConfirmPage{
+		viewer:      viewer{Username: hostile},
+		prices:      prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		StocktakeID: 7, Action: "/stocktakes/7/edit",
+		Sent:       []sentField{{Name: "note", Value: hostile}, {Name: "version", Value: "3"}},
+		Sales:      []ledger.PreviewSale{{SaleID: 3, At: signedIn, Old: 2114, New: 2229}},
+		Wastes:     []ledger.PreviewWaste{{WasteID: 9, At: signedIn, Old: 1000, New: 1150}},
+		Stocktakes: []ledger.PreviewStocktake{{StocktakeID: 5, At: signedIn}},
+		AllSales:   1, Page: 1, Pages: 1,
+	}, want: []string{
+		"Edit stocktake #0007 · Invend", `action="/stocktakes/7/edit"`, `<input type="hidden" name="note" value="&#34;&gt;&lt;script&gt;`,
+		`<li><a href="/stocktakes">Stocktakes</a></li>`, `<li><a href="/stocktakes/7">Stocktake #0007</a></li>`, "<li>Edit</li>",
+		`href="/stocktakes/5" class="link">Stocktake&nbsp;#0005</a>`,
+	}},
+	{name: "stocktake version", page: documentVersionPage{
+		viewer: viewer{Username: hostile},
+		Doc:    document{documentKind: stocktakeDocs, ID: 7},
+		Number: 2, Latest: 3,
+		Row: documentRow{
+			feedRow: feedRow{
+				Key: "v2", At: signedIn, Kind: feedKindVersion, ChangesFrom: 1,
+				Verb: []sentencePart{{Text: "Re-cost by the edit of "}, {Text: "Purchase #0002", Href: "/purchases/2/history/2"}},
+			},
+			CostRecalculated: true,
+			Lines: []lineChangeRow{{
+				Title: "Changed", SKU: "LMP", Name: hostile, Context: "Expected 5", UnitCostChanged: true,
+				Fields: []fieldChange{{Label: "Counted", Kind: changeInline, Old: "6", New: "8"}},
+			}},
+		},
+		PrevHref: "/stocktakes/7/history/1", NextHref: "/stocktakes/7/history/3", HistoryHref: "/stocktakes/7/history#v2",
+		Stocktake: &stocktakeReceipt{
+			Stocktake: ledger.Stocktake{ID: 7, Note: hostile, CreatedAt: signedIn},
+			Version:   2,
+			lines:     []ledger.StocktakeLine{{LineNo: 1, SKU: "LMP", Name: hostile, Expected: 5, Counted: 8, Change: 3}},
+		},
+	}, want: []string{
+		"v2 of stocktake #0007 · Invend", `href="/stocktakes"`, "menu-active", `<a href="/stocktakes/7/history">History</a>`,
+		"version 2 of 3", `<p class="text-sm">Version 2</p>`, "Cost re-calculated", "Unit cost changed", "Expected 5", `rel="prev"`,
+		`rel="next"`,
 	}},
 	{name: "sale voided", page: salePage{
 		viewer: viewer{Username: "root"}, Is58: true,
@@ -483,6 +752,40 @@ var samplePages = []struct {
 		`id="table-history"`, `<li id="v2"`, `<span class="font-semibold">Edited</span> by `, `<bdi dir="auto">&#34;&gt;&lt;script&gt;`, ">Session</span>",
 		`<span class="font-medium">Voided</span> <time datetime="2026-03-01T09:30:00Z"`, "Changes from v1",
 		`href="/purchases/7/history/2" class="link link-hover shrink-0 whitespace-nowrap text-sm">View version`,
+	}},
+	{name: "waste history", page: documentHistoryPage{
+		viewer: viewer{Username: "root", IsRoot: true},
+		Doc:    document{documentKind: wasteDocs, ID: 7},
+		Latest: 2,
+		Rows: []documentRow{{
+			feedRow: feedRow{
+				Key: "v2", At: signedIn, Kind: feedKindVersion, ViewHref: "/waste/7/history/2",
+				VersionTile: &versionTile{Version: 2, Anchor: "v2", Href: "/waste/7/history/2", Tone: toneEdit},
+				Verb:        []sentencePart{{Text: "Edited by "}, {Text: "root"}}, Via: "Session", ShowVia: true,
+			},
+			VoidedAt: signedIn,
+		}},
+		Pager: pager{Table: "history", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+	}, want: []string{
+		"History of waste #0007 · Invend", `href="/waste"`, `<li><a href="/waste/7">Waste #0007</a></li>`, "<li>History</li>",
+		`<li id="v2"`, `<span class="font-medium">Voided</span> <time datetime="2026-03-01T09:30:00Z"`, `data-time="clock"`,
+	}},
+	{name: "stocktake history", page: documentHistoryPage{
+		viewer: viewer{Username: "root", IsRoot: true},
+		Doc:    document{documentKind: stocktakeDocs, ID: 7},
+		Latest: 2,
+		Rows: []documentRow{{
+			feedRow: feedRow{
+				Key: "v2", At: signedIn, Kind: feedKindVersion, ViewHref: "/stocktakes/7/history/2",
+				VersionTile: &versionTile{Version: 2, Anchor: "v2", Href: "/stocktakes/7/history/2", Tone: toneEdit},
+				Verb:        []sentencePart{{Text: "Edited by "}, {Text: "root"}}, Via: "Session", ShowVia: true,
+			},
+			VoidedAt: signedIn,
+		}},
+		Pager: pager{Table: "history", Page: 1, Last: 1, Total: 2, From: 1, To: 2},
+	}, want: []string{
+		"History of stocktake #0007 · Invend", `href="/stocktakes"`, "<li>History</li>",
+		`<li id="v2"`, `<span class="font-medium">Voided</span> <time datetime="2026-03-01T09:30:00Z"`, `data-time="clock"`,
 	}},
 	{name: "sale version", page: documentVersionPage{
 		viewer: viewer{Username: hostile},
@@ -819,6 +1122,12 @@ var pageScripts = map[string][]string{
 	"purchase-form":        {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
 	"purchase-confirm":     {"htmx.min.js", "local-time.js"},
 	"sale-form":            {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
+	"waste-list":           {"htmx.min.js", "local-time.js"},
+	"waste-form":           {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
+	"stocktake":            {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
+	"stocktake-list":       {"htmx.min.js", "local-time.js"},
+	"stocktake-form":       {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js"},
+	"waste":                {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
 	"refund":               {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
 	"refund-form":          {"htmx.min.js"},
 	"purchase-return":      {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
@@ -830,31 +1139,39 @@ var pageScripts = map[string][]string{
 }
 
 var sampleScripts = map[string][]string{
-	"account with tokens":          {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js", "toast-close.js"},
-	"users":                        {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
-	"error, signed out":            {},
-	"new refund":                   {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"new return":                   {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"users with a new key":         {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
-	"currency":                     {"htmx.min.js", "toast-close.js"},
-	"items":                        {"htmx.min.js", "combobox.js", "toast-close.js"},
-	"item":                         {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
-	"item archived":                {"htmx.min.js", "local-time.js", "dialog-commands.js"},
-	"new item":                     {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
-	"edit item":                    {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
-	"audit filtered to nothing":    {"htmx.min.js", "local-time.js", "feed.js", "toast-close.js"},
-	"purchases":                    {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"sales":                        {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"new purchase":                 {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
-	"edit purchase":                {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
-	"edit purchase short of stock": {"htmx.min.js", "local-time.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
-	"purchase with a refusal":      {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
-	"purchase voided":              {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
-	"sale voided":                  {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
-	"sale with a refusal":          {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
-	"new sale":                     {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
-	"edit sale":                    {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
-	"edit sale short of stock":     {"htmx.min.js", "local-time.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"account with tokens":           {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js", "toast-close.js"},
+	"users":                         {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
+	"error, signed out":             {},
+	"new refund":                    {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"new return":                    {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"users with a new key":          {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
+	"currency":                      {"htmx.min.js", "toast-close.js"},
+	"items":                         {"htmx.min.js", "combobox.js", "toast-close.js"},
+	"item":                          {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
+	"item archived":                 {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"new item":                      {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
+	"edit item":                     {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
+	"audit filtered to nothing":     {"htmx.min.js", "local-time.js", "feed.js", "toast-close.js"},
+	"purchases":                     {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"sales":                         {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"new purchase":                  {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit purchase":                 {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit purchase short of stock":  {"htmx.min.js", "local-time.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"purchase with a refusal":       {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
+	"purchase voided":               {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
+	"sale voided":                   {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
+	"sale with a refusal":           {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
+	"new sale":                      {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"waste":                         {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"new waste":                     {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"stocktakes":                    {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"new stocktake":                 {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"waste page with a refusal":     {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
+	"stocktake page with a refusal": {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js", "toast-close.js"},
+	"edit stocktake":                {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit waste":                    {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit sale":                     {"htmx.min.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
+	"edit sale short of stock":      {"htmx.min.js", "local-time.js", "dialog-commands.js", "combobox.js", "cart.js", "toast-close.js"},
 }
 
 // eventHandler finds an on*= attribute, such as onclick, inside a tag.
@@ -1160,7 +1477,8 @@ func TestEveryPageTitleEndsWithInvend(t *testing.T) {
 var dotGridSamples = map[string]bool{
 	"users": true, "users with a new key": true, "user tokens": true, "currency": true, "currency not set": true,
 	"items": true, "items, none yet, no currency": true, "audit": true, "audit filtered to nothing": true,
-	"purchases": true, "purchases, none yet": true, "sales": true, "sales, none yet": true,
+	"purchases": true, "purchases, none yet": true, "sales": true, "sales, none yet": true, "waste": true, "waste, none yet": true,
+	"stocktakes": true, "stocktakes, none yet": true,
 }
 
 // A page opts into the dot grid by holding it, and the stylesheet then hides
