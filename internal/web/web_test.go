@@ -66,6 +66,7 @@ func newRoutes(t *testing.T, d *db.DB, check func(context.Context) error, logger
 }
 
 func TestHealthAnswers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		method     string
@@ -107,6 +108,7 @@ func TestHealthAnswers(t *testing.T) {
 }
 
 func TestHealthDoesNotRevealTheVersion(t *testing.T) {
+	t.Parallel()
 	ts := httptest.NewServer(newRoutes(t, nil, healthy, discard))
 	defer ts.Close()
 
@@ -141,6 +143,7 @@ func TestHealthDoesNotRevealTheVersion(t *testing.T) {
 }
 
 func TestOnlyRequestsOutsideHealthReachTheLog(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		method     string
@@ -195,6 +198,7 @@ func TestOnlyRequestsOutsideHealthReachTheLog(t *testing.T) {
 }
 
 func TestHealthReportsAFailedCheckWithoutTheCause(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -239,6 +243,7 @@ func TestHealthReportsAFailedCheckWithoutTheCause(t *testing.T) {
 }
 
 func TestHealthGivesTheCheckADeadline(t *testing.T) {
+	t.Parallel()
 	var deadline time.Time
 	var ok bool
 	check := func(ctx context.Context) error {
@@ -533,6 +538,7 @@ func wantRedirect(t *testing.T, rec *httptest.ResponseRecorder, to string) {
 }
 
 func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, token := s.setUp(t)
 	css, err := siteStatic.url("app.css")
@@ -573,6 +579,7 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 // The policy is pinned word for word, so loosening it takes a deliberate edit
 // here: scripts and their requests stay on this origin, and nothing is inline.
 func TestContentSecurityPolicy(t *testing.T) {
+	t.Parallel()
 	const want = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
 		"connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 	if contentSecurityPolicy != want {
@@ -584,6 +591,7 @@ func TestContentSecurityPolicy(t *testing.T) {
 }
 
 func TestCrossOriginPostsAreRefused(t *testing.T) {
+	t.Parallel()
 	fresh := newSite(t)
 	code := fresh.setupCode(t)
 	s := newSite(t)
@@ -646,6 +654,7 @@ func TestCrossOriginPostsAreRefused(t *testing.T) {
 }
 
 func TestOversizedBodiesAreRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	form := url.Values{"username": {strings.Repeat("a", maxBodyBytes)}, "key": {"x"}}
@@ -658,6 +667,7 @@ func TestOversizedBodiesAreRefused(t *testing.T) {
 }
 
 func TestUnknownPathsGetTheErrorPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, token := s.setUp(t)
 	tests := []struct {
@@ -685,6 +695,7 @@ func TestUnknownPathsGetTheErrorPage(t *testing.T) {
 // A path not in clean form is answered as an unknown page, never redirected,
 // so the answer doesn't show which of root's pages exist.
 func TestPathsNotInCleanFormGetTheErrorPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, clerkKey := s.addUser(t, root, "clerk")
@@ -717,6 +728,7 @@ func TestPathsNotInCleanFormGetTheErrorPage(t *testing.T) {
 // as a 405, naming the methods it does take: inside the layout when signed
 // in, on the standalone card when not.
 func TestWrongMethodsGetTheErrorPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, clerkKey := s.addUser(t, root, "clerk")
@@ -778,6 +790,7 @@ func TestWrongMethodsGetTheErrorPage(t *testing.T) {
 }
 
 func TestRequestLogNamesTheUserAndNoSecret(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)

@@ -44,6 +44,7 @@ func refundEditedAndVoided(t *testing.T) (*Refunds, int64) {
 }
 
 func TestRefundVersionsShowACreateAnEditAndAVoid(t *testing.T) {
+	t.Parallel()
 	r, id := refundEditedAndVoided(t)
 
 	got, total, err := r.Versions(t.Context(), id, 0, 10)
@@ -112,6 +113,7 @@ func TestRefundVersionsShowACreateAnEditAndAVoid(t *testing.T) {
 }
 
 func TestRefundVersionsPage(t *testing.T) {
+	t.Parallel()
 	r, id := refundEditedAndVoided(t)
 
 	t.Run("by offset", func(t *testing.T) {
@@ -135,6 +137,7 @@ func TestRefundVersionsPage(t *testing.T) {
 }
 
 func TestRefundVersionReadsAVersionAndTheOneBefore(t *testing.T) {
+	t.Parallel()
 	r, id := refundEditedAndVoided(t)
 
 	t.Run("a later version", func(t *testing.T) {
@@ -157,6 +160,7 @@ func TestRefundVersionReadsAVersionAndTheOneBefore(t *testing.T) {
 }
 
 func TestRefundVersionsOfAnUnknownRefundAreErrNoRefund(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 
@@ -178,6 +182,7 @@ func TestRefundVersionsOfAnUnknownRefundAreErrNoRefund(t *testing.T) {
 }
 
 func TestRefundVersionsNameTheSaleVoidAndRestoreBehindThem(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	r := NewRefunds(d)
@@ -243,6 +248,7 @@ func TestRefundVersionsNameTheSaleVoidAndRestoreBehindThem(t *testing.T) {
 }
 
 func TestARefundVersionCarriesNoCost(t *testing.T) {
+	t.Parallel()
 	r, id := refundEditedAndVoided(t)
 
 	got, _, err := r.Versions(t.Context(), id, 0, 10)

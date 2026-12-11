@@ -73,6 +73,7 @@ func rowIDs(t *testing.T, body string) []int64 {
 }
 
 func TestAuditIsNotFoundForOtherUsers(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	s.addSignIns(t, 1)
@@ -94,6 +95,7 @@ func TestAuditIsNotFoundForOtherUsers(t *testing.T) {
 }
 
 func TestTheSidebarOffersAuditOnlyToRoot(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -110,6 +112,7 @@ func TestTheSidebarOffersAuditOnlyToRoot(t *testing.T) {
 }
 
 func TestAuditPagesTwentyActionsNewestFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addSignIns(t, 25)
@@ -144,6 +147,7 @@ func TestAuditPagesTwentyActionsNewestFirst(t *testing.T) {
 }
 
 func TestAuditFilterKeepsItsParametersAcrossPages(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addSignIns(t, 25)
@@ -173,6 +177,7 @@ func TestAuditFilterKeepsItsParametersAcrossPages(t *testing.T) {
 }
 
 func TestAuditDropsAnUnreadableFilterWithAToast(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		query   string
@@ -206,6 +211,7 @@ func TestAuditDropsAnUnreadableFilterWithAToast(t *testing.T) {
 }
 
 func TestAuditShowsAnEmptyStateWithNoPager(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/audit?user=1&resource=items&resource_id=9999", nil, root).Body.String()
@@ -222,6 +228,7 @@ func TestAuditShowsAnEmptyStateWithNoPager(t *testing.T) {
 }
 
 func TestAuditAnswersHTMXWithTheListAlone(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addSignIns(t, 25)
@@ -244,6 +251,7 @@ func TestAuditAnswersHTMXWithTheListAlone(t *testing.T) {
 }
 
 func TestAuditShowsTheAddressToRootOnlyOnThisPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addSignIns(t, 1)
@@ -259,6 +267,7 @@ func TestAuditShowsTheAddressToRootOnlyOnThisPage(t *testing.T) {
 }
 
 func TestTheAuditPageCarriesNoInlineScriptOrStyle(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addSignIns(t, 3)
@@ -303,6 +312,7 @@ func (s *testSite) addItemEdit(t *testing.T, sku, name, description string, vers
 }
 
 func TestFeedCutsLongNamesToOneLineWithTheWholeNameInTheTitle(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	name := strings.Repeat("Heavy duty forged claw hammer ", 7)[:200]
@@ -326,6 +336,7 @@ func TestFeedCutsLongNamesToOneLineWithTheWholeNameInTheTitle(t *testing.T) {
 }
 
 func TestFeedIsolatesAndWrapsUserText(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	const arabic = "مطرقة حديد ثقيلة"
@@ -348,6 +359,7 @@ func TestFeedIsolatesAndWrapsUserText(t *testing.T) {
 }
 
 func TestAuditGroupsFortyEndedSessionsOnOneLine(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, _ := s.addUser(t, root, "clerk")
@@ -379,6 +391,7 @@ func TestAuditGroupsFortyEndedSessionsOnOneLine(t *testing.T) {
 }
 
 func TestAuditNamesASaleAndDrawsItsTile(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -398,6 +411,7 @@ func TestAuditNamesASaleAndDrawsItsTile(t *testing.T) {
 }
 
 func TestAuditLinksToAllEffectsOnlyPastTwenty(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		effects int
@@ -425,6 +439,7 @@ func TestAuditLinksToAllEffectsOnlyPastTwenty(t *testing.T) {
 }
 
 func TestTheAccountFeedHasNoLinkToAllEffects(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addDeactivation(t, root, "temp", 21)

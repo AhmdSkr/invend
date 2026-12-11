@@ -95,6 +95,7 @@ func (s *testSite) wantItemRefused(t *testing.T, rec *httptest.ResponseRecorder,
 }
 
 func TestTheItemsEntryIsInTheSidebarForEveryone(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -112,6 +113,7 @@ func TestTheItemsEntryIsInTheSidebarForEveryone(t *testing.T) {
 }
 
 func TestTheItemsListShowsItemsByNameAndPages(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	// SKUs run the other way from names, so ID order is not name order.
@@ -161,6 +163,7 @@ func TestTheItemsListShowsItemsByNameAndPages(t *testing.T) {
 }
 
 func TestTheItemsListSearchesAndFilters(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "PCT", Name: "50% off sign", Category: "Signs"})
@@ -202,6 +205,7 @@ func TestTheItemsListSearchesAndFilters(t *testing.T) {
 }
 
 func TestArchivedItemsAreListedOnlyWhenAskedFor(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp"})
@@ -226,6 +230,7 @@ func TestArchivedItemsAreListedOnlyWhenAskedFor(t *testing.T) {
 // are listed, and the results htmx fetches when the toggle changes bring the
 // matching choices out of band.
 func TestTheFilterOffersArchivedCategoriesWhenTheyAreListed(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp", Category: "Retired"})
@@ -267,6 +272,7 @@ func TestTheFilterOffersArchivedCategoriesWhenTheyAreListed(t *testing.T) {
 // was filtered by selected, "All categories" included, even a category no
 // longer offered, which then matches no listed item.
 func TestTheRefilledCategoryChoicesKeepThePick(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp", Category: "Lighting"})
@@ -313,6 +319,7 @@ func TestTheRefilledCategoryChoicesKeepThePick(t *testing.T) {
 // The badges row follows a live search: the results htmx fetches put it in
 // its place out of band while the list is filtered, and empty it when not.
 func TestTheFragmentUpdatesTheItemsBadges(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Category: "Lamps"})
@@ -344,6 +351,7 @@ func TestTheFragmentUpdatesTheItemsBadges(t *testing.T) {
 
 // Each badge links to the list without its own filter, keeping the others.
 func TestTheItemsBadgesEachDropOnlyTheirFilter(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Category: "Lamps"})
@@ -373,6 +381,7 @@ func TestTheItemsBadgesEachDropOnlyTheirFilter(t *testing.T) {
 // An unfiltered list shows no badges row, and the empty holder, which is
 // display: contents, leaves no gap or border.
 func TestAnUnfilteredItemsListHasNoBadgesRow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
@@ -383,6 +392,7 @@ func TestAnUnfilteredItemsListHasNoBadgesRow(t *testing.T) {
 
 // The filter bar is the audit's: the same bar, and a label chip on the search.
 func TestTheItemsFilterIsTheAuditsBar(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
@@ -400,6 +410,7 @@ func TestTheItemsFilterIsTheAuditsBar(t *testing.T) {
 }
 
 func TestATooLongSearchIsDroppedWithAToast(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -429,6 +440,7 @@ func TestATooLongSearchIsDroppedWithAToast(t *testing.T) {
 }
 
 func TestTheItemPageShowsEveryField(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -461,6 +473,7 @@ func TestTheItemPageShowsEveryField(t *testing.T) {
 }
 
 func TestItemPagesThatDoNotExistAreNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -475,6 +488,7 @@ func TestItemPagesThatDoNotExistAreNotFound(t *testing.T) {
 }
 
 func TestArchivingAndUnarchivingAnItem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -496,6 +510,7 @@ func TestArchivingAndUnarchivingAnItem(t *testing.T) {
 }
 
 func TestItemChangesAreConfirmedInADialog(t *testing.T) {
+	t.Parallel()
 	active := renderPage(t, itemPage{viewer: viewer{Username: "clerk"}, Item: catalog.Item{
 		ID: 7, SKU: "LMP", Name: "Desk lamp", Tags: []string{}, Version: 1, CreatedAt: signedIn, UpdatedAt: signedIn,
 	}}).Body.String()
@@ -513,6 +528,7 @@ func TestItemChangesAreConfirmedInADialog(t *testing.T) {
 }
 
 func TestRootIsLedToSetTheCurrencyFromTheItemsPages(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	root := s.signIn(t, rootName, key)
 	clerk := s.signInClerk(t)
@@ -540,6 +556,7 @@ func TestRootIsLedToSetTheCurrencyFromTheItemsPages(t *testing.T) {
 }
 
 func TestItemPageLinksItsHistory(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	active := s.addItem(t, catalog.NewItem{SKU: "HIST-1", Name: "Desk lamp"})
@@ -559,6 +576,7 @@ func TestItemPageLinksItsHistory(t *testing.T) {
 // A name too long for its cell is cut short with an ellipsis, so the cell
 // carries the whole name as its title, escaped.
 func TestTheItemsListGivesALongNameItsFullTextAsATitle(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	name := `Unbroken <b>"long"</b> & ` + strings.Repeat("name", 40)

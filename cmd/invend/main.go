@@ -1,6 +1,6 @@
 // Command invend runs the Invend inventory server. With no arguments it
-// serves; the subcommands are version, healthcheck, backup, restore and
-// reset-key.
+// serves; the subcommands are version, healthcheck, backup, restore,
+// reset-key and check-ledger.
 package main
 
 import (
@@ -79,8 +79,16 @@ func run(stop <-chan os.Signal, args []string, getenv func(string) string, stdou
 		ctx, cancel := untilStopped(stop)
 		defer cancel()
 		err = resetKey(ctx, getenv, stdout)
+	case args[0] == "check-ledger":
+		ctx, cancel := untilStopped(stop)
+		defer cancel()
+		err = checkLedger(ctx, getenv, stdout)
 	default:
-		err = fmt.Errorf("unknown command %q: run invend with no arguments to serve, or use version, healthcheck, backup, restore or reset-key", args[0])
+		err = fmt.Errorf("unknown command %q: run invend with no arguments to serve, "+
+			"or use version, healthcheck, backup, restore, reset-key or check-ledger", args[0])
+	}
+	if errors.Is(err, errMismatches) {
+		return 1
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "invend: %v\n", err)

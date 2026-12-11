@@ -64,6 +64,7 @@ func mustReturn(t *testing.T, r *PurchaseReturns, purchaseID int64, lines ...New
 }
 
 func TestEditPurchaseReturnRaisesAndLowersAQuantity(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	p1, _, sale := returnExample(t, d)
@@ -143,6 +144,7 @@ func TestEditPurchaseReturnRaisesAndLowersAQuantity(t *testing.T) {
 }
 
 func TestEditPurchaseReturnAddsAndRemovesLines(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	created := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
 
@@ -195,6 +197,7 @@ func TestEditPurchaseReturnAddsAndRemovesLines(t *testing.T) {
 }
 
 func TestEditPurchaseReturnOfTheNoteAloneLeavesThePurchaseAlone(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	created := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
 	purchaseBefore, effectsBefore := mustLoad(t, d, purchaseID), effects(t, d)
@@ -225,6 +228,7 @@ func TestEditPurchaseReturnOfTheNoteAloneLeavesThePurchaseAlone(t *testing.T) {
 }
 
 func TestEditPurchaseReturnOfAnArchivedItemChangesTheNoteAndOtherLines(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	created := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1}, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id = 1")
@@ -244,6 +248,7 @@ func TestEditPurchaseReturnOfAnArchivedItemChangesTheNoteAndOtherLines(t *testin
 }
 
 func TestEditPurchaseReturnThatChangesNothingWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	created, _, err := r.Create(t.Context(), actor, "", NewPurchaseReturn{PurchaseID: purchaseID, Note: "torn", Lines: []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 2}}})
 	if err != nil {
@@ -270,6 +275,7 @@ func TestEditPurchaseReturnThatChangesNothingWritesNothing(t *testing.T) {
 }
 
 func TestEditPurchaseReturnRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prepare changes the shop before the edit; it returns the version
@@ -404,6 +410,7 @@ func TestEditPurchaseReturnRefusals(t *testing.T) {
 }
 
 func TestEditPurchaseReturnThatRunsAnEarlierSaleShortIsRefused(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	// 3 of P1's 5 units are sold before P2 comes in. With 1 sent back the
@@ -432,6 +439,7 @@ func TestEditPurchaseReturnThatRunsAnEarlierSaleShortIsRefused(t *testing.T) {
 }
 
 func TestPreviewPurchaseReturnEditListsTheSalesEditRecosts(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	p1, _, sale := returnExample(t, d)
@@ -480,6 +488,7 @@ func TestPreviewPurchaseReturnEditListsTheSalesEditRecosts(t *testing.T) {
 }
 
 func TestEditPurchaseReturnWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	ret := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
 	before, purchaseBefore := returnEditWrites(t, d), mustLoad(t, d, purchaseID)

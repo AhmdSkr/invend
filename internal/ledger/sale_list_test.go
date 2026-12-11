@@ -73,6 +73,7 @@ func openSaleListShop(t *testing.T) saleListShop {
 }
 
 func TestListSalesFilters(t *testing.T) {
+	t.Parallel()
 	l := openSaleListShop(t)
 	day := func(n, h int) time.Time { return time.Date(2026, 3, n, h, 0, 0, 0, time.UTC) }
 	tests := []struct {
@@ -113,6 +114,7 @@ func TestListSalesFilters(t *testing.T) {
 }
 
 func TestListSalesRowsCarryTheFieldsALineShows(t *testing.T) {
+	t.Parallel()
 	l := openSaleListShop(t)
 	// A removed line neither counts nor adds to the total.
 	exec(t, l.d, "UPDATE sale_lines SET removed_at = 9, version = 2 WHERE sale_id = ? AND line_no = 2", l.s2)
@@ -163,6 +165,7 @@ func refundedOf(t *testing.T, s *Sales, id int64) SaleRow {
 }
 
 func TestListSalesRowsCarryWhatWasRefunded(t *testing.T) {
+	t.Parallel()
 	_, s, r, sale := refundShop(t) // 3 of A and 2 of B at 15.00
 	none := mustSell(t, s, sell(1, 1, "15.00"))
 
@@ -203,6 +206,7 @@ func TestListSalesRowsCarryWhatWasRefunded(t *testing.T) {
 }
 
 func TestListSalesRefusesALongSearchAndRangesThatMeanNothing(t *testing.T) {
+	t.Parallel()
 	l := openSaleListShop(t)
 	if _, _, err := l.s.List(t.Context(), Filter{Q: strings.Repeat("a", 201)}, 0, 10); !errors.Is(err, ErrSearchTooLong) {
 		t.Errorf("List error = %v, want ErrSearchTooLong", err)
@@ -219,6 +223,7 @@ func TestListSalesRefusesALongSearchAndRangesThatMeanNothing(t *testing.T) {
 }
 
 func TestListSalesPagesAndCursorsAgree(t *testing.T) {
+	t.Parallel()
 	l := openSaleListShop(t)
 	// Two sales at one instant are told apart by ID.
 	exec(t, l.d, "INSERT INTO sales (id, version, created_at, updated_at) VALUES (60, 1, ?, 0), (61, 1, ?, 0)",
@@ -258,6 +263,7 @@ func TestListSalesPagesAndCursorsAgree(t *testing.T) {
 }
 
 func TestClients(t *testing.T) {
+	t.Parallel()
 	t.Run("one spelling for each name, the latest, ordered ignoring case, voided included", func(t *testing.T) {
 		l := openSaleListShop(t)
 		got, err := l.s.Clients(t.Context())

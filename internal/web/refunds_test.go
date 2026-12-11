@@ -46,6 +46,7 @@ func (s *testSite) soldLamps(t *testing.T) (catalog.Item, ledger.Sale) {
 }
 
 func TestTheRefundPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, sale := s.soldLamps(t)
@@ -160,6 +161,7 @@ func TestTheRefundPage(t *testing.T) {
 // status, the sale it belongs to, who voided it and when, its note with its
 // line breaks, and its lines as a table or as cards.
 func TestTheRefundPageIsLaidOutAsADocumentPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -246,6 +248,7 @@ func paperRefunds(t *testing.T, body string) string {
 }
 
 func TestTheSaleReceiptShowsItsRefunds(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, sale := s.soldLamps(t)
@@ -355,6 +358,7 @@ func TestTheSaleReceiptShowsItsRefunds(t *testing.T) {
 }
 
 func TestAVoidedSalesPaperStillListsItsRefunds(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)

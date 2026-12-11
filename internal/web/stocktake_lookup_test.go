@@ -10,6 +10,7 @@ import (
 )
 
 func TestTheStocktakeEditLookupAnswersWithTheStockBeforeTheStocktake(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	_, ink, made := s.shelfCount(t)

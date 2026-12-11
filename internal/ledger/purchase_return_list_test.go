@@ -23,6 +23,7 @@ func purchaseReturnRowOf(ret PurchaseReturn, lines int, units, total int64) Purc
 }
 
 func TestListPurchaseReturnsForPurchase(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	r := NewPurchaseReturns(d)
 	purchaseID := mustBuy(t, p, buy(1, 5, "10.00"), buy(2, 5, "10.00"))
@@ -57,6 +58,7 @@ func TestListPurchaseReturnsForPurchase(t *testing.T) {
 }
 
 func TestListPurchaseReturns(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	r := NewPurchaseReturns(d)
 	purchaseID := mustBuy(t, p, buy(1, 5, "10.00"), buy(2, 5, "10.00"))
@@ -111,6 +113,7 @@ func TestListPurchaseReturns(t *testing.T) {
 }
 
 func TestLinesOfPurchaseAreEveryReturnsLinesRemovedOnesToo(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	// The first return loses its second line to an edit; the second is voided.
 	first := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2}, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})

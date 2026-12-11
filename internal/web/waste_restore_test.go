@@ -21,6 +21,7 @@ func (s *testSite) voidedWaste(t *testing.T, waste ledger.Waste) ledger.Waste {
 }
 
 func TestAWasteRestoreThatRecostsNothingRestoresDirectly(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	voided := s.voidedWaste(t, made)
@@ -59,6 +60,7 @@ func TestAWasteRestoreThatRecostsNothingRestoresDirectly(t *testing.T) {
 }
 
 func TestAWasteRestoreThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	_, first, _, _, _ := s.wasteRecosting(t)
@@ -93,6 +95,7 @@ func TestAWasteRestoreThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAWasteRestoreThatTheLedgerRefusesIsSaidInAToast(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 

@@ -62,6 +62,7 @@ func effectsTableOf(t *testing.T, body string) string {
 func effectsPath(action int64) string { return "/audit/" + strconv.FormatInt(action, 10) + "/effects" }
 
 func TestAuditEffectsListsTwentyOldestFirstAndHTMXTheRest(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	action := s.addDeactivation(t, root, "temp", 25)
@@ -117,6 +118,7 @@ func TestAuditEffectsListsTwentyOldestFirstAndHTMXTheRest(t *testing.T) {
 }
 
 func TestAuditEffectsFiltersByResourceAndID(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	action := s.addDeactivation(t, root, "temp", 25)
@@ -167,6 +169,7 @@ func TestAuditEffectsFiltersByResourceAndID(t *testing.T) {
 }
 
 func TestAuditEffectsDropsAnUnreadableFilterWithAToast(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		query   string
@@ -201,6 +204,7 @@ func TestAuditEffectsDropsAnUnreadableFilterWithAToast(t *testing.T) {
 }
 
 func TestAuditEffectsIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	action := s.addDeactivation(t, root, "temp", 25)
@@ -245,6 +249,7 @@ func (s *testSite) recostThreeSales(t *testing.T, who audit.Actor) int64 {
 }
 
 func TestRecostedSalesAreNamedAndLinkToTheirVersions(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -297,6 +302,7 @@ func TestRecostedSalesAreNamedAndLinkToTheirVersions(t *testing.T) {
 // space before a child collapses; the number sits in a span of its own with
 // the word before it, which the breadcrumbs space apart.
 func TestTheEffectsBreadcrumbSpacesTheActionNumber(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	action := s.addDeactivation(t, root, "ann", 1)
@@ -331,6 +337,7 @@ func (s *testSite) recostSaleWasteAndCount(t *testing.T, who audit.Actor) int64 
 }
 
 func TestRecostedWastesAndStocktakesAreNamedByTheirOwnKind(t *testing.T) {
+	t.Parallel()
 	s := newSite(t).withWastes().withStocktakes()
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)

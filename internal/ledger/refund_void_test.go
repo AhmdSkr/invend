@@ -12,6 +12,7 @@ import (
 )
 
 func TestVoidRefundOfTheWorkedExample(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 	second, third, _ := refundWorkedExample(t, d)
@@ -21,7 +22,7 @@ func TestVoidRefundOfTheWorkedExample(t *testing.T) {
 	// Refunding 2 of the second sale brings them back at 3172 x 2 / 3 =
 	// 2114.67, so 2115: Q 4, V 4229. The third sale costs 2 x 4229 / 4 =
 	// 2114.5, so 2115, and leaves Q 2 and V 2114.
-	created := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	created := mustRefundNow(t, d, second, NewRefundLine{SaleLineNo: 1, Quantity: 2})
 	if l := saleLine(t, d, third, 1); l != (storedLine{cost: 2115, cause: "recost", version: 2}) {
 		t.Fatalf("third sale's line = %+v, want 2115 by a recost at version 2", l)
 	}
@@ -69,6 +70,7 @@ func TestVoidRefundOfTheWorkedExample(t *testing.T) {
 }
 
 func TestVoidRefundKeepsItsLines(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	created := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2}, NewRefundLine{SaleLineNo: 2, Quantity: 1})
 	if _, err := r.Void(t.Context(), actor, created.ID, 1); err != nil {
@@ -101,6 +103,7 @@ func TestVoidRefundKeepsItsLines(t *testing.T) {
 }
 
 func TestVoidRefundTellsTheLinesItsVoidRemovedByVersion(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	created := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2}, NewRefundLine{SaleLineNo: 2, Quantity: 1})
 	// The edit removes line 2, then the void removes line 1.
@@ -132,6 +135,7 @@ func TestVoidRefundTellsTheLinesItsVoidRemovedByVersion(t *testing.T) {
 }
 
 func TestVoidRefundRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prepare changes the shop before the void; it returns the version
@@ -206,6 +210,7 @@ func TestVoidRefundRefusals(t *testing.T) {
 }
 
 func TestVoidRefundRefusesWhatRunsALaterSaleShort(t *testing.T) {
+	t.Parallel()
 	// 5 of A bought and 3 sold leave 2; the refund brings 2 back and a sale
 	// an hour from now takes all 4, so without the refund it would take 2
 	// that are not there.
@@ -229,6 +234,7 @@ func TestVoidRefundRefusesWhatRunsALaterSaleShort(t *testing.T) {
 }
 
 func TestVoidRefundWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	refund := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 1})
 	before, saleBefore := refundEditWrites(t, d), mustLoadSale(t, d, sale.ID)
@@ -250,10 +256,11 @@ func TestVoidRefundWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T)
 }
 
 func TestPreviewRefundVoidListsTheSalesVoidRecosts(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 	second, third, at := refundWorkedExample(t, d)
-	created := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	created := mustRefundNow(t, d, second, NewRefundLine{SaleLineNo: 1, Quantity: 2})
 	before := refundEditWrites(t, d)
 
 	// As the worked example's void works out, voiding the refund of 2

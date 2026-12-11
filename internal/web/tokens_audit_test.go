@@ -24,6 +24,7 @@ func (a sessionAudit) tokenRow(action string, id int64) auditRow {
 }
 
 func TestMakingATokenRecordsOneActionWithNoSecret(t *testing.T) {
+	t.Parallel()
 	a := newSessionAudit(t)
 	before := len(a.s.auditRows(t))
 	lastAction := a.s.lastActionID(t)
@@ -55,6 +56,7 @@ func TestMakingATokenRecordsOneActionWithNoSecret(t *testing.T) {
 }
 
 func TestRevokingATokenRecordsOneAction(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// byRoot revokes one of the clerk's tokens from root's own session.
@@ -109,6 +111,7 @@ func TestRevokingATokenRecordsOneAction(t *testing.T) {
 }
 
 func TestATokenRequestThatChangesNothingOrIsRefusedRecordsNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// send makes the request, given a token of root's already revoked and
@@ -176,6 +179,7 @@ func TestATokenRequestThatChangesNothingOrIsRefusedRecordsNothing(t *testing.T) 
 }
 
 func TestATokenActionWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// send makes the request, given a live token of root's.
@@ -219,6 +223,7 @@ func TestATokenActionWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.
 }
 
 func TestRootRevokingATokenWhoseSubjectRowCannotBeWrittenLeavesTheTokenLive(t *testing.T) {
+	t.Parallel()
 	a := newSessionAudit(t)
 	clerkID, _ := a.s.addUser(t, a.root, "clerk")
 	live := a.s.makeTokens(t, a.s.storedUser(t, clerkID), 1)[0].ID

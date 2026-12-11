@@ -18,6 +18,7 @@ import (
 )
 
 func TestSessionCookieAttributes(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	code := s.setupCode(t)
 	rec := s.do(t, http.MethodPost, "/setup", map[string][]string{"code": {code}, "username": {rootName}, "currency": {"USD"}}, "")
@@ -50,6 +51,7 @@ func TestSessionCookieAttributes(t *testing.T) {
 }
 
 func TestPagesNeedASession(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, token := s.setUp(t)
 	// Every route behind requireSession.
@@ -101,6 +103,7 @@ func TestPagesNeedASession(t *testing.T) {
 }
 
 func TestUnreadableForwardedForIsLoggedWithoutTheHeader(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	var logs bytes.Buffer
 	h, err := Routes(t.Context(), Options{
@@ -133,6 +136,7 @@ func TestUnreadableForwardedForIsLoggedWithoutTheHeader(t *testing.T) {
 }
 
 func TestHomeRendersInTheLayout(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, token := s.setUp(t)
 
@@ -189,6 +193,7 @@ func wantHXRedirect(t *testing.T, rec *httptest.ResponseRecorder, to string) {
 }
 
 func TestSignedOutHTMXIsSentToSignIn(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	tests := []struct {
@@ -219,6 +224,7 @@ func TestSignedOutHTMXIsSentToSignIn(t *testing.T) {
 }
 
 func TestHTMXGetOfAnErrorLoadsTheWholePage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, token := s.setUp(t)
 	tests := []struct {
@@ -241,6 +247,7 @@ func TestHTMXGetOfAnErrorLoadsTheWholePage(t *testing.T) {
 // Requests htmx did not send, and htmx requests other than GET, still get the
 // redirect or error page they always did.
 func TestRequestsOutsideTheHTMXRulesAreUnchanged(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, token := s.setUp(t)
 	tests := []struct {
@@ -277,6 +284,7 @@ func TestRequestsOutsideTheHTMXRulesAreUnchanged(t *testing.T) {
 // A throttled form says how long to wait, from the same seconds as
 // Retry-After, rounded up to whole minutes from a minute on.
 func TestTooManyAttemptsSaysHowLongToWait(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		wait     time.Duration

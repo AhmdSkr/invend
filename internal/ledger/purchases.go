@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/costing"
@@ -191,7 +190,10 @@ func createPurchase(ctx context.Context, tx *sql.Tx, who audit.Actor, in NewPurc
 		}
 	}
 
-	now := time.Now().UnixMilli()
+	now, err := newDocumentTime(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
 	var id int64
 	err = tx.QueryRowContext(ctx, insertPurchaseSQL,
 		nullText(h.supplier), nullText(h.reference), nullText(h.note), now).Scan(&id)

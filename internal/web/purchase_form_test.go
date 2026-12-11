@@ -91,6 +91,7 @@ func wantLinesBack(t *testing.T, body string, lines []sentLine) {
 }
 
 func TestTheNewPurchaseFormRenders(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -140,6 +141,7 @@ func TestTheNewPurchaseFormRenders(t *testing.T) {
 }
 
 func TestThePurchaseFormIsDisabledBeforeACurrency(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	root := s.signIn(t, rootName, key)
 	clerk := s.signInClerk(t)
@@ -188,6 +190,7 @@ func TestThePurchaseFormIsDisabledBeforeACurrency(t *testing.T) {
 // Save and Cancel; nothing sticks to the bottom of the window but the total
 // of a narrow screen, and the toasts sit above every bar.
 func TestThePurchaseFormHasOneColumn(t *testing.T) {
+	t.Parallel()
 	body := cartPageBody(t)
 	for _, want := range []string{
 		`class="card bg-base-100 border border-base-300 shadow-sm"`, `<h2 class="text-2xl font-bold">New purchase</h2>`,
@@ -226,6 +229,7 @@ func TestThePurchaseFormHasOneColumn(t *testing.T) {
 // Below md each cart line is a card, from the same row markup the script
 // clones; the table keeps its meaning through roles.
 func TestACartLineIsACardOnANarrowScreen(t *testing.T) {
+	t.Parallel()
 	body := cartPageBody(t)
 	for _, want := range []string{
 		`<table id="cart" role="table" class="table max-md:block">`,
@@ -278,6 +282,7 @@ func TestACartLineIsACardOnANarrowScreen(t *testing.T) {
 // The table's faint rule under each cell would show as stray lines inside a
 // phone card, so every cell of a line drops it there; the wide table keeps it.
 func TestTheCartCardsCellsHaveNoRowRules(t *testing.T) {
+	t.Parallel()
 	body := cartPageBody(t)
 	rows := regexp.MustCompile(`(?s)<tr role="row" data-cart-line.*?</tr>`).FindAllString(body, -1)
 	if len(rows) < 2 {
@@ -299,6 +304,7 @@ func TestTheCartCardsCellsHaveNoRowRules(t *testing.T) {
 // The cart table has five columns: the average cost sits under the item, the
 // Remove button is an icon, and the total is the summary under the lines.
 func TestTheCartTableHasFiveColumnsThatFitTheCard(t *testing.T) {
+	t.Parallel()
 	body := cartPageBody(t)
 	head := body[strings.Index(body, "<thead"):strings.Index(body, "</thead>")]
 	if got := strings.Count(head, "<th "); got != 5 {
@@ -360,6 +366,7 @@ func TestTheCartTableHasFiveColumnsThatFitTheCard(t *testing.T) {
 }
 
 func TestSavingAPurchase(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -397,6 +404,7 @@ func TestSavingAPurchase(t *testing.T) {
 }
 
 func TestARefusedPurchaseComesBackWithWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
@@ -541,6 +549,7 @@ func TestARefusedPurchaseComesBackWithWhatWasSent(t *testing.T) {
 }
 
 func TestAKeyThatIsTheFaultIsReplaced(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -578,6 +587,7 @@ func TestAKeyThatIsTheFaultIsReplaced(t *testing.T) {
 }
 
 func TestAPurchaseFormThatCannotBeReadComesBackEmpty(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -635,6 +645,7 @@ func itemsFound(t *testing.T, rec *httptest.ResponseRecorder) []cartItemJSON {
 }
 
 func TestTheCartLookupSearches(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
@@ -768,6 +779,7 @@ func TestTheCartLookupSearches(t *testing.T) {
 }
 
 func TestThePurchaseFormAndLookupEscapeHostileText(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "HST", Name: hostile, Unit: hostile})
@@ -827,6 +839,7 @@ func lineReasons(body string) []string {
 // The supplier field is the themed text combobox: it keeps what was typed after
 // a refusal and is marked with the reason that says why.
 func TestPurchaseFormUsesTheTextCombobox(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -858,6 +871,7 @@ func TestPurchaseFormUsesTheTextCombobox(t *testing.T) {
 }
 
 func TestARefusedPurchaseMarksEveryRefusedLine(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	a := s.addItem(t, catalog.NewItem{SKU: "AAA", Name: "Item A"})
@@ -930,6 +944,7 @@ func TestARefusedPurchaseMarksEveryRefusedLine(t *testing.T) {
 }
 
 func TestARefusedPurchaseMarksEveryArchivedAndOverLimitLine(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp"})
@@ -964,6 +979,7 @@ func TestARefusedPurchaseMarksEveryArchivedAndOverLimitLine(t *testing.T) {
 }
 
 func TestTheCartRowShowsTheItemsUnitBesideItsQuantity(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
@@ -983,6 +999,7 @@ func TestTheCartRowShowsTheItemsUnitBesideItsQuantity(t *testing.T) {
 }
 
 func TestAPurchaseNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})

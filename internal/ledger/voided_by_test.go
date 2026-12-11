@@ -3,6 +3,7 @@ package ledger
 import "testing"
 
 func TestSaleAndItsRefundsNameWhoVoidedThem(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	r := NewRefunds(d)
@@ -63,6 +64,7 @@ func TestSaleAndItsRefundsNameWhoVoidedThem(t *testing.T) {
 }
 
 func TestPurchaseAndItsReturnsNameWhoVoidedThem(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	r := NewPurchaseReturns(d)

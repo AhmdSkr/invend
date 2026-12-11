@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/costing"
@@ -141,7 +140,10 @@ func createWaste(ctx context.Context, tx *sql.Tx, who audit.Actor, in NewWaste) 
 		}
 	}
 
-	now := time.Now().UnixMilli()
+	now, err := newDocumentTime(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
 	var id int64
 	if err := tx.QueryRowContext(ctx, insertWasteSQL, note, now).Scan(&id); err != nil {
 		return 0, fmt.Errorf("insert waste: %w", err)

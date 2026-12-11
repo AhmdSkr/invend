@@ -12,6 +12,7 @@ import (
 )
 
 func TestTheWastePageOffersTheButtonsOfItsState(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 
@@ -57,6 +58,7 @@ func TestTheWastePageOffersTheButtonsOfItsState(t *testing.T) {
 }
 
 func TestAWasteVoidThatRecostsNothingVoidsDirectly(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 
@@ -89,6 +91,7 @@ func TestAWasteVoidThatRecostsNothingVoidsDirectly(t *testing.T) {
 }
 
 func TestAWasteVoidThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	_, first, _, _, _ := s.wasteRecosting(t)
@@ -124,6 +127,7 @@ func TestAWasteVoidThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStaleWasteVoidIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	if _, err := s.site.wastes.Edit(t.Context(), s.actor(t), made.ID, ledger.WasteEdit{
@@ -141,6 +145,7 @@ func TestAStaleWasteVoidIsRefused(t *testing.T) {
 }
 
 func TestAWasteVoidThatTheLedgerRefusesIsSaidInAToast(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 

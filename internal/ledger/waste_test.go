@@ -8,6 +8,7 @@ import (
 )
 
 func TestLoadOfAMissingWasteIsErrNoWaste(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	if _, err := loadWaste(t.Context(), d, 42); !errors.Is(err, ErrNoWaste) {
 		t.Errorf("loadWaste = %v, want ErrNoWaste", err)
@@ -15,6 +16,7 @@ func TestLoadOfAMissingWasteIsErrNoWaste(t *testing.T) {
 }
 
 func TestLoadWasteReadsEveryLineAndTheHighestVersion(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	stock(t, d, 2, costing.Stock{Quantity: 10, Value: 2000})
@@ -38,6 +40,7 @@ func TestLoadWasteReadsEveryLineAndTheHighestVersion(t *testing.T) {
 }
 
 func TestLoadWasteOfAVoidedWasteKeepsTheLinesAndCostItHeld(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	stock(t, d, 2, costing.Stock{Quantity: 10, Value: 2000})

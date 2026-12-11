@@ -18,6 +18,7 @@ func voidForm(version int64) url.Values {
 }
 
 func TestTheReceiptOffersVoidOnlyWhileLive(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -45,6 +46,7 @@ func TestTheReceiptOffersVoidOnlyWhileLive(t *testing.T) {
 }
 
 func TestAVoidWithNoLaterSalesVoidsDirectly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -78,6 +80,7 @@ func TestAVoidWithNoLaterSalesVoidsDirectly(t *testing.T) {
 }
 
 func TestAVoidThatRunsStockShortIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, p2, sales := s.workedExample(t)
@@ -104,6 +107,7 @@ func TestAVoidThatRunsStockShortIsRefused(t *testing.T) {
 }
 
 func TestAVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -137,6 +141,7 @@ func TestAVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStaleVoidIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -156,6 +161,7 @@ func TestAStaleVoidIsRefused(t *testing.T) {
 }
 
 func TestAVoidedReceiptShowsTheLinesItHeldBeforeTheVoid(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -199,6 +205,7 @@ func TestAVoidedReceiptShowsTheLinesItHeldBeforeTheVoid(t *testing.T) {
 }
 
 func TestAPurchaseVoidListsItsReturnsAndVoidsThem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

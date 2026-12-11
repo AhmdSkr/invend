@@ -83,6 +83,7 @@ func listed(body string) []string {
 }
 
 func TestThePurchasesEntryIsInTheSidebarForEveryone(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -103,6 +104,7 @@ func TestThePurchasesEntryIsInTheSidebarForEveryone(t *testing.T) {
 }
 
 func TestThePurchasesListIsForSignedInUsers(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	for _, target := range []string{"/purchases", "/purchases/1"} {
@@ -113,6 +115,7 @@ func TestThePurchasesListIsForSignedInUsers(t *testing.T) {
 }
 
 func TestThePurchasesListShowsPurchasesNewestFirstAndPages(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -165,6 +168,7 @@ func TestThePurchasesListShowsPurchasesNewestFirstAndPages(t *testing.T) {
 }
 
 func TestAnEmptyPurchasesListSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	if body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String(); !strings.Contains(body, "No purchases yet.") {
@@ -176,6 +180,7 @@ func TestAnEmptyPurchasesListSaysSo(t *testing.T) {
 }
 
 func TestThePurchasesListSearchesAndFilters(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.signInClerk(t)
@@ -253,6 +258,7 @@ func TestThePurchasesListSearchesAndFilters(t *testing.T) {
 }
 
 func TestAVoidedPurchaseIsStruckThrough(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -277,6 +283,7 @@ func TestAVoidedPurchaseIsStruckThrough(t *testing.T) {
 }
 
 func TestAFilterThatCannotBeUsedIsDroppedWithAToast(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "BLB", Name: "Bulb"})
@@ -332,6 +339,7 @@ func TestAFilterThatCannotBeUsedIsDroppedWithAToast(t *testing.T) {
 }
 
 func TestThePurchasesPagerKeepsTheFilter(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -345,6 +353,7 @@ func TestThePurchasesPagerKeepsTheFilter(t *testing.T) {
 }
 
 func TestAnUnfilteredPurchasesListHasNoBadgesRow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
@@ -359,6 +368,7 @@ func TestAnUnfilteredPurchasesListHasNoBadgesRow(t *testing.T) {
 
 // The filter bar is the audit's: the same bar, and a label chip on the search.
 func TestThePurchasesFilterIsTheAuditsBar(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
@@ -381,6 +391,7 @@ func TestThePurchasesFilterIsTheAuditsBar(t *testing.T) {
 // placeholder is short enough for its box and the full text stays on the
 // title and the aria-label.
 func TestThePurchasesFilterKeepsItsDatesTogether(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
@@ -411,6 +422,7 @@ func TestThePurchasesFilterKeepsItsDatesTogether(t *testing.T) {
 
 // Each badge links to the list without its own filter, keeping the others.
 func TestThePurchasesBadgesEachDropOnlyTheirFilter(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.signInClerk(t)
@@ -457,6 +469,7 @@ func TestThePurchasesBadgesEachDropOnlyTheirFilter(t *testing.T) {
 // The badges row follows a live search: the results htmx fetches put it in
 // its place out of band while the list is filtered, and empty it when not.
 func TestTheFragmentUpdatesThePurchasesBadges(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	const open = `<div id="purchases-badges" hx-swap-oob="innerHTML">`
@@ -487,6 +500,7 @@ func TestTheFragmentUpdatesThePurchasesBadges(t *testing.T) {
 }
 
 func TestTheReceiptShowsThePurchase(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.signInClerk(t)
@@ -544,6 +558,7 @@ func TestTheReceiptShowsThePurchase(t *testing.T) {
 // The lines table is laid out as grids on a narrow screen, so its roles are
 // spelled out, and the markup the print files style stays in place.
 func TestTheReceiptKeepsItsTableRolesAndPrintHooks(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -575,6 +590,7 @@ func TestTheReceiptKeepsItsTableRolesAndPrintHooks(t *testing.T) {
 // Every rule the receipt page gets for the screen sits inside a screen media
 // block, so the print sheets, which style the same markup, never meet it.
 func TestTheReceiptScreenRulesAreScreenOnly(t *testing.T) {
+	t.Parallel()
 	css := string(embeddedFile(t, "app.css"))
 	var open []string // the preludes of the blocks around the scan
 	start, seen := 0, 0
@@ -607,6 +623,7 @@ func TestTheReceiptScreenRulesAreScreenOnly(t *testing.T) {
 // stretch to one height and share a line height, so the band has no step
 // between the label and the amount.
 func TestTheReceiptTotalIsOneBandOnANarrowScreen(t *testing.T) {
+	t.Parallel()
 	css := string(embeddedFile(t, "app.css"))
 	_, narrow, ok := strings.Cut(css, "@media screen and (max-width:39.99rem){")
 	if !ok {
@@ -624,6 +641,7 @@ func TestTheReceiptTotalIsOneBandOnANarrowScreen(t *testing.T) {
 }
 
 func TestTheReceiptEscapesWhatUsersWrote(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "HOS", Name: hostile})
@@ -642,6 +660,7 @@ func TestTheReceiptEscapesWhatUsersWrote(t *testing.T) {
 }
 
 func TestAVoidedReceiptSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -653,6 +672,7 @@ func TestAVoidedReceiptSaysSo(t *testing.T) {
 }
 
 func TestTheReceiptWithNoMakerShowsADash(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	if _, err := s.db.ExecContext(t.Context(), "INSERT INTO purchases (id, version, created_at, updated_at) VALUES (40, 1, 5, 5)"); err != nil {
@@ -665,6 +685,7 @@ func TestTheReceiptWithNoMakerShowsADash(t *testing.T) {
 }
 
 func TestReceiptsThatDoNotExistAreNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	for _, target := range []string{"/purchases/999", "/purchases/abc", "/purchases/007", "/purchases/0", "/purchases/-1", "/purchases/new/other", "/purchases/99999999999999999999"} {
@@ -678,6 +699,7 @@ func TestReceiptsThatDoNotExistAreNotFound(t *testing.T) {
 }
 
 func TestThePaperPicksThePrintStylesheet(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -713,6 +735,7 @@ func TestThePaperPicksThePrintStylesheet(t *testing.T) {
 // The print files are inspected, as a print preview cannot run here: each
 // sets its paper, black on white, and hides everything outside the receipt.
 func TestThePrintFilesSuitThermalPaper(t *testing.T) {
+	t.Parallel()
 	base := string(embeddedFile(t, "receipt-print.css"))
 	narrow := string(embeddedFile(t, "receipt-print-58.css"))
 	for _, want := range []string{"size: 80mm auto", "margin: 0", ".navbar", ".drawer-side", "footer", ".no-print", "display: none !important", "color: #000 !important", "background: #fff !important"} {
@@ -739,6 +762,7 @@ func TestThePrintFilesSuitThermalPaper(t *testing.T) {
 }
 
 func TestPurchaseNumber(t *testing.T) {
+	t.Parallel()
 	for id, want := range map[int64]string{1: "#0001", 7: "#0007", 9999: "#9999", 12345: "#12345"} {
 		if got := purchaseNumber(id); got != want {
 			t.Errorf("purchaseNumber(%d) = %q, want %q", id, got, want)
@@ -756,6 +780,7 @@ func quantityCells(body string) []string {
 }
 
 func TestTheReceiptShowsEachLinesUnitBesideItsQuantity(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -789,6 +814,7 @@ func TestTheReceiptShowsEachLinesUnitBesideItsQuantity(t *testing.T) {
 // breaks anywhere and may shrink, and that wraps though a table cell would
 // not. The rules are in the stylesheet, which the receipt loads for print too.
 func TestEveryTextOnTheReceiptWrapsAnywhere(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.signInClerk(t)
@@ -865,6 +891,7 @@ func TestEveryTextOnTheReceiptWrapsAnywhere(t *testing.T) {
 }
 
 func TestThePurchasesListSaysLiveOrVoidedAndWhatWasReturned(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})

@@ -1082,6 +1082,7 @@ func renderPage(t *testing.T, p page) *httptest.ResponseRecorder {
 }
 
 func TestEveryTemplateHasASample(t *testing.T) {
+	t.Parallel()
 	sampled := map[string]bool{}
 	for _, s := range samplePages {
 		sampled[s.page.templateName()] = true
@@ -1222,6 +1223,7 @@ func wantConfirmDialog(t *testing.T, body string, d confirmDialog) {
 }
 
 func TestPagesRender(t *testing.T) {
+	t.Parallel()
 	for _, tt := range samplePages {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := renderPage(t, tt.page)
@@ -1268,6 +1270,7 @@ func TestPagesRender(t *testing.T) {
 // Times are written in UTC whatever zone they come in, both in the datetime
 // attribute local-time.js reads and in the text shown without script.
 func TestTimesRenderInUTC(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 3, 1, 11, 30, 0, 0, time.FixedZone("UTC+2", 2*60*60))
 	const want = `<time datetime="2026-03-01T09:30:00Z">1 Mar 2026, 09:30 UTC</time>`
 	pages := []page{
@@ -1282,6 +1285,7 @@ func TestTimesRenderInUTC(t *testing.T) {
 }
 
 func TestSignedOutErrorHasNoNavigation(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, errorPage{Status: 404, Message: "Not found"}).Body.String()
 	for _, absent := range []string{"drawer", "/sign-out", "/account"} {
 		if strings.Contains(body, absent) {
@@ -1310,6 +1314,7 @@ var errorAction = regexp.MustCompile(`<a href="([^"]+)" class="btn btn-sm( btn-p
 // (and the users page for root) for a gone key, and only signing in when
 // signed out, inside the standalone card with no navigation.
 func TestErrorPageForEachStatus(t *testing.T) {
+	t.Parallel()
 	home := action{Label: "Back to home", Href: "/", IsPrimary: true}
 	signIn := []action{{Label: "Sign in", Href: "/sign-in", IsPrimary: true}}
 	tests := []struct {
@@ -1384,6 +1389,7 @@ func TestErrorPageForEachStatus(t *testing.T) {
 
 // A server error never shows what went wrong, whatever message it was given.
 func TestServerErrorPageHidesTheCause(t *testing.T) {
+	t.Parallel()
 	const cause = "pq: relation users does not exist at /srv/invend/db.go:42"
 	for _, p := range []errorPage{
 		{Status: http.StatusInternalServerError, Message: cause},
@@ -1401,6 +1407,7 @@ func TestServerErrorPageHidesTheCause(t *testing.T) {
 
 // A refusal shows the handler's own sentence in place of the status's.
 func TestErrorPageShowsTheHandlersMessage(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, errorPage{Status: http.StatusMethodNotAllowed, Message: "Open this page in a browser."}).Body.String()
 	if !strings.Contains(body, "Open this page in a browser.") || strings.Contains(body, "cannot be opened this way") {
 		t.Error("the page does not show the handler's message in place of its own")
@@ -1411,6 +1418,7 @@ func TestErrorPageShowsTheHandlersMessage(t *testing.T) {
 // fits beside the menu button and the viewer's name on a phone; the card and
 // the tab keep the full heading.
 func TestErrorPageTopBarShowsTheShortTitle(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		status    int
@@ -1460,6 +1468,7 @@ func TestErrorPageTopBarShowsTheShortTitle(t *testing.T) {
 var pageTitle = regexp.MustCompile(`<title>[^<·—]+ · Invend</title>`)
 
 func TestEveryPageTitleEndsWithInvend(t *testing.T) {
+	t.Parallel()
 	for _, tt := range samplePages {
 		t.Run(tt.name, func(t *testing.T) {
 			body := renderPage(t, tt.page).Body.String()
@@ -1484,6 +1493,7 @@ var dotGridSamples = map[string]bool{
 // A page opts into the dot grid by holding it, and the stylesheet then hides
 // the blobs, which only the layout draws.
 func TestDotGridReplacesTheBlobs(t *testing.T) {
+	t.Parallel()
 	const grid = `<div class="dot-grid" aria-hidden="true"><span></span></div>`
 	for _, tt := range samplePages {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1504,6 +1514,7 @@ func TestDotGridReplacesTheBlobs(t *testing.T) {
 
 // On the item form, anything scrolled into view clears the sticky Save bar.
 func TestTheItemFormScrollsClearOfTheSaveBar(t *testing.T) {
+	t.Parallel()
 	if css := string(embeddedFile(t, "app.css")); !strings.Contains(css, "html:has([data-item-form]){scroll-padding-bottom:5.0625rem}") {
 		t.Error("app.css does not pad the item form's scrolling for the Save bar")
 	}
@@ -1518,6 +1529,7 @@ func TestTheItemFormScrollsClearOfTheSaveBar(t *testing.T) {
 // close button that works without script. A page with no message renders no
 // stack at all, so its layout is as it was.
 func TestPageMessagesShowAsToasts(t *testing.T) {
+	t.Parallel()
 	const stack = `<div class="toast toast-bottom toast-end page-toasts">`
 	t.Run("several messages stack", func(t *testing.T) {
 		p := usersPage{viewer: viewer{Username: rootName, IsRoot: true}, Toasts: []toast{
@@ -1588,8 +1600,10 @@ func TestPageMessagesShowAsToasts(t *testing.T) {
 var staticRef = regexp.MustCompile(`(?:href|src)="(/static/[^"]+)"`)
 
 func TestPageAssetsResolve(t *testing.T) {
+	t.Parallel()
 	for _, tt := range samplePages {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			refs := staticRef.FindAllStringSubmatch(renderPage(t, tt.page).Body.String(), -1)
 			if len(refs) == 0 {
 				t.Fatal("page links no static files")
@@ -1613,6 +1627,7 @@ type unknownPage struct{}
 func (unknownPage) templateName() string { return "nothing" }
 
 func TestRenderFailureSendsNoPartialPage(t *testing.T) {
+	t.Parallel()
 	for _, p := range []page{wrongData{}, unknownPage{}} {
 		rec := httptest.NewRecorder()
 		if err := sitePages.render(rec, http.StatusOK, p); err == nil {
@@ -1628,6 +1643,7 @@ func TestRenderFailureSendsNoPartialPage(t *testing.T) {
 }
 
 func TestRenderSendsTheStatus(t *testing.T) {
+	t.Parallel()
 	rec := httptest.NewRecorder()
 	if err := sitePages.render(rec, http.StatusUnauthorized, signInPage{Error: "Wrong username or key."}); err != nil {
 		t.Fatal(err)
@@ -1644,6 +1660,7 @@ var htmxConfigMeta = regexp.MustCompile(`<meta name="htmx-config" content='([^']
 // of the browser's storage. A misspelt key would be silently ignored, so each
 // must also be one htmx itself defines.
 func TestLayoutConfiguresHTMX(t *testing.T) {
+	t.Parallel()
 	m := htmxConfigMeta.FindStringSubmatch(renderPage(t, homePage{viewer: viewer{Username: "root"}}).Body.String())
 	if m == nil {
 		t.Fatal("no htmx-config meta tag")

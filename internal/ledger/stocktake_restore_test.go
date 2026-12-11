@@ -12,6 +12,7 @@ import (
 )
 
 func TestStocktakeRestoreUndoesAVoidAtTheOriginalDateAndRecostsTheLaterSale(t *testing.T) {
+	t.Parallel()
 	d, p, _, s := openStocktakeStore(t)
 	st, sale := stocktakeBeforeASale(t, d)
 	original := mustLoadStocktake(t, d, st)
@@ -82,6 +83,7 @@ func TestStocktakeRestoreUndoesAVoidAtTheOriginalDateAndRecostsTheLaterSale(t *t
 }
 
 func TestStocktakeRestoreCostsTheLineAtItsPlaceNotByItsStoredCost(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, d *db.DB) int64
@@ -156,6 +158,7 @@ func TestStocktakeRestoreCostsTheLineAtItsPlaceNotByItsStoredCost(t *testing.T) 
 }
 
 func TestStocktakeRestoreRefusesWhatLeavesALaterSaleShortAndNamesItsDate(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	st := countedAt(t, d, 20, 1, 4, 2, nil, 2000)
@@ -191,6 +194,7 @@ func TestStocktakeRestoreRefusesWhatLeavesALaterSaleShortAndNamesItsDate(t *test
 // Restoring an earlier stocktake that took units out leaves a later uncosted
 // line that found units with no stock before them.
 func TestStocktakeRestoreRefusesALaterUncostedLineThatWouldHaveNoAverage(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 5, 1, 4, 1000)
 	first := countedAt(t, d, 10, 1, 4, 0, nil, 4000)
@@ -220,6 +224,7 @@ func TestStocktakeRestoreRefusesALaterUncostedLineThatWouldHaveNoAverage(t *test
 }
 
 func TestStocktakeRestoreRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the stocktake to
@@ -283,6 +288,7 @@ func TestStocktakeRestoreRefusals(t *testing.T) {
 }
 
 func TestStocktakeRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -336,6 +342,7 @@ func TestStocktakeRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T)
 }
 
 func TestStocktakeRestoreLeavesALineAnEarlierEditRemovedRemoved(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 10, 100)
 	boughtAt(t, d, 10, 2, 10, 200)

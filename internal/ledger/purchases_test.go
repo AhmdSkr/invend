@@ -101,6 +101,7 @@ func fieldNames(t *testing.T, err error) []string {
 }
 
 func TestCreateStoresThePurchaseAndBringsItsGoodsIntoStock(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 
 	first, replayed, err := s.Create(t.Context(), actor, "", NewPurchase{
@@ -150,6 +151,7 @@ func TestCreateStoresThePurchaseAndBringsItsGoodsIntoStock(t *testing.T) {
 }
 
 func TestCreateRecordsOneActionAndNoEffects(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	p, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 1, "1")}})
 	if err != nil {
@@ -184,6 +186,7 @@ func notesAtTheLimit() (fits, over string) {
 }
 
 func TestCreateAndEditStoreANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	fits, over := notesAtTheLimit()
 
@@ -215,6 +218,7 @@ func TestCreateAndEditStoreANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
 }
 
 func TestCreateAnswersAResendWithCRLFAsAReplay(t *testing.T) {
+	t.Parallel()
 	_, s := openShop(t)
 	in := NewPurchase{Note: noteSent, Lines: []NewLine{buy(1, 1, "1")}}
 	first, _, err := s.Create(t.Context(), actor, "key-1", in)
@@ -229,6 +233,7 @@ func TestCreateAnswersAResendWithCRLFAsAReplay(t *testing.T) {
 }
 
 func TestCreateRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	tooLong := func(n int) string { return strings.Repeat("a", n) }
 	tests := []struct {
 		name string
@@ -286,6 +291,7 @@ func TestCreateRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
 }
 
 func TestCreateWithNoCurrencyRefusesTheFirstUnitCost(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('A', 'Item A', 0, 0)")
 	exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('B', 'Item B', 0, 0)")
@@ -304,6 +310,7 @@ func TestCreateWithNoCurrencyRefusesTheFirstUnitCost(t *testing.T) {
 }
 
 func TestCreateRefusesAnArchivedItemForTheWholePurchase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		lines    []NewLine
@@ -351,6 +358,7 @@ func refusals(err error) []string {
 }
 
 func TestCreateChecksThePurchaseWholeBeforeRefusingIt(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id IN (1, 3)")
 	exec(t, d, "INSERT INTO item_stock (item_id, quantity, value) VALUES (2, ?, 0)", costing.MaxQuantity-1)
@@ -370,6 +378,7 @@ func TestCreateChecksThePurchaseWholeBeforeRefusingIt(t *testing.T) {
 }
 
 func TestCreateRefusesALineForBothAnArchivedItemAndALimit(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id = 2")
 	exec(t, d, "INSERT INTO item_stock (item_id, quantity, value) VALUES (2, ?, 0)", costing.MaxQuantity)
@@ -380,6 +389,7 @@ func TestCreateRefusesALineForBothAnArchivedItemAndALimit(t *testing.T) {
 }
 
 func TestCreateRefusesBadValuesBeforeAnArchivedItemOrALimit(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id = 1")
 	_, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 1, "1"), buy(2, 0, "1")}})
@@ -389,6 +399,7 @@ func TestCreateRefusesBadValuesBeforeAnArchivedItemOrALimit(t *testing.T) {
 }
 
 func TestCreateRefusesWhatWouldPassAStockLimit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		onHand    costing.Stock
@@ -422,6 +433,7 @@ func TestCreateRefusesWhatWouldPassAStockLimit(t *testing.T) {
 }
 
 func TestCreateAnswersARepeatedKeyWithTheFirstPurchase(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	in := NewPurchase{Supplier: "Acme", Lines: []NewLine{buy(1, 3, "10.00")}}
 	first, replayed, err := s.Create(t.Context(), actor, "key-1", in)
@@ -449,6 +461,7 @@ func TestCreateAnswersARepeatedKeyWithTheFirstPurchase(t *testing.T) {
 }
 
 func TestCreateRefusesAKeyUsedForAnotherRequest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   NewPurchase
@@ -477,6 +490,7 @@ func TestCreateRefusesAKeyUsedForAnotherRequest(t *testing.T) {
 }
 
 func TestCreateKeepsNoKeyForARefusedRequest(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	_, _, err := s.Create(t.Context(), actor, "key-1", NewPurchase{Lines: []NewLine{buy(1, 0, "1")}})
 	if err == nil {
@@ -493,6 +507,7 @@ func TestCreateKeepsNoKeyForARefusedRequest(t *testing.T) {
 }
 
 func TestCreateRefusesABadKeyAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	for _, key := range []string{"has space", "tab\t", strings.Repeat("k", 65), "é"} {
 		_, _, err := s.Create(t.Context(), actor, key, NewPurchase{Lines: []NewLine{buy(1, 1, "1")}})
@@ -506,6 +521,7 @@ func TestCreateRefusesABadKeyAndWritesNothing(t *testing.T) {
 }
 
 func TestCreateWithoutAKeyMakesEachRequestANewPurchase(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	in := NewPurchase{Lines: []NewLine{buy(1, 1, "1")}}
 	for range 2 {
@@ -519,6 +535,7 @@ func TestCreateWithoutAKeyMakesEachRequestANewPurchase(t *testing.T) {
 }
 
 func TestTwoRequestsWithOneKeyAtOnceEndAsOneCreateAndOneReplay(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	in := NewPurchase{Lines: []NewLine{buy(1, 3, "10.00")}}
 	start := make(chan struct{})
@@ -562,6 +579,7 @@ func TestTwoRequestsWithOneKeyAtOnceEndAsOneCreateAndOneReplay(t *testing.T) {
 }
 
 func TestCreateWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	before := writes(t, d)
 	exec(t, d, `CREATE TRIGGER test_audit_fails BEFORE INSERT ON action_audit

@@ -8,6 +8,7 @@ import (
 )
 
 func TestLoadOfAMissingStocktakeIsErrNoStocktake(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	if _, err := loadStocktake(t.Context(), d, 42); !errors.Is(err, ErrNoStocktake) {
 		t.Errorf("loadStocktake = %v, want ErrNoStocktake", err)
@@ -15,6 +16,7 @@ func TestLoadOfAMissingStocktakeIsErrNoStocktake(t *testing.T) {
 }
 
 func TestLoadStocktakeReadsEveryLineAndTheHighestVersion(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	stock(t, d, 2, costing.Stock{Quantity: 10, Value: 2000})
@@ -37,6 +39,7 @@ func TestLoadStocktakeReadsEveryLineAndTheHighestVersion(t *testing.T) {
 }
 
 func TestLoadStocktakeOfAVoidedStocktakeKeepsItsLines(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	made, _, err := s.Create(t.Context(), actor, "", NewStocktake{Note: "x", Lines: []NewStocktakeLine{tally(1, 10, 8, "")}})

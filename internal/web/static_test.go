@@ -39,6 +39,7 @@ func embeddedFile(t *testing.T, name string) []byte {
 }
 
 func TestLoadStatic(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		fsys    fstest.MapFS
@@ -61,6 +62,7 @@ func TestLoadStatic(t *testing.T) {
 }
 
 func TestStaticURLsNameTheContent(t *testing.T) {
+	t.Parallel()
 	a, err := loadStatic(fstest.MapFS{"app.css": {Data: []byte("a{}")}})
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +85,7 @@ func TestStaticURLsNameTheContent(t *testing.T) {
 }
 
 func TestStaticServesEveryFile(t *testing.T) {
+	t.Parallel()
 	if len(siteStatic.urls) < 4 {
 		t.Fatalf("embedded %d static files, want app.css, htmx and both logos", len(siteStatic.urls))
 	}
@@ -110,6 +113,7 @@ func TestStaticServesEveryFile(t *testing.T) {
 }
 
 func TestStaticRefusesWrongNames(t *testing.T) {
+	t.Parallel()
 	css, err := siteStatic.url("app.css")
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +139,7 @@ func TestStaticRefusesWrongNames(t *testing.T) {
 }
 
 func TestStaticCompression(t *testing.T) {
+	t.Parallel()
 	css, _ := siteStatic.url("app.css")
 	logo, _ := siteStatic.url("logo.png")
 	tests := []struct {
@@ -171,6 +176,7 @@ func TestStaticCompression(t *testing.T) {
 }
 
 func TestStaticGzipDecodesToTheOriginal(t *testing.T) {
+	t.Parallel()
 	css, _ := siteStatic.url("app.css")
 	rec := serveStatic(t, css, "gzip")
 
@@ -192,6 +198,7 @@ func TestStaticGzipDecodesToTheOriginal(t *testing.T) {
 }
 
 func TestAcceptsGzip(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		headers []string
@@ -223,6 +230,7 @@ const htmxSHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768f
 // Every script is served under a hashed name as JavaScript, so a browser
 // told not to sniff types still runs it.
 func TestScriptsAreServedHashedAsJavaScript(t *testing.T) {
+	t.Parallel()
 	hashed := regexp.MustCompile(`^/static/[a-z.-]+\.[0-9a-f]{12}\.js$`)
 	for name, url := range siteStatic.urls {
 		if !strings.HasSuffix(name, ".js") {
@@ -246,6 +254,7 @@ func TestScriptsAreServedHashedAsJavaScript(t *testing.T) {
 }
 
 func TestHTMXIsServedHashed(t *testing.T) {
+	t.Parallel()
 	url, err := siteStatic.url("htmx.min.js")
 	if err != nil {
 		t.Fatal(err)
@@ -280,6 +289,7 @@ const (
 )
 
 func TestZXingAndItsLicenceAreServedUnchanged(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		file        string
@@ -316,6 +326,7 @@ func TestZXingAndItsLicenceAreServedUnchanged(t *testing.T) {
 }
 
 func TestTextFilesAreCompressed(t *testing.T) {
+	t.Parallel()
 	url, err := siteStatic.url("zxing-license.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -341,6 +352,7 @@ func TestTextFilesAreCompressed(t *testing.T) {
 // Local times use the 0–23 hour cycle: hour12:false lets some engines pick
 // 1–24 and show a few minutes past midnight as 24:05.
 func TestLocalTimeUsesTheZeroBasedClock(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "local-time.js"))
 	if !strings.Contains(js, `hourCycle: "h23"`) {
 		t.Error(`local-time.js does not format with hourCycle "h23"`)
@@ -353,6 +365,7 @@ func TestLocalTimeUsesTheZeroBasedClock(t *testing.T) {
 // With script, a message's close control is a real button rather than the
 // checkbox that works without it, and closing it keeps focus on the page.
 func TestToastCloseIsAButton(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "toast-close.js"))
 	for _, want := range []string{
 		`document.createElement("button")`, `button.type = "button"`, `label.replaceWith(button)`,
@@ -370,6 +383,7 @@ func TestToastCloseIsAButton(t *testing.T) {
 // strings. combobox.js also searches the items list's category filter, whose
 // pick fires the select's own change event.
 func TestTheItemFormScriptsSendThePlainFields(t *testing.T) {
+	t.Parallel()
 	for name, wants := range map[string][]string{
 		"combobox.js": {
 			`select.value = o.value`, `fresh.value = o.value`, `fresh.value = ""`, `template[data-option]`, `addEventListener("submit", commitTyped)`,

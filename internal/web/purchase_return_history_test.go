@@ -47,6 +47,7 @@ func (s *testSite) returnedPurchases(t *testing.T) (purchases []ledger.Purchase,
 }
 
 func TestPurchaseReturnHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -117,6 +118,7 @@ func TestPurchaseReturnHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
 }
 
 func TestPurchaseReturnHistoryNamesTheVoidAndRestoreOfItsPurchase(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	purchases, _, second, purchaseVoid := s.returnedPurchases(t)
@@ -154,6 +156,7 @@ func TestPurchaseReturnHistoryNamesTheVoidAndRestoreOfItsPurchase(t *testing.T) 
 }
 
 func TestPurchaseReturnVersionPagesAreReadOnly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	purchases, first, _, _ := s.returnedPurchases(t)
@@ -202,6 +205,7 @@ func TestPurchaseReturnVersionPagesAreReadOnly(t *testing.T) {
 }
 
 func TestPurchaseReturnVersionShowsTheReceiptAsItWas(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	purchases, first, _, _ := s.returnedPurchases(t)
@@ -262,6 +266,7 @@ func TestPurchaseReturnVersionShowsTheReceiptAsItWas(t *testing.T) {
 }
 
 func TestPurchaseReturnHistoryOfAnUnknownReturnOrVersionIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	purchases, first, _, _ := s.returnedPurchases(t)
@@ -282,6 +287,7 @@ func TestPurchaseReturnHistoryOfAnUnknownReturnOrVersionIsNotFound(t *testing.T)
 }
 
 func TestThePurchaseReturnPageLinksToItsHistory(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, first, second, _ := s.returnedPurchases(t)
@@ -299,6 +305,7 @@ func TestThePurchaseReturnPageLinksToItsHistory(t *testing.T) {
 }
 
 func TestAPurchaseReturnedByAReturnSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	purchases, first, _, _ := s.returnedPurchases(t)
@@ -331,6 +338,7 @@ func TestAPurchaseReturnedByAReturnSaysSo(t *testing.T) {
 }
 
 func TestAnEditedPurchaseStillSaysItsOwnWordsWhenItHasAReturn(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	purchases, _, _, _ := s.returnedPurchases(t)

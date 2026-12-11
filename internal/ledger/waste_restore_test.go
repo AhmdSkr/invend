@@ -12,6 +12,7 @@ import (
 )
 
 func TestWasteRestoreUndoesAVoidAtTheOriginalDateAndRecostsTheLaterSale(t *testing.T) {
+	t.Parallel()
 	d, p, ws := openWasteStore(t)
 	w, sale := wastedBeforeASale(t, d)
 	original := mustLoadWaste(t, d, w)
@@ -74,6 +75,7 @@ func TestWasteRestoreUndoesAVoidAtTheOriginalDateAndRecostsTheLaterSale(t *testi
 }
 
 func TestWasteRestoreCostsTheLineAtItsPlaceNotByItsStoredCost(t *testing.T) {
+	t.Parallel()
 	d, p, ws := openWasteStore(t)
 	first := boughtAt(t, d, 10, 1, 4, 1000)
 	w := wastedAt(t, d, 20, 1, 1, 1000)
@@ -106,6 +108,7 @@ func TestWasteRestoreCostsTheLineAtItsPlaceNotByItsStoredCost(t *testing.T) {
 }
 
 func TestWasteRestoreRefusesWhatLeavesALaterSaleShortAndNamesItsDate(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	if _, err := ws.Void(t.Context(), actor, w, 1); err != nil {
@@ -136,6 +139,7 @@ func TestWasteRestoreRefusesWhatLeavesALaterSaleShortAndNamesItsDate(t *testing.
 }
 
 func TestWasteRestoreRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the waste to restore
@@ -199,6 +203,7 @@ func TestWasteRestoreRefusals(t *testing.T) {
 }
 
 func TestWasteRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -251,6 +256,7 @@ func TestWasteRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T) {
 }
 
 func TestWasteRestoreLeavesALineAnEditRemovedRemoved(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	addWasteLine(t, d, w, 2, 5, 2)
@@ -280,6 +286,7 @@ func TestWasteRestoreLeavesALineAnEditRemovedRemoved(t *testing.T) {
 }
 
 func TestWasteCanBeVoidedAndRestoredAnyNumberOfTimes(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, sale := wastedBeforeASale(t, d)
 
@@ -304,6 +311,7 @@ func TestWasteCanBeVoidedAndRestoredAnyNumberOfTimes(t *testing.T) {
 }
 
 func TestWasteRestoreWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	if _, err := ws.Void(t.Context(), actor, w, 1); err != nil {

@@ -82,6 +82,7 @@ func newStocktakeHistoryFixture(t *testing.T) stocktakeHistoryFixture {
 var noTypedFigures = []string{"7.77", "8.88", "0.50", "0.60", "<bdi>$</bdi>", "at a cost of"}
 
 func TestStocktakeHistoryListsEachVersionWithItsWording(t *testing.T) {
+	t.Parallel()
 	f := newStocktakeHistoryFixture(t)
 	history := f.site.do(t, http.MethodGet, fmt.Sprintf("/stocktakes/%d/history", f.id), nil, f.root).Body.String()
 	if got := strings.Join(versionAnchors(history), ","); got != "6,5,4,3,2,1" {
@@ -140,6 +141,7 @@ func TestStocktakeHistoryListsEachVersionWithItsWording(t *testing.T) {
 }
 
 func TestStocktakeVersionPageShowsTheStocktakeAsItWasRead(t *testing.T) {
+	t.Parallel()
 	f := newStocktakeHistoryFixture(t)
 	tests := []struct {
 		name    string
@@ -184,6 +186,7 @@ func TestStocktakeVersionPageShowsTheStocktakeAsItWasRead(t *testing.T) {
 }
 
 func TestStocktakeHistoryOfAnUnknownStocktakeOrVersionIsNotFound(t *testing.T) {
+	t.Parallel()
 	f := newStocktakeHistoryFixture(t)
 	for _, path := range []string{
 		"/stocktakes/999/history", fmt.Sprintf("/stocktakes/0%d/history", f.id), "/stocktakes/abc/history", "/stocktakes/0/history",
@@ -197,6 +200,7 @@ func TestStocktakeHistoryOfAnUnknownStocktakeOrVersionIsNotFound(t *testing.T) {
 }
 
 func TestStocktakeHistoryPagesByTwenty(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -233,6 +237,7 @@ func TestStocktakeHistoryPagesByTwenty(t *testing.T) {
 }
 
 func TestTheWordsForAStocktakeAndWhatRecostIt(t *testing.T) {
+	t.Parallel()
 	t.Run("actions", func(t *testing.T) {
 		for name, want := range map[string]string{
 			"stocktake.create": "Created", "stocktake.edit": "Edited", "stocktake.void": "Voided", "stocktake.restore": "Restored",

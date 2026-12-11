@@ -63,6 +63,7 @@ func (s *testSite) wantNoSecrets(t *testing.T, secrets ...string) {
 }
 
 func TestSigningInRecordsOneActionUnderTheNewSession(t *testing.T) {
+	t.Parallel()
 	a := newSessionAudit(t)
 	before := len(a.s.auditRows(t))
 	effectsBefore := a.s.tableCount(t, "system_audit")
@@ -94,6 +95,7 @@ func TestSigningInRecordsOneActionUnderTheNewSession(t *testing.T) {
 }
 
 func TestSigningOutRecordsOneAction(t *testing.T) {
+	t.Parallel()
 	a := newSessionAudit(t)
 	before := len(a.s.auditRows(t))
 
@@ -115,6 +117,7 @@ func TestSigningOutRecordsOneAction(t *testing.T) {
 }
 
 func TestARefusedSignInRecordsNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prepare returns the form to send.

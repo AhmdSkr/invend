@@ -21,6 +21,7 @@ func (s *testSite) mustGetSale(t *testing.T, id int64) ledger.Sale {
 }
 
 func TestAVoidOfTheLastSaleVoidsDirectly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
@@ -63,6 +64,7 @@ func TestAVoidOfTheLastSaleVoidsDirectly(t *testing.T) {
 }
 
 func TestASaleVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
@@ -100,6 +102,7 @@ func TestASaleVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStaleSaleVoidIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)
@@ -119,6 +122,7 @@ func TestAStaleSaleVoidIsRefused(t *testing.T) {
 }
 
 func TestAVoidOfASaleOfAnArchivedItemIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)
@@ -138,6 +142,7 @@ func TestAVoidOfASaleOfAnArchivedItemIsRefused(t *testing.T) {
 }
 
 func TestAVoidThatTakesStockOverItsLimitIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -157,6 +162,7 @@ func TestAVoidThatTakesStockOverItsLimitIsRefused(t *testing.T) {
 }
 
 func TestASaleVoidListsItsRefundsAndVoidsThem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)

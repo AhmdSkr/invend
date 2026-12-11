@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/costing"
@@ -34,6 +33,7 @@ func refundRows(body string) []string {
 }
 
 func TestTheRefundFormListsWhatIsLeftToRefund(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -130,6 +130,7 @@ func TestTheRefundFormListsWhatIsLeftToRefund(t *testing.T) {
 }
 
 func TestSavingARefund(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, sale := s.soldLamps(t)
@@ -197,60 +198,8 @@ func TestSavingARefund(t *testing.T) {
 	})
 }
 
-func TestARefundThatRecostsSalesIsConfirmedFirst(t *testing.T) {
-	s := newSite(t)
-	_, root := s.setUp(t)
-	_, _, sales := s.workedExample(t)
-	// The refund is dated now, so the last sale is dated after it.
-	s.moveSaleTo(t, sales[2].ID, time.Now().Add(time.Hour))
-	target := newRefundPath(sales[1].ID)
-	form := refundForm(refundKey, "damaged", [2]string{"1", "2"})
-	actions := s.actionCount(t)
-
-	rec := s.do(t, http.MethodPost, target, form, root)
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST = %d: %s", rec.Code, body)
-	}
-	for _, want := range []string{
-		"Refund sale #0002 · Invend", `action="/sales/2/refunds/new"`, `<input type="hidden" name="quantity_1" value="2">`,
-		`<input type="hidden" name="key" value="` + refundKey + `">`, `<input type="hidden" name="note" value="damaged">`,
-		`<li><a href="/sales">Sales</a></li>`, `<li><a href="/sales/2">Sale #0002</a></li>`, "<li>Refund</li>",
-		"Saving a refund of Sale\u00a0#0002 re-costs 1 later sale.", `href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
-		"&nbsp;21.14</span> &rarr; <span class=\"whitespace-nowrap font-semibold\"><bdi>$</bdi>&nbsp;21.15</span>",
-		`name="cancel" value="1"`, `name="confirm" value="1" class="btn btn-sm btn-primary">Confirm`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the confirmation is missing %q", want)
-		}
-	}
-	if s.actionCount(t) != actions || s.refundCount(t) != 0 {
-		t.Fatal("asking to confirm wrote something")
-	}
-
-	t.Run("cancel shows the form with what was sent", func(t *testing.T) {
-		cancel := url.Values{fieldCancel: {"1"}}
-		for k, v := range form {
-			cancel[k] = v
-		}
-		rec := s.do(t, http.MethodPost, target, cancel, root)
-		body := rec.Body.String()
-		if rec.Code != http.StatusOK || !strings.Contains(body, `name="quantity_1" value="2"`) || !strings.Contains(body, ">damaged</textarea>") {
-			t.Errorf("cancel = %d, want the form with 2 lamps and the note: %s", rec.Code, body)
-		}
-		if s.actionCount(t) != actions {
-			t.Error("cancel wrote something")
-		}
-	})
-	t.Run("confirm saves and goes to the refund's page", func(t *testing.T) {
-		wantRedirect(t, s.do(t, http.MethodPost, target, confirmed(form), root), refundPath(sales[1].ID, 1))
-		if s.refundCount(t) != 1 {
-			t.Errorf("%d refunds stored, want 1", s.refundCount(t))
-		}
-	})
-}
-
 func TestARefundSentTwiceGoesToTheSamePageEvenWhenItTookTheLastUnits(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -286,32 +235,8 @@ func TestARefundSentTwiceGoesToTheSamePageEvenWhenItTookTheLastUnits(t *testing.
 	})
 }
 
-func TestAConfirmedRefundSentTwiceGoesToTheSamePage(t *testing.T) {
-	s := newSite(t)
-	_, root := s.setUp(t)
-	_, _, sales := s.workedExample(t)
-	s.moveSaleTo(t, sales[2].ID, time.Now().Add(time.Hour))
-	target := newRefundPath(sales[1].ID)
-	form := refundForm(refundKey, "damaged", [2]string{"1", "2"})
-
-	if rec := s.do(t, http.MethodPost, target, form, root); rec.Code != http.StatusOK || s.refundCount(t) != 0 {
-		t.Fatalf("POST = %d with %d refunds, want the confirmation and none", rec.Code, s.refundCount(t))
-	}
-	wantRedirect(t, s.do(t, http.MethodPost, target, confirmed(form), root), refundPath(sales[1].ID, 1))
-	actions := s.actionCount(t)
-
-	t.Run("the confirmed form again goes to the same page", func(t *testing.T) {
-		wantRedirect(t, s.do(t, http.MethodPost, target, confirmed(form), root), refundPath(sales[1].ID, 1))
-	})
-	t.Run("the first form again goes to the same page, not to the confirmation", func(t *testing.T) {
-		wantRedirect(t, s.do(t, http.MethodPost, target, form, root), refundPath(sales[1].ID, 1))
-	})
-	if s.refundCount(t) != 1 || s.actionCount(t) != actions {
-		t.Errorf("%d refunds and %d actions, want 1 and %d: a replay writes nothing", s.refundCount(t), s.actionCount(t), actions)
-	}
-}
-
 func TestARefusedRefundComesBackWithWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, sale := s.soldLamps(t)
@@ -402,6 +327,7 @@ func TestARefusedRefundComesBackWithWhatWasSent(t *testing.T) {
 }
 
 func TestARefundNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)

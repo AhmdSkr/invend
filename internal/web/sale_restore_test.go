@@ -22,6 +22,7 @@ func (s *testSite) mustVoidSale(t *testing.T, id, version int64) ledger.Sale {
 }
 
 func TestTheSaleReceiptOffersRestoreOnlyWhileVoided(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
@@ -54,6 +55,7 @@ func TestTheSaleReceiptOffersRestoreOnlyWhileVoided(t *testing.T) {
 }
 
 func TestARestoreOfTheLastSaleRestoresDirectly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
@@ -96,6 +98,7 @@ func TestARestoreOfTheLastSaleRestoresDirectly(t *testing.T) {
 }
 
 func TestASaleRestoreThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
@@ -134,6 +137,7 @@ func TestASaleRestoreThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestASaleRestoreListsItsRefundsAndRestoresThem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
@@ -180,6 +184,7 @@ func TestASaleRestoreListsItsRefundsAndRestoresThem(t *testing.T) {
 }
 
 func TestAStaleSaleRestoreIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
@@ -195,6 +200,7 @@ func TestAStaleSaleRestoreIsRefused(t *testing.T) {
 }
 
 func TestARestoreOfASaleThatTheStockCannotSupplyIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -231,6 +237,7 @@ func TestARestoreOfASaleThatTheStockCannotSupplyIsRefused(t *testing.T) {
 }
 
 func TestARestoreOfASaleOfAnArchivedItemIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)

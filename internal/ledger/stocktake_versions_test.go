@@ -71,6 +71,7 @@ func makeStocktakeHistory(
 }
 
 func TestStocktakeVersionsShowEachVersionWithItsActionAndCounts(t *testing.T) {
+	t.Parallel()
 	d, p, _, s := openStocktakeStore(t)
 	h := makeStocktakeHistory(t, s, p, func(id int64, name string) audit.Actor { return addUser(t, d, id, name) })
 
@@ -185,6 +186,7 @@ func TestStocktakeVersionsShowEachVersionWithItsActionAndCounts(t *testing.T) {
 }
 
 func TestStocktakeVersionsShowTheCountsAndTypedUnitCostBeforeAndAfter(t *testing.T) {
+	t.Parallel()
 	_, p, _, s := openStocktakeStore(t)
 	mustBuy(t, p, buy(1, 10, "10.00"))
 	made, _, err := s.Create(t.Context(), actor, "", NewStocktake{
@@ -227,6 +229,7 @@ func TestStocktakeVersionsShowTheCountsAndTypedUnitCostBeforeAndAfter(t *testing
 }
 
 func TestStocktakeVersionsNeverShowACost(t *testing.T) {
+	t.Parallel()
 	var walk func(t *testing.T, typ reflect.Type, seen map[reflect.Type]bool)
 	walk = func(t *testing.T, typ reflect.Type, seen map[reflect.Type]bool) {
 		t.Helper()
@@ -260,6 +263,7 @@ func TestStocktakeVersionsNeverShowACost(t *testing.T) {
 }
 
 func TestStocktakeVersionsPageByOffsetAndByCursor(t *testing.T) {
+	t.Parallel()
 	d, p, _, s := openStocktakeStore(t)
 	h := makeStocktakeHistory(t, s, p, func(id int64, name string) audit.Actor { return addUser(t, d, id, name) })
 
@@ -328,6 +332,7 @@ func TestStocktakeVersionsPageByOffsetAndByCursor(t *testing.T) {
 }
 
 func TestStocktakeVersionReturnsAVersionWithTheOneBefore(t *testing.T) {
+	t.Parallel()
 	d, p, _, s := openStocktakeStore(t)
 	h := makeStocktakeHistory(t, s, p, func(id int64, name string) audit.Actor { return addUser(t, d, id, name) })
 

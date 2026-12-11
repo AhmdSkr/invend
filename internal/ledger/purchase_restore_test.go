@@ -11,6 +11,7 @@ import (
 )
 
 func TestRestoreUndoesAVoidAndRecostsTheLaterSale(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sale := recostExample(t, p, s)
 	original := mustLoad(t, d, p2)
@@ -75,6 +76,7 @@ func TestRestoreUndoesAVoidAndRecostsTheLaterSale(t *testing.T) {
 }
 
 func TestRestoreLeavesALineAnEditRemovedRemoved(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	id := mustBuy(t, p, buy(1, 3, "1.00"), buy(2, 2, "1.00"))
 	if _, err := p.Edit(t.Context(), actor, id, edit(1, buy(1, 3, "1.00"))); err != nil {
@@ -105,6 +107,7 @@ func TestRestoreLeavesALineAnEditRemovedRemoved(t *testing.T) {
 }
 
 func TestVoidAfterARestoreWorks(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	id := mustBuy(t, p, buy(1, 3, "1.00"))
 	if _, err := p.Void(t.Context(), actor, id, 1); err != nil {
@@ -127,6 +130,7 @@ func TestVoidAfterARestoreWorks(t *testing.T) {
 }
 
 func TestRestoreRefusesAMissingStaleOrLivePurchase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the purchase to
@@ -191,6 +195,7 @@ func TestRestoreRefusesAMissingStaleOrLivePurchase(t *testing.T) {
 }
 
 func TestRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -242,6 +247,7 @@ func TestRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T) {
 }
 
 func TestRestoreRefusesWhatPutsAnItemOverALimit(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	// A purchase of 1 is voided, and a later one then brings the item to the
 	// most it may hold; the first one back would pass it.
@@ -274,6 +280,7 @@ func TestRestoreRefusesWhatPutsAnItemOverALimit(t *testing.T) {
 }
 
 func TestRestoreRefusesWhatLeavesALaterSaleShortAndNamesTheDate(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	// Stock never falls short by a purchase coming back, so the shortfall is
 	// one already in the timeline: a sale stored for more than was ever
@@ -307,6 +314,7 @@ func TestRestoreRefusesWhatLeavesALaterSaleShortAndNamesTheDate(t *testing.T) {
 }
 
 func TestRestoreWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sale := recostExample(t, p, s)
 	if _, err := p.Void(t.Context(), actor, p2, 1); err != nil {
@@ -332,6 +340,7 @@ func TestRestoreWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
 }
 
 func TestRestoreRestoresTheReturnsItsVoidVoided(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
@@ -399,6 +408,7 @@ func TestRestoreRestoresTheReturnsItsVoidVoided(t *testing.T) {
 }
 
 func TestRestoreRefusesWhatRunsShortOnTheNetOfItsReturns(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
@@ -436,6 +446,7 @@ func TestRestoreRefusesWhatRunsShortOnTheNetOfItsReturns(t *testing.T) {
 }
 
 func TestVoidAndRestoreAgainTakeTheReturnAlong(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	if _, err := p.Void(t.Context(), actor, rp.p1, 4); err != nil {
@@ -501,6 +512,7 @@ func TestVoidAndRestoreAgainTakeTheReturnAlong(t *testing.T) {
 }
 
 func TestReturnsVoidedWithPurchaseNamesOnlyWhatItsVoidVoided(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	r := NewPurchaseReturns(d)
@@ -547,6 +559,7 @@ func TestReturnsVoidedWithPurchaseNamesOnlyWhatItsVoidVoided(t *testing.T) {
 }
 
 func TestReturnsVoidedWithPurchaseLeavesOutAReturnVoidedOnItsOwnAfterARestore(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	r := NewPurchaseReturns(d)

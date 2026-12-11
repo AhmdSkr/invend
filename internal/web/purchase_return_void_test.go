@@ -11,6 +11,7 @@ import (
 )
 
 func TestAVoidOfAPurchaseReturnThatRecostsNothingVoidsDirectly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -57,6 +58,7 @@ func TestAVoidOfAPurchaseReturnThatRecostsNothingVoidsDirectly(t *testing.T) {
 }
 
 func TestAPurchaseReturnVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, purchases, _ := s.recostedReturnExample(t)
@@ -90,6 +92,7 @@ func TestAPurchaseReturnVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStalePurchaseReturnVoidIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -110,6 +113,7 @@ func TestAStalePurchaseReturnVoidIsRefused(t *testing.T) {
 }
 
 func TestAVoidOfAPurchaseReturnOfAnArchivedItemIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	old := s.addItem(t, catalog.NewItem{SKU: "OLD", Name: "Old lamp", Unit: "pcs"})
@@ -131,6 +135,7 @@ func TestAVoidOfAPurchaseReturnOfAnArchivedItemIsRefused(t *testing.T) {
 }
 
 func TestAVoidedPurchaseReturnShowsOnlyTheLinesItsVoidRemoved(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -162,6 +167,7 @@ func TestAVoidedPurchaseReturnShowsOnlyTheLinesItsVoidRemoved(t *testing.T) {
 }
 
 func TestAPurchaseReturnVoidedWithItsPurchaseSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -196,6 +202,7 @@ func TestAPurchaseReturnVoidedWithItsPurchaseSaysSo(t *testing.T) {
 }
 
 func TestAPurchaseReturnSaysItsPurchaseVoidedItOnlyWhenThatVoidTookIt(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

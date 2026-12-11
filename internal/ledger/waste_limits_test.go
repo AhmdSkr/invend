@@ -7,6 +7,7 @@ import (
 )
 
 func TestWasteLimits(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	// Item 1: 4 bought, 1 wasted, 2 more bought, 2 sold: the units left after
 	// the waste are 3, 5 and 3, so the waste could take 1 + 3.
@@ -32,6 +33,7 @@ func TestWasteLimits(t *testing.T) {
 }
 
 func TestWasteLimitsLeaveOutARemovedLine(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	addWasteLine(t, d, w, 2, 5, 2)
@@ -48,6 +50,7 @@ func TestWasteLimitsLeaveOutARemovedLine(t *testing.T) {
 }
 
 func TestWasteLimitsRefuseAnUnknownAndAVoidedWaste(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	voided := wastedAt(t, d, 20, 1, 1, 1000)

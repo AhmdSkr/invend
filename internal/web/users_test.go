@@ -137,6 +137,7 @@ func (s *testSite) wantUnknownPage(t *testing.T, rec *httptest.ResponseRecorder,
 }
 
 func TestUsersPageListsAndPagesForRoot(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	rootID := s.userID(t, rootName, rootKey)
@@ -182,6 +183,7 @@ func TestUsersPageListsAndPagesForRoot(t *testing.T) {
 }
 
 func TestUsersPageListsUsersByID(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	for _, name := range []string{"zed", "Bea", "amy"} {
@@ -206,6 +208,7 @@ func TestUsersPageListsUsersByID(t *testing.T) {
 // tooltip, so whether a page holds deactivated users never changes the
 // widths of the table's columns.
 func TestUsersStatusColumnHasAFixedWidth(t *testing.T) {
+	t.Parallel()
 	for _, users := range [][]auth.User{
 		{{ID: 2, Name: "alice", CreatedAt: signedIn, KeyIssuedAt: signedIn}},
 		{{ID: 3, Name: "carol", CreatedAt: signedIn, KeyIssuedAt: signedIn, DeactivatedAt: signedIn}},
@@ -241,6 +244,7 @@ var renameDialog = regexp.MustCompile(
 // no dropdown is left, and a dialog opens above the page, so the table no
 // longer keeps extra height for one.
 func TestRenamingOpensADialog(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, usersPage{viewer: viewer{Username: rootName, IsRoot: true}, Users: []auth.User{
 		{ID: 1, Name: rootName, IsRoot: true, CreatedAt: signedIn, KeyIssuedAt: signedIn},
 		{ID: 7, Name: "alice", CreatedAt: signedIn, KeyIssuedAt: signedIn},
@@ -275,6 +279,7 @@ func TestRenamingOpensADialog(t *testing.T) {
 // a modal dialog of that row's own, and only the Confirm there posts, to the
 // same route as before.
 func TestUserChangesAreConfirmedInADialog(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, usersPage{viewer: viewer{Username: rootName, IsRoot: true}, Users: []auth.User{
 		{ID: 1, Name: rootName, IsRoot: true, CreatedAt: signedIn, KeyIssuedAt: signedIn},
 		{ID: 7, Name: "alice", CreatedAt: signedIn, KeyIssuedAt: signedIn},
@@ -328,6 +333,7 @@ func TestUserChangesAreConfirmedInADialog(t *testing.T) {
 }
 
 func TestUsersRoutesAreRootOnly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, clerkKey := s.addUser(t, root, "clerk")
@@ -381,6 +387,7 @@ func TestUsersRoutesAreRootOnly(t *testing.T) {
 }
 
 func TestAddingAUser(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 
@@ -416,6 +423,7 @@ func TestAddingAUser(t *testing.T) {
 // full-page GET that follows the redirect. htmx turning a page of the table
 // and a HEAD leave it waiting; a reload shows the table alone.
 func TestANewUserKeyIsShownOnceAboveTheUsersTable(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	c := keyCookieIn(s.do(t, http.MethodPost, "/users", url.Values{"username": {"clerk"}}, root))
@@ -463,6 +471,7 @@ func TestANewUserKeyIsShownOnceAboveTheUsersTable(t *testing.T) {
 // full-page GET that follows: htmx turning a page of the table, a HEAD, or
 // another session leave it waiting.
 func TestARefusalIsShownOnceOnTheUsersPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	rec := s.do(t, http.MethodPost, "/users", url.Values{"username": {"has space"}}, root)
@@ -518,6 +527,7 @@ func TestARefusalIsShownOnceOnTheUsersPage(t *testing.T) {
 }
 
 func TestRenamingAUser(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	rootID := s.userID(t, rootName, rootKey)
@@ -554,6 +564,7 @@ func TestRenamingAUser(t *testing.T) {
 }
 
 func TestDeactivatingAndReactivatingAUser(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	rootID := s.userID(t, rootName, rootKey)
@@ -591,6 +602,7 @@ func TestDeactivatingAndReactivatingAUser(t *testing.T) {
 }
 
 func TestIssuingAUserANewKey(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	rootID := s.userID(t, rootName, rootKey)
@@ -630,6 +642,7 @@ func TestIssuingAUserANewKey(t *testing.T) {
 }
 
 func TestAUserWhoIsNotRootManagesTheirOwnAccount(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, oldKey := s.addUser(t, root, "clerk")
@@ -663,6 +676,7 @@ func TestAUserWhoIsNotRootManagesTheirOwnAccount(t *testing.T) {
 // the answer returns there. Only a whole number above 1 is kept; anything
 // else, including an address, leads to the first page.
 func TestUserChangesReturnToTheirPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	for i := range 22 {
@@ -748,6 +762,7 @@ func (s *testSite) serveFailing(t *testing.T, h http.HandlerFunc, target, token 
 }
 
 func TestAFailedUsersPageLeavesTheKeyWaiting(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, _ := s.addUser(t, root, "clerk")
@@ -771,6 +786,7 @@ func TestAFailedUsersPageLeavesTheKeyWaiting(t *testing.T) {
 // Opening Rename puts the cursor in the name field in every browser: the
 // field says so with autofocus instead of leaving it to the dialog's pick.
 func TestRenameFocusesTheName(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, usersPage{
 		viewer: viewer{Username: rootName, IsRoot: true},
 		Users:  []auth.User{{ID: 2, Name: "clerk"}},
@@ -790,6 +806,7 @@ func TestRenameFocusesTheName(t *testing.T) {
 
 // Every form that changes a user sends the version the page was read at.
 func TestUserFormsCarryTheUsersVersion(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, usersPage{viewer: viewer{Username: rootName, IsRoot: true}, Users: []auth.User{
 		{ID: 1, Name: rootName, IsRoot: true, CreatedAt: signedIn, KeyIssuedAt: signedIn, Version: 11},
 		{ID: 7, Name: "alice", CreatedAt: signedIn, KeyIssuedAt: signedIn, Version: 5},
@@ -828,6 +845,7 @@ func TestUserFormsCarryTheUsersVersion(t *testing.T) {
 // A form read before another change is refused with a toast and changes
 // nothing, whichever change it asks for.
 func TestAStaleUserFormIsRefusedAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, clerkKey := s.addUser(t, root, "clerk")
@@ -864,6 +882,7 @@ func TestAStaleUserFormIsRefusedAndChangesNothing(t *testing.T) {
 
 // A form with no version, or one no page could have sent, is not read.
 func TestAUserFormWithoutAVersionIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, _ := s.addUser(t, root, "clerk")

@@ -68,6 +68,7 @@ func (s *testSite) wasteRecosting(t *testing.T) (lamp catalog.Item, first, later
 }
 
 func TestTheWasteEditFormShowsTheWasteAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 
@@ -120,6 +121,7 @@ func TestTheWasteEditFormShowsTheWasteAsItIsNow(t *testing.T) {
 }
 
 func TestTheWasteEditFormLimitsAreWorkedOutNow(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp, first, later, _, _ := s.wasteRecosting(t)
@@ -166,6 +168,7 @@ func TestTheWasteEditFormLimitsAreWorkedOutNow(t *testing.T) {
 }
 
 func TestSavingAWasteEdit(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -250,6 +253,7 @@ func TestSavingAWasteEdit(t *testing.T) {
 }
 
 func TestARefusedWasteEditShowsWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -317,6 +321,7 @@ func TestARefusedWasteEditShowsWhatWasSent(t *testing.T) {
 }
 
 func TestAWasteEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -376,6 +381,7 @@ func TestAWasteEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
 }
 
 func TestAVoidedWasteCannotBeEdited(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	voided, err := s.site.wastes.Void(t.Context(), s.actor(t), made.ID, made.Version)
@@ -399,6 +405,7 @@ func TestAVoidedWasteCannotBeEdited(t *testing.T) {
 }
 
 func TestAWasteEditThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp, first, later, sale, _ := s.wasteRecosting(t)
@@ -479,6 +486,7 @@ func sectionOf(body, heading string) string {
 }
 
 func TestAWasteEditThatRunsStockShortNamesNoCostForAStocktake(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -510,6 +518,7 @@ func TestAWasteEditThatRunsStockShortNamesNoCostForAStocktake(t *testing.T) {
 }
 
 func TestTheWasteEditFormEscapesWhatIsTyped(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	const hostile = `"><script>alert(1)</script>`
@@ -582,6 +591,7 @@ func wantOpenLine(t *testing.T, row string) {
 }
 
 func TestTheWasteEditFormLocksTheLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	if _, err := s.items.Archive(t.Context(), s.actor(t), 1); err != nil {

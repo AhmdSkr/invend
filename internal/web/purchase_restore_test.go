@@ -22,6 +22,7 @@ func (s *testSite) mustVoidPurchase(t *testing.T, id, version int64) ledger.Purc
 }
 
 func TestThePurchaseReceiptOffersRestoreOnlyWhileVoided(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -54,6 +55,7 @@ func TestThePurchaseReceiptOffersRestoreOnlyWhileVoided(t *testing.T) {
 }
 
 func TestARestoreWithNoLaterSalesRestoresDirectly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -96,6 +98,7 @@ func TestARestoreWithNoLaterSalesRestoresDirectly(t *testing.T) {
 }
 
 func TestARestoreThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -131,6 +134,7 @@ func TestARestoreThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStaleRestoreIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -146,6 +150,7 @@ func TestAStaleRestoreIsRefused(t *testing.T) {
 }
 
 func TestARestoreOfAPurchaseOfAnArchivedItemIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -167,6 +172,7 @@ func TestARestoreOfAPurchaseOfAnArchivedItemIsRefused(t *testing.T) {
 }
 
 func TestARestoreThatTakesStockOverItsLimitIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -187,6 +193,7 @@ func TestARestoreThatTakesStockOverItsLimitIsRefused(t *testing.T) {
 }
 
 func TestAPurchaseRestoreListsItsReturnsAndRestoresThem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

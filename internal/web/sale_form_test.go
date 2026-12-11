@@ -60,6 +60,7 @@ func wantSaleLinesBack(t *testing.T, body string, lines []sentLine) {
 }
 
 func TestTheNewSaleFormRenders(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -114,6 +115,7 @@ func TestTheNewSaleFormRenders(t *testing.T) {
 }
 
 func TestTheSaleFormIsDisabledBeforeACurrency(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	root := s.signIn(t, rootName, key)
 	clerk := s.signInClerk(t)
@@ -159,6 +161,7 @@ func TestTheSaleFormIsDisabledBeforeACurrency(t *testing.T) {
 }
 
 func TestTheCartScriptNamesTheSaleHooksTheSalePageHas(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "cart.js"))
 	page := saleCartPageBody(t)
 	for _, hook := range []string{"data-sale-form", "line_price[]", "data-line-amount", "data-line-stock", "data-unit"} {
@@ -189,6 +192,7 @@ func saleCartPageBody(t *testing.T) string {
 }
 
 func TestSavingASale(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -231,6 +235,7 @@ func TestSavingASale(t *testing.T) {
 }
 
 func TestARefusedSaleComesBackWithWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
@@ -391,6 +396,7 @@ func TestARefusedSaleComesBackWithWhatWasSent(t *testing.T) {
 }
 
 func TestASaleKeyThatIsTheFaultIsReplaced(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -429,6 +435,7 @@ func TestASaleKeyThatIsTheFaultIsReplaced(t *testing.T) {
 }
 
 func TestASaleFormThatCannotBeReadComesBackEmpty(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -468,6 +475,7 @@ func TestASaleFormThatCannotBeReadComesBackEmpty(t *testing.T) {
 }
 
 func TestTheSaleLookupAnswersAtItsOwnPath(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", SellingPrice: new("12.50")})
@@ -488,6 +496,7 @@ func TestTheSaleLookupAnswersAtItsOwnPath(t *testing.T) {
 // The client field is the themed text combobox: it keeps what was typed after
 // a refusal and is marked with the reason that says why.
 func TestSaleFormUsesTheTextCombobox(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -520,6 +529,7 @@ func TestSaleFormUsesTheTextCombobox(t *testing.T) {
 }
 
 func TestTheSaleFormEscapesHostileText(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "HST", Name: hostile, Unit: hostile})
@@ -563,6 +573,7 @@ func TestTheSaleFormEscapesHostileText(t *testing.T) {
 // A sale never shows what its goods cost, so the form says nothing of cost
 // besides item names.
 func TestTheSaleFormNeverMentionsCost(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -579,6 +590,7 @@ func TestTheSaleFormNeverMentionsCost(t *testing.T) {
 }
 
 func TestASaleNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -604,6 +616,7 @@ func TestASaleNoteHoldsLineBreaksAndTabs(t *testing.T) {
 // The sale form is one column in one card, its lines say the most each can
 // sell, and a refused note says so with the full sentence.
 func TestTheSaleFormIsOneColumnWithTheMostYouCanSell(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

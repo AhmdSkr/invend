@@ -66,6 +66,7 @@ func (s *testSite) getHistoryHTMX(t *testing.T, target, token string) *httptest.
 }
 
 func TestPurchaseHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -131,6 +132,7 @@ func TestPurchaseHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
 }
 
 func TestPurchaseHistoryPagesByTwenty(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -171,6 +173,7 @@ func TestPurchaseHistoryPagesByTwenty(t *testing.T) {
 }
 
 func TestPurchaseVersionShowsTheReceiptAsItWas(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.fourVersions(t)
@@ -225,6 +228,7 @@ func TestPurchaseVersionShowsTheReceiptAsItWas(t *testing.T) {
 }
 
 func TestDocumentHistoryOfAnUnknownDocumentOrVersionIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -244,6 +248,7 @@ func TestDocumentHistoryOfAnUnknownDocumentOrVersionIsNotFound(t *testing.T) {
 }
 
 func TestReceiptsLinkToTheirHistory(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -265,6 +270,7 @@ func TestReceiptsLinkToTheirHistory(t *testing.T) {
 }
 
 func TestASaleRecostedByAnEditSaysSoWithoutItsCost(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, p2, sales := s.workedExample(t)
@@ -308,6 +314,7 @@ func TestASaleRecostedByAnEditSaysSoWithoutItsCost(t *testing.T) {
 }
 
 func TestOnlyAReCostVersionSaysACostWasRecalculated(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, p2, sales := s.workedExample(t)
@@ -341,6 +348,7 @@ func TestOnlyAReCostVersionSaysACostWasRecalculated(t *testing.T) {
 }
 
 func TestTheWordsForASaleEditAndVoid(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{"sale.edit": "Edited", "sale.void": "Voided", "sale.restore": "Restored", "purchase.restore": "Restored"} {
 		if got := causeOf(name); got != want {
 			t.Errorf("causeOf(%q) = %q, want %q", name, got, want)
@@ -365,6 +373,7 @@ func TestTheWordsForASaleEditAndVoid(t *testing.T) {
 }
 
 func TestTheHistoryPageTitlesItsBarAndDropsTheLocationSentence(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -383,6 +392,7 @@ func TestTheHistoryPageTitlesItsBarAndDropsTheLocationSentence(t *testing.T) {
 }
 
 func TestARefundOrReturnThatWroteAVersionSaysWhenItVoidedTheDocument(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, resource, action, want string
 	}{
@@ -407,6 +417,7 @@ func TestARefundOrReturnThatWroteAVersionSaysWhenItVoidedTheDocument(t *testing.
 }
 
 func TestAVoidedThenRestoredDocumentSaysSoInItsHistory(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -458,6 +469,7 @@ func TestAVoidedThenRestoredDocumentSaysSoInItsHistory(t *testing.T) {
 }
 
 func TestASaleRecostedByARestoreSaysSoWithoutItsCost(t *testing.T) {
+	t.Parallel()
 	// Each case voids a document and restores it, and returns the sale that
 	// both re-cost, version 3 of it, and the words that name the restore.
 	tests := []struct {
@@ -535,17 +547,21 @@ func wantRecostBy(t *testing.T, history string, versions []int64, sentences []st
 }
 
 func TestASaleRecostedByARefundSaysItWasRecostedByIt(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	// The later sale is dated after the refund, which brings lamps back at the
-	// first purchase's cost and so changes what the later sale cost.
+	// first purchase's cost, so changing the refund changes what the later sale
+	// cost.
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
 	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 3, "10.00")}})
 	parent := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 3, "15.00")}})
 	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(lamp, 4, "20.00")}})
 	later := s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(lamp, 2, "30.00")}})
-	s.moveSaleTo(t, later.ID, time.Now().Add(time.Hour))
 	made := s.refund(t, parent.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	// A new refund is dated after every sale, so the later sale is moved after
+	// it.
+	s.moveSaleTo(t, later.ID, time.Now().Add(time.Hour))
 	edited, err := s.refunds.Edit(t.Context(), s.actor(t), made.ID, made.Version, ledger.EditRefund{
 		Lines: []ledger.NewRefundLine{{SaleLineNo: 1, Quantity: 3}},
 	})
@@ -561,11 +577,11 @@ func TestASaleRecostedByARefundSaysItWasRecostedByIt(t *testing.T) {
 			cause, parent.ID, made.ID, version, made.ID)
 	}
 	history := s.do(t, http.MethodGet, salePath(later.ID)+"/history", nil, root).Body.String()
-	if got := strings.Join(versionAnchors(history), ","); got != "5,4,3,2,1" {
-		t.Fatalf("history lists versions %s, want 5,4,3,2,1", got)
+	if got := strings.Join(versionAnchors(history), ","); got != "4,3,2,1" {
+		t.Fatalf("history lists versions %s, want 4,3,2,1", got)
 	}
-	wantRecostBy(t, history, []int64{3, 4, 5}, []string{by("the creation of", 1), by("the edit of", 2), by("the void of", 3)})
-	version := s.do(t, http.MethodGet, salePath(later.ID)+"/history/5", nil, root).Body.String()
+	wantRecostBy(t, history, []int64{3, 4}, []string{by("the edit of", 2), by("the void of", 3)})
+	version := s.do(t, http.MethodGet, salePath(later.ID)+"/history/4", nil, root).Body.String()
 	if want := by("the void of", 3); !strings.Contains(version, want) {
 		t.Errorf("the version page is missing %q", want)
 	}
@@ -575,6 +591,7 @@ func TestASaleRecostedByARefundSaysItWasRecostedByIt(t *testing.T) {
 }
 
 func TestASaleRecostedByAReturnSaysItWasRecostedByIt(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	// Two earlier sales and a purchase make the IDs of the return's purchase
@@ -605,6 +622,7 @@ func TestASaleRecostedByAReturnSaysItWasRecostedByIt(t *testing.T) {
 }
 
 func TestAVersionSentenceSetsItsVerbApart(t *testing.T) {
+	t.Parallel()
 	link := sentencePart{Text: "Purchase #0002", Href: "/purchases/2/history/2"}
 	tests := []struct {
 		name  string

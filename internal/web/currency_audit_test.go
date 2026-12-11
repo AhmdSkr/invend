@@ -36,6 +36,7 @@ type currencyPost struct {
 }
 
 func TestACurrencyFormSaveRecordsOneAction(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prior saves are made first and not checked.
@@ -83,6 +84,7 @@ func TestACurrencyFormSaveRecordsOneAction(t *testing.T) {
 }
 
 func TestACurrencyFormSaveThatChangesNothingOrIsRefusedRecordsNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// hasPrice stores a price, which locks the code.
@@ -131,6 +133,7 @@ func TestACurrencyFormSaveThatChangesNothingOrIsRefusedRecordsNothing(t *testing
 }
 
 func TestACurrencyFormSaveWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		save currencyPost

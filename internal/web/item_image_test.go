@@ -64,6 +64,7 @@ func (s *testSite) storedItem(t *testing.T, id int64) catalog.Item {
 }
 
 func TestUploadingAnItemImage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -107,6 +108,7 @@ func TestUploadingAnItemImage(t *testing.T) {
 }
 
 func TestAStaleImageChangeShowsTheItemAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -133,6 +135,7 @@ func TestAStaleImageChangeShowsTheItemAsItIsNow(t *testing.T) {
 }
 
 func TestRemovingAnItemImage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -162,6 +165,7 @@ func TestRemovingAnItemImage(t *testing.T) {
 }
 
 func TestImageChangesAreConfirmedInADialog(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, itemPage{viewer: viewer{Username: "clerk"}, Item: catalog.Item{
 		ID: 7, SKU: "LMP", Name: "Desk lamp", Tags: []string{}, HasImage: true, Version: 4, CreatedAt: signedIn, UpdatedAt: signedIn,
 	}}).Body.String()
@@ -175,6 +179,7 @@ func TestImageChangesAreConfirmedInADialog(t *testing.T) {
 }
 
 func TestTheItemImageIsServedToSignedInUsers(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -235,6 +240,7 @@ func TestTheItemImageIsServedToSignedInUsers(t *testing.T) {
 }
 
 func TestAnyStoredImageIsServedByItsID(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)

@@ -78,6 +78,7 @@ func soldListed(body string) []string {
 }
 
 func TestTheSalesEntryIsInTheSidebarForEveryone(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -98,6 +99,7 @@ func TestTheSalesEntryIsInTheSidebarForEveryone(t *testing.T) {
 }
 
 func TestTheSalesListIsForSignedInUsers(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	if rec := s.do(t, http.MethodGet, "/sales", nil, ""); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/sign-in" {
@@ -106,6 +108,7 @@ func TestTheSalesListIsForSignedInUsers(t *testing.T) {
 }
 
 func TestTheSalesListShowsSalesNewestFirstAndPages(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -162,6 +165,7 @@ func TestTheSalesListShowsSalesNewestFirstAndPages(t *testing.T) {
 }
 
 func TestAnEmptySalesListSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	if body := s.do(t, http.MethodGet, "/sales", nil, root).Body.String(); !strings.Contains(body, "No sales yet.") {
@@ -173,6 +177,7 @@ func TestAnEmptySalesListSaysSo(t *testing.T) {
 }
 
 func TestTheSalesListSearchesAndFilters(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.signInClerk(t)
@@ -242,6 +247,7 @@ func TestTheSalesListSearchesAndFilters(t *testing.T) {
 }
 
 func TestTheSaleReceiptShowsTheSale(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.signInClerk(t)
@@ -288,6 +294,7 @@ func TestTheSaleReceiptShowsTheSale(t *testing.T) {
 }
 
 func TestTheSaleReceiptShowsNoCost(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -301,6 +308,7 @@ func TestTheSaleReceiptShowsNoCost(t *testing.T) {
 }
 
 func TestTheSaleReceiptEscapesWhatUsersWrote(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "HOS", Name: hostile})
@@ -320,6 +328,7 @@ func TestTheSaleReceiptEscapesWhatUsersWrote(t *testing.T) {
 }
 
 func TestAVoidedSaleReceiptSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -332,6 +341,7 @@ func TestAVoidedSaleReceiptSaysSo(t *testing.T) {
 }
 
 func TestTheSaleReceiptOffersEditAndVoidOnlyWhileLive(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -369,6 +379,7 @@ func TestTheSaleReceiptOffersEditAndVoidOnlyWhileLive(t *testing.T) {
 }
 
 func TestSaleReceiptsThatDoNotExistAreNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	for _, target := range []string{"/sales/999", "/sales/abc", "/sales/007", "/sales/0", "/sales/-1", "/sales/99999999999999999999"} {
@@ -382,6 +393,7 @@ func TestSaleReceiptsThatDoNotExistAreNotFound(t *testing.T) {
 }
 
 func TestTheSaleReceiptNeedsASession(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	if rec := s.do(t, http.MethodGet, "/sales/1", nil, ""); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/sign-in" {
@@ -390,6 +402,7 @@ func TestTheSaleReceiptNeedsASession(t *testing.T) {
 }
 
 func TestThePaperPicksTheSaleReceiptsPrintStylesheet(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -420,6 +433,7 @@ func TestThePaperPicksTheSaleReceiptsPrintStylesheet(t *testing.T) {
 }
 
 func TestTheSaleReceiptIsBuiltOfTheDocumentPieces(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, sale := s.soldLamps(t)
@@ -489,6 +503,7 @@ func TestTheSaleReceiptIsBuiltOfTheDocumentPieces(t *testing.T) {
 }
 
 func TestAVoidedSaleSaysWhichRefundWentWithItAndWhichWasVoidedOnItsOwn(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -518,6 +533,7 @@ func TestAVoidedSaleSaysWhichRefundWentWithItAndWhichWasVoidedOnItsOwn(t *testin
 }
 
 func TestTheSalesListSaysLiveOrVoidedAndWhatWasRefunded(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})

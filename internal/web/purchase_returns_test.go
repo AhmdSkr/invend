@@ -28,6 +28,7 @@ func (s *testSite) returnCount(t *testing.T) int {
 }
 
 func TestThePurchaseReturnPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -168,6 +169,7 @@ func TestThePurchaseReturnPage(t *testing.T) {
 }
 
 func TestThePurchaseReceiptShowsItsReturns(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -290,6 +292,7 @@ func TestThePurchaseReceiptShowsItsReturns(t *testing.T) {
 }
 
 func TestThePurchaseReceiptsPaperListsItsReturns(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

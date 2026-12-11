@@ -7,6 +7,7 @@ import (
 )
 
 func TestCompareTimelineOrdersLikeTheTimelineQuery(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	// Rows of one moment, stored so that neither the IDs nor the order of
 	// storing agree with the order the query gives: sales first, then
@@ -48,6 +49,7 @@ func TestCompareTimelineOrdersLikeTheTimelineQuery(t *testing.T) {
 }
 
 func TestCompareTimelineRanksTheKinds(t *testing.T) {
+	t.Parallel()
 	kinds := []string{"purchase", "stocktake", "sale", "refund", "return", "other"}
 	for i, a := range kinds {
 		for j, b := range kinds {
@@ -66,6 +68,7 @@ func TestCompareTimelineRanksTheKinds(t *testing.T) {
 }
 
 func TestPatchTimeline(t *testing.T) {
+	t.Parallel()
 	p1 := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
 	p2 := timelineRow{Kind: kindPurchase, DocumentID: 2, LineNo: 1, At: 20, Quantity: 4, UnitCost: 1100}
 	s1 := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2114}
@@ -157,6 +160,7 @@ func TestPatchTimeline(t *testing.T) {
 }
 
 func TestPatchTimelineRefusesAnUnknownOrDuplicateLine(t *testing.T) {
+	t.Parallel()
 	rows := []timelineRow{
 		{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000},
 		{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2},
@@ -184,6 +188,7 @@ func TestPatchTimelineRefusesAnUnknownOrDuplicateLine(t *testing.T) {
 }
 
 func TestPatchTimelineKeepsRefundRows(t *testing.T) {
+	t.Parallel()
 	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
 	s := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
 	r := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 1, At: 30, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}
@@ -229,6 +234,7 @@ func TestPatchTimelineKeepsRefundRows(t *testing.T) {
 }
 
 func TestPatchTimelineAddsARefund(t *testing.T) {
+	t.Parallel()
 	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
 	s1 := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
 	stored := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 1, At: 40, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}
@@ -291,6 +297,7 @@ func TestPatchTimelineAddsARefund(t *testing.T) {
 }
 
 func TestPatchTimelinePutsBackAStoredRefund(t *testing.T) {
+	t.Parallel()
 	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
 	s1 := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
 	stored := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 2, At: 40, Quantity: 1, TargetDocumentID: 5, TargetLineNo: 1}
@@ -339,6 +346,7 @@ func TestPatchTimelinePutsBackAStoredRefund(t *testing.T) {
 }
 
 func TestPatchTimelineChangesARefund(t *testing.T) {
+	t.Parallel()
 	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
 	s1 := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
 	r1 := timelineRow{Kind: kindRefund, DocumentID: 9, LineNo: 1, At: 40, Quantity: 2, TargetDocumentID: 5, TargetLineNo: 1}
@@ -406,6 +414,7 @@ func TestPatchTimelineChangesARefund(t *testing.T) {
 }
 
 func TestPatchTimelineReturnsUnitsOfAPurchase(t *testing.T) {
+	t.Parallel()
 	p1 := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 5, UnitCost: 10}
 	p2 := timelineRow{Kind: kindPurchase, DocumentID: 2, LineNo: 1, At: 20, Quantity: 5, UnitCost: 2}
 	s := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 5, LineCost: 30}
@@ -474,6 +483,7 @@ func TestPatchTimelineReturnsUnitsOfAPurchase(t *testing.T) {
 }
 
 func TestPatchTimelinePutsBackUnitsOfAPurchase(t *testing.T) {
+	t.Parallel()
 	p1 := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 10}
 	s := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 5, LineCost: 30}
 	// The line 1 of purchase 2 is all returned, so it is not a row.
@@ -528,6 +538,7 @@ func reversed(rows []timelineRow) []timelineRow {
 }
 
 func TestLoadTimelineReadsWasteAndStocktakeLines(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	// Rows of one moment: the stocktake line comes before the sale.
 	sale := soldAt(t, d, 50, soldLine{itemID: 1, quantity: 1, cost: 100})
@@ -552,6 +563,7 @@ func TestLoadTimelineReadsWasteAndStocktakeLines(t *testing.T) {
 }
 
 func TestCompareTimelineSortsWasteAfterReturns(t *testing.T) {
+	t.Parallel()
 	if compareTimeline(timelineRow{Kind: "return", At: 1}, timelineRow{Kind: kindWaste, At: 1}) >= 0 {
 		t.Errorf("a return sorts after waste of the same moment; want it before")
 	}
@@ -561,6 +573,7 @@ func TestCompareTimelineSortsWasteAfterReturns(t *testing.T) {
 }
 
 func TestPatchTimelineActsOnTheRowOfTheChangesKind(t *testing.T) {
+	t.Parallel()
 	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 9, UnitCost: 1000}
 	s := timelineRow{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2, LineCost: 2000}
 	w := timelineRow{Kind: kindWaste, DocumentID: 5, LineNo: 1, At: 30, Quantity: 3, LineCost: 3000}
@@ -612,6 +625,7 @@ func TestPatchTimelineActsOnTheRowOfTheChangesKind(t *testing.T) {
 }
 
 func TestPatchTimelineRefusesAnUnknownWasteLineOrKind(t *testing.T) {
+	t.Parallel()
 	rows := []timelineRow{
 		{Kind: kindSale, DocumentID: 5, LineNo: 1, At: 30, Quantity: 2},
 		{Kind: kindWaste, DocumentID: 7, LineNo: 1, At: 40, Quantity: 1},
@@ -640,6 +654,7 @@ func TestPatchTimelineRefusesAnUnknownWasteLineOrKind(t *testing.T) {
 }
 
 func TestPatchTimelineStocktake(t *testing.T) {
+	t.Parallel()
 	p := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 10, Quantity: 3, UnitCost: 1000}
 	up := timelineRow{
 		Kind: kindStocktake, DocumentID: 4, LineNo: 1, At: 20, Quantity: 2, UnitCost: 1100, LineCost: 2200, Up: true, Typed: true,

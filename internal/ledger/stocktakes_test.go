@@ -67,6 +67,7 @@ func storedStocktakeCosts(t *testing.T, d *db.DB, stocktakeID int64) []int64 {
 }
 
 func TestCreateStocktakeOfANewItemThenAfterAWasteTakesGoodsInAtTheAverage(t *testing.T) {
+	t.Parallel()
 	d, _, w, s := openStocktakeStore(t)
 
 	first, replayed, err := s.Create(t.Context(), actor, "", NewStocktake{
@@ -131,6 +132,7 @@ func TestCreateStocktakeOfANewItemThenAfterAWasteTakesGoodsInAtTheAverage(t *tes
 }
 
 func TestCreateStocktakeCostsEachKindOfLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		start     costing.Stock
@@ -178,6 +180,7 @@ func TestCreateStocktakeCostsEachKindOfLine(t *testing.T) {
 }
 
 func TestCreateStocktakeWithNoChangeWritesALineAndLeavesStockAlone(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	before := stocktakeWrites(t, d)
@@ -201,6 +204,7 @@ func TestCreateStocktakeWithNoChangeWritesALineAndLeavesStockAlone(t *testing.T)
 }
 
 func TestCreateStocktakeRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	manyLines := func(n int) []NewStocktakeLine {
 		lines := make([]NewStocktakeLine, n)
 		for i := range lines {
@@ -257,6 +261,7 @@ func TestCreateStocktakeRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
 }
 
 func TestCreateStocktakeRefusesTheCostRulesTogetherAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		lines []NewStocktakeLine
@@ -288,6 +293,7 @@ func TestCreateStocktakeRefusesTheCostRulesTogetherAndWritesNothing(t *testing.T
 }
 
 func TestCreateStocktakeNamesEveryStaleCountAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	stock(t, d, 2, costing.Stock{Quantity: 2, Value: 200})
@@ -317,6 +323,7 @@ func TestCreateStocktakeNamesEveryStaleCountAndWritesNothing(t *testing.T) {
 }
 
 func TestCreateStocktakeRefusesArchivedItemsBeforeStaleCountsAndCostRules(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	stock(t, d, 2, costing.Stock{Quantity: 2, Value: 200})
@@ -358,6 +365,7 @@ func TestCreateStocktakeRefusesArchivedItemsBeforeStaleCountsAndCostRules(t *tes
 }
 
 func TestCreateStocktakeRefusesAStockLimitNamingTheItem(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: costing.MaxValue})
 	before := stocktakeWrites(t, d)
@@ -380,6 +388,7 @@ func TestCreateStocktakeRefusesAStockLimitNamingTheItem(t *testing.T) {
 }
 
 func TestCreateStocktakeWithNoCurrencyIsRefusedWithAPlainReason(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('A', 'Item A', 0, 0)")
 	s := NewStocktakes(d)
@@ -399,6 +408,7 @@ func TestCreateStocktakeWithNoCurrencyIsRefusedWithAPlainReason(t *testing.T) {
 }
 
 func TestCreateStocktakeAnswersARepeatedKeyWithTheFirstStocktake(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	in := NewStocktake{Note: "recount", Lines: []NewStocktakeLine{tally(1, 5, 3, "")}}
@@ -428,6 +438,7 @@ func TestCreateStocktakeAnswersARepeatedKeyWithTheFirstStocktake(t *testing.T) {
 }
 
 func TestCreateStocktakeRefusesAKeyUsedForAnotherRequestAndABadKey(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		key  string
@@ -463,6 +474,7 @@ func TestCreateStocktakeRefusesAKeyUsedForAnotherRequestAndABadKey(t *testing.T)
 }
 
 func TestStocktakeAppearsInTheItemsLedgerWithItsSignedChangeAndNoRowForNoChange(t *testing.T) {
+	t.Parallel()
 	d, p, _, s := openStocktakeStore(t)
 	stock(t, d, 2, costing.Stock{Quantity: 4, Value: 400})
 	first, _, err := s.Create(t.Context(), actor, "", NewStocktake{

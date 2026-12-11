@@ -8,6 +8,7 @@ import (
 )
 
 func TestLineErrorsFindsEveryLineRefusalInLineOrder(t *testing.T) {
+	t.Parallel()
 	archived0 := &ArchivedError{Line: 0, ItemID: 1, SKU: "A"}
 	limit0 := &LimitError{Line: 0, ItemID: 1, SKU: "A", Limit: LimitQuantity}
 	stock2 := &StockError{Line: 2, ItemID: 3, SKU: "C", Unit: "pcs", OnHand: 1}

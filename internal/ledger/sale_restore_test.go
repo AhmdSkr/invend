@@ -11,6 +11,7 @@ import (
 )
 
 func TestSaleRestoreUndoesAVoidAndRecostsTheLaterSales(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	original := mustLoadSale(t, d, sales[0].ID)
@@ -84,6 +85,7 @@ func TestSaleRestoreUndoesAVoidAndRecostsTheLaterSales(t *testing.T) {
 }
 
 func TestSaleRestoreCostsTheLineAtItsPlaceNotByItsStoredCost(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 	if _, err := s.Void(t.Context(), actor, sales[0].ID, 1); err != nil {
@@ -124,6 +126,7 @@ func TestSaleRestoreCostsTheLineAtItsPlaceNotByItsStoredCost(t *testing.T) {
 }
 
 func TestSaleRestoreRefusesWhatLeavesALaterSaleShortAndNamesItsDate(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	if _, err := s.Void(t.Context(), actor, sales[0].ID, 1); err != nil {
@@ -154,6 +157,7 @@ func TestSaleRestoreRefusesWhatLeavesALaterSaleShortAndNamesItsDate(t *testing.T
 }
 
 func TestSaleRestoreRefusesAMissingStaleOrLiveSale(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the sale to restore
@@ -223,6 +227,7 @@ func TestSaleRestoreRefusesAMissingStaleOrLiveSale(t *testing.T) {
 }
 
 func TestSaleRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -275,6 +280,7 @@ func TestSaleRestoreRefusesEveryLineToRestoreOfAnArchivedItem(t *testing.T) {
 }
 
 func TestSaleRestoreLeavesALineAnEditRemovedRemoved(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 10, "1"), buy(2, 10, "1"))
 	sale := mustSell(t, s, sell(1, 3, "1"), sell(2, 2, "1"))
@@ -306,6 +312,7 @@ func TestSaleRestoreLeavesALineAnEditRemovedRemoved(t *testing.T) {
 }
 
 func TestSaleVoidAfterARestoreWorks(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 9, "1"))
 	sale := mustSell(t, s, sell(1, 3, "1"))
@@ -329,6 +336,7 @@ func TestSaleVoidAfterARestoreWorks(t *testing.T) {
 }
 
 func TestSaleRestoreWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	if _, err := s.Void(t.Context(), actor, sales[0].ID, 1); err != nil {
@@ -356,6 +364,7 @@ func TestSaleRestoreWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T
 }
 
 func TestSaleRestoreRestoresTheRefundsItsVoidVoided(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	if _, err := s.Void(t.Context(), actor, rs.second, 4); err != nil {
@@ -427,6 +436,7 @@ func TestSaleRestoreRestoresTheRefundsItsVoidVoided(t *testing.T) {
 }
 
 func TestSaleRestoreRefusesWhatRunsShortOnTheNetOfItsRefunds(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	if _, err := s.Void(t.Context(), actor, rs.second, 4); err != nil {
@@ -463,6 +473,7 @@ func TestSaleRestoreRefusesWhatRunsShortOnTheNetOfItsRefunds(t *testing.T) {
 }
 
 func TestSaleVoidAndRestoreAgainTakeTheRefundAlong(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	if _, err := s.Void(t.Context(), actor, rs.second, 4); err != nil {
@@ -524,6 +535,7 @@ func TestSaleVoidAndRestoreAgainTakeTheRefundAlong(t *testing.T) {
 }
 
 func TestSaleRefundsVoidedWithSaleNamesOnlyWhatItsVoidVoided(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	r := NewRefunds(d)
@@ -570,6 +582,7 @@ func TestSaleRefundsVoidedWithSaleNamesOnlyWhatItsVoidVoided(t *testing.T) {
 }
 
 func TestSaleRefundsVoidedWithSaleLeavesOutARefundVoidedOnItsOwnAfterARestore(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	r := NewRefunds(d)

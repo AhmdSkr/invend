@@ -15,6 +15,7 @@ import (
 )
 
 func TestRequestedPage(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		target string
@@ -40,6 +41,7 @@ func TestRequestedPage(t *testing.T) {
 }
 
 func TestNewPager(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		target      string
@@ -88,6 +90,7 @@ func TestNewPager(t *testing.T) {
 }
 
 func TestPageWindow(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		current int
@@ -113,6 +116,7 @@ func TestPageWindow(t *testing.T) {
 }
 
 func TestPageURLKeepsOtherParameters(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		target string
@@ -216,6 +220,7 @@ func renderTwoTables(t *testing.T, target, hxTarget string, fruitRows, vegRows i
 }
 
 func TestRenderTablesChoosesFragmentOrPage(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		hxRequest string
@@ -302,6 +307,7 @@ func fruitPager(t *testing.T, target string, fruitRows int) string {
 }
 
 func TestPagerOnAnEmptyTable(t *testing.T) {
+	t.Parallel()
 	body := renderTwoTables(t, "/list", "", 0, 0).Body.String()
 	if strings.Contains(body, `aria-label="Pagination"`) {
 		t.Error("an empty table has a pager")
@@ -309,6 +315,7 @@ func TestPagerOnAnEmptyTable(t *testing.T) {
 }
 
 func TestPagerOnOnePage(t *testing.T) {
+	t.Parallel()
 	nav := fruitPager(t, "/list", 5)
 	if nav == "" {
 		t.Fatal("a table with rows has no pager")
@@ -328,6 +335,7 @@ func TestPagerOnOnePage(t *testing.T) {
 }
 
 func TestPagerOnManyPages(t *testing.T) {
+	t.Parallel()
 	// 200 rows is 10 pages; page 5 shows 1 … 3 4 5 6 7 … 10.
 	nav := fruitPager(t, "/list?fruit.page=5&veg.page=2&q=x", 200)
 	if nav == "" {
@@ -361,6 +369,7 @@ func TestPagerOnManyPages(t *testing.T) {
 }
 
 func TestPagerAtTheEnds(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		target      string
@@ -390,6 +399,7 @@ func TestPagerAtTheEnds(t *testing.T) {
 // Each table's links turn only that table: the veg pager on a page showing
 // fruit page 2 keeps fruit on page 2.
 func TestEachTableTurnsItsOwnPages(t *testing.T) {
+	t.Parallel()
 	body := renderTwoTables(t, "/list?fruit.page=2", "", 45, 45).Body.String()
 	navs := pagerNav.FindAllString(body, -1)
 	if len(navs) != 2 {
@@ -421,6 +431,7 @@ func pagerIDs(nav string) []string {
 // Every control but a gap has an id of its own table's that a page turn
 // keeps, so htmx can put focus back on the control that was pressed.
 func TestPagerControlsKeepTheirIDs(t *testing.T) {
+	t.Parallel()
 	five := pagerIDs(fruitPager(t, "/list?fruit.page=5", 200))
 	want := []string{
 		"table-fruit-prev", "table-fruit-page-1", "table-fruit-page-3", "table-fruit-page-4", "table-fruit-page-5",

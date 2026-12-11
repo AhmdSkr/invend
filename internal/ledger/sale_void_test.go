@@ -61,11 +61,11 @@ func refundSecondSale(t *testing.T, d *db.DB) refundedSale {
 	t.Helper()
 	r := NewRefunds(d)
 	second, third, at := refundWorkedExample(t, d)
-	own := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	own := mustRefundNow(t, d, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
 	if _, err := r.Void(t.Context(), actor, own.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	live := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	live := mustRefundNow(t, d, second, NewRefundLine{SaleLineNo: 1, Quantity: 2})
 	if l := saleLine(t, d, third, 1); l != (storedLine{cost: 2115, cause: "recost", version: 2}) {
 		t.Fatalf("third sale's line = %+v, want 2115 by a recost at version 2", l)
 	}
@@ -95,6 +95,7 @@ func actionEffects(t *testing.T, d *db.DB) []effect {
 }
 
 func TestSaleVoidPutsTheGoodsBackAtTheSalesDateAndRecostsTheLaterSales(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 
@@ -154,6 +155,7 @@ func TestSaleVoidPutsTheGoodsBackAtTheSalesDateAndRecostsTheLaterSales(t *testin
 }
 
 func TestSaleVoidOfTheLastSaleRecostsNothing(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 
@@ -178,6 +180,7 @@ func TestSaleVoidOfTheLastSaleRecostsNothing(t *testing.T) {
 }
 
 func TestSaleVoidOfASaleOfTwoItemsRecostsALaterSaleOfBothOnce(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 3, "10.00"), buy(2, 3, "10.00"))
 	mustBuy(t, p, buy(1, 4, "11.00"), buy(2, 4, "11.00"))
@@ -209,6 +212,7 @@ func TestSaleVoidOfASaleOfTwoItemsRecostsALaterSaleOfBothOnce(t *testing.T) {
 }
 
 func TestSaleVoidRefusesWhatPutsAnItemOverALimit(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	// The sale takes 1 of the most an item may hold, and a later purchase
 	// of 1 brings it back to the most; the sale's goods back as well would
@@ -239,6 +243,7 @@ func TestSaleVoidRefusesWhatPutsAnItemOverALimit(t *testing.T) {
 }
 
 func TestSaleVoidRefusesAMissingStaleOrVoidedSale(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the sale to void and
@@ -297,6 +302,7 @@ func TestSaleVoidRefusesAMissingStaleOrVoidedSale(t *testing.T) {
 }
 
 func TestSaleVoidRefusesEveryLiveLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -346,6 +352,7 @@ func TestSaleVoidRefusesEveryLiveLineOfAnArchivedItem(t *testing.T) {
 }
 
 func TestSaleVoidVoidsItsLiveRefundsInTheSameReplay(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	r := NewRefunds(d)
@@ -408,6 +415,7 @@ func TestSaleVoidVoidsItsLiveRefundsInTheSameReplay(t *testing.T) {
 }
 
 func TestSaleVoidChecksStockOnTheNetOfItsRefunds(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	r := NewRefunds(d)
@@ -437,6 +445,7 @@ func TestSaleVoidChecksStockOnTheNetOfItsRefunds(t *testing.T) {
 }
 
 func TestSaleVoidWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	before, sale := saleEditWrites(t, d), mustLoadSale(t, d, sales[0].ID)
@@ -461,6 +470,7 @@ func TestSaleVoidWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
 }
 
 func TestSaleVoidWithARefundWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	before, saleBefore := refundEditWrites(t, d), mustLoadSale(t, d, rs.second)
@@ -487,6 +497,7 @@ func TestSaleVoidWithARefundWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *t
 }
 
 func TestSalePreviewVoidShowsWhatVoidRecostsAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	before, sale := saleEditWrites(t, d), mustLoadSale(t, d, sales[0].ID)
@@ -532,6 +543,7 @@ func TestSalePreviewVoidShowsWhatVoidRecostsAndWritesNothing(t *testing.T) {
 }
 
 func TestSalePreviewVoidNamesTheRefundsItVoids(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	rs := refundSecondSale(t, d)
 	before := refundEditWrites(t, d)

@@ -69,6 +69,7 @@ func edit(version int64, lines ...NewLine) PurchaseEdit {
 }
 
 func TestEditRecostsTheLaterSalesOfTheWorkedExample(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 
@@ -111,6 +112,7 @@ func TestEditRecostsTheLaterSalesOfTheWorkedExample(t *testing.T) {
 }
 
 func TestPreviewEditShowsTheSalesItRecostsAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 	before, purchase := editWrites(t, d), mustLoad(t, d, p2)
@@ -140,6 +142,7 @@ func TestPreviewEditShowsTheSalesItRecostsAndWritesNothing(t *testing.T) {
 }
 
 func TestAnEditThatChangesNothingWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	id := mustBuy(t, p, buy(1, 4, "11.00"))
 	before, purchase := editWrites(t, d), mustLoad(t, d, id)
@@ -163,6 +166,7 @@ func TestAnEditThatChangesNothingWritesNothing(t *testing.T) {
 }
 
 func TestEditRefusesAMissingStaleVoidedOrBadPurchase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the purchase to edit
@@ -238,6 +242,7 @@ func TestEditRefusesAMissingStaleVoidedOrBadPurchase(t *testing.T) {
 }
 
 func TestEditRefusesALineBelowWhatIsReturned(t *testing.T) {
+	t.Parallel()
 	quantityBelow := FieldError{Field: "lines/0/quantity", Reason: "this line has 2 returned; a quantity is at least 2"}
 	removedB := FieldError{Field: "lines", Reason: "item B has 1 returned; void its returns before removing it"}
 	tests := []struct {
@@ -292,6 +297,7 @@ func TestEditRefusesALineBelowWhatIsReturned(t *testing.T) {
 }
 
 func TestEditKeepsALineAtWhatIsReturnedAndRemovesOneWhoseReturnsAreVoided(t *testing.T) {
+	t.Parallel()
 	d, r, id := returnShop(t)
 	p := NewPurchases(d)
 	mustReturn(t, r, id, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2})
@@ -314,6 +320,7 @@ func TestEditKeepsALineAtWhatIsReturnedAndRemovesOneWhoseReturnsAreVoided(t *tes
 }
 
 func TestEditRefusesEveryTouchedLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -349,6 +356,7 @@ func TestEditRefusesEveryTouchedLineOfAnArchivedItem(t *testing.T) {
 }
 
 func TestEditOfAPurchaseHoldingAnArchivedItemChangesItsOtherLines(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	id := mustBuy(t, p, buy(1, 3, "1"), buy(2, 2, "1"))
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id = 2")
@@ -366,6 +374,7 @@ func TestEditOfAPurchaseHoldingAnArchivedItemChangesItsOtherLines(t *testing.T) 
 }
 
 func TestEditRemovesAndAddsLines(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	id := mustBuy(t, p, buy(1, 3, "10.00"), buy(2, 2, "5.00"))
 
@@ -405,6 +414,7 @@ func TestEditRemovesAndAddsLines(t *testing.T) {
 }
 
 func TestEditRefusesALineNumberPastTheLast(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	// Lines 1 to 199 removed by edits and line 200 live, as no route can
 	// store them quickly.
@@ -451,6 +461,7 @@ func TestEditRefusesALineNumberPastTheLast(t *testing.T) {
 }
 
 func TestEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 	before, purchase := editWrites(t, d), mustLoad(t, d, p2)
@@ -479,6 +490,7 @@ func TestEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
 }
 
 func TestEditWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 	before, purchase := editWrites(t, d), mustLoad(t, d, p2)

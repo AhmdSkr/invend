@@ -11,6 +11,7 @@ import (
 )
 
 func TestTheStocktakePageOffersTheButtonsOfItsState(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 
@@ -56,6 +57,7 @@ func TestTheStocktakePageOffersTheButtonsOfItsState(t *testing.T) {
 }
 
 func TestAStocktakeVoidThatRecostsNothingVoidsDirectly(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 
@@ -88,6 +90,7 @@ func TestAStocktakeVoidThatRecostsNothingVoidsDirectly(t *testing.T) {
 }
 
 func TestAStocktakeVoidThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t).withWastes()
 	_, root := s.setUp(t)
 	_, first, _, _, _ := s.stocktakeRecosting(t)
@@ -124,6 +127,7 @@ func TestAStocktakeVoidThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStaleStocktakeVoidIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	if _, err := s.site.stocktakes.Edit(t.Context(), s.actor(t), made.ID, ledger.StocktakeEdit{
@@ -144,6 +148,7 @@ func TestAStaleStocktakeVoidIsRefused(t *testing.T) {
 }
 
 func TestAStocktakeVoidThatTheLedgerRefusesIsSaidInAToast(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 

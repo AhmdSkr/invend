@@ -8,6 +8,7 @@ import (
 )
 
 func TestGetOfAnUnknownWasteIsErrNoWaste(t *testing.T) {
+	t.Parallel()
 	_, _, w := openWasteStore(t)
 	if _, err := w.Get(t.Context(), 42); !errors.Is(err, ErrNoWaste) {
 		t.Errorf("Get = %v, want ErrNoWaste", err)
@@ -15,6 +16,7 @@ func TestGetOfAnUnknownWasteIsErrNoWaste(t *testing.T) {
 }
 
 func TestGetReturnsTheWasteItsLinesCostsAndWhoMadeIt(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	stock(t, d, 2, costing.Stock{Quantity: 4, Value: 1000})
@@ -44,6 +46,7 @@ func TestGetReturnsTheWasteItsLinesCostsAndWhoMadeIt(t *testing.T) {
 }
 
 func TestGetReportsTheWastesNewestUpdateAcrossHeaderAndLines(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	made, _, err := w.Create(t.Context(), actor, "", NewWaste{Note: "x", Lines: []NewWasteLine{discard(1, 1)}})

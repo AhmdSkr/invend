@@ -11,6 +11,7 @@ import (
 )
 
 func TestTheWasteEditLookupAnswersWithWhatTheWasteCouldTake(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp, first, later, _, _ := s.wasteRecosting(t)

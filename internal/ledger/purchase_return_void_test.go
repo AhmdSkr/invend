@@ -12,6 +12,7 @@ import (
 )
 
 func TestVoidPurchaseReturnOfTheWorkedExample(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	p1, _, sale := returnExample(t, d)
@@ -66,6 +67,7 @@ func TestVoidPurchaseReturnOfTheWorkedExample(t *testing.T) {
 }
 
 func TestVoidPurchaseReturnKeepsItsLines(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	created := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2}, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})
 	if _, err := r.Void(t.Context(), actor, created.ID, 1); err != nil {
@@ -98,6 +100,7 @@ func TestVoidPurchaseReturnKeepsItsLines(t *testing.T) {
 }
 
 func TestVoidPurchaseReturnTellsTheLinesItsVoidRemovedByVersion(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	created := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 2}, NewPurchaseReturnLine{PurchaseLineNo: 2, Quantity: 1})
 	// The edit removes line 2, then the void removes line 1.
@@ -129,6 +132,7 @@ func TestVoidPurchaseReturnTellsTheLinesItsVoidRemovedByVersion(t *testing.T) {
 }
 
 func TestVoidPurchaseReturnRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prepare changes the shop before the void; it returns the version
@@ -203,6 +207,7 @@ func TestVoidPurchaseReturnRefusals(t *testing.T) {
 }
 
 func TestVoidPurchaseReturnWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	ret := mustReturn(t, r, purchaseID, NewPurchaseReturnLine{PurchaseLineNo: 1, Quantity: 1})
 	before, purchaseBefore := returnEditWrites(t, d), mustLoad(t, d, purchaseID)
@@ -224,6 +229,7 @@ func TestVoidPurchaseReturnWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *te
 }
 
 func TestPreviewPurchaseReturnVoidListsTheSalesVoidRecosts(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	p1, _, sale := returnExample(t, d)

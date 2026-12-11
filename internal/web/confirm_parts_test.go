@@ -19,6 +19,7 @@ func init() {
 }
 
 func TestTheConfirmationSentenceSaysWhatConfirmDoes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		page purchaseConfirmPage
@@ -55,6 +56,7 @@ func TestTheConfirmationSentenceSaysWhatConfirmDoes(t *testing.T) {
 }
 
 func TestTheConfirmationBannerListsTheStepsInOrder(t *testing.T) {
+	t.Parallel()
 	page := purchaseConfirmPage{SaleID: 14, IsVoid: true, AllSales: 2, Refunds: []int64{1, 2}, Header: docHeader{Kind: "Sale", Number: "#0014"}}
 	banner := page.Banner()
 	if want := "Voiding Sale #0014 re-costs 2 later sales."; banner.Title != want {
@@ -71,6 +73,7 @@ func TestTheConfirmationBannerListsTheStepsInOrder(t *testing.T) {
 }
 
 func TestTheConfirmationBarColoursAndCancels(t *testing.T) {
+	t.Parallel()
 	void := renderDocPart(t, "confirm-bar", purchaseConfirmPage{SaleID: 1, IsVoid: true, Header: docHeader{Kind: "Sale", Number: "#0001"}}.Bar())
 	restore := renderDocPart(t, "confirm-bar", purchaseConfirmPage{SaleID: 1, IsVoid: true, IsRestore: true, Header: docHeader{Kind: "Sale", Number: "#0001"}}.Bar())
 	edit := renderDocPart(t, "confirm-bar", purchaseConfirmPage{PurchaseID: 1, AllSales: 1}.Bar())
@@ -80,6 +83,7 @@ func TestTheConfirmationBarColoursAndCancels(t *testing.T) {
 }
 
 func TestTheConfirmationCostTablesShowNowAndAfter(t *testing.T) {
+	t.Parallel()
 	now := &shownPrice{Symbol: "$", Amount: "11.40"}
 	after := &shownPrice{Symbol: "$", Amount: "12.75"}
 	items := renderDocPart(t, "confirm-items", confirmItems{Currency: "USD", Rows: []confirmItemRow{
@@ -100,6 +104,7 @@ func TestTheConfirmationCostTablesShowNowAndAfter(t *testing.T) {
 }
 
 func TestTheConfirmationSentenceCountsWastesAndStocktakes(t *testing.T) {
+	t.Parallel()
 	head := docHeader{Kind: "Waste", Number: "#0007"}
 	tests := []struct {
 		name string
@@ -171,6 +176,7 @@ func TestTheConfirmationSentenceCountsWastesAndStocktakes(t *testing.T) {
 }
 
 func TestTheConfirmationBannerOfAWasteListsTheStepsInOrder(t *testing.T) {
+	t.Parallel()
 	page := purchaseConfirmPage{
 		WasteID: 7, IsVoid: true, IsRestore: true, AllSales: 1, Header: docHeader{Kind: "Waste", Number: "#0007"},
 		Stocktakes: []ledger.PreviewStocktake{{StocktakeID: 1}},
@@ -188,6 +194,7 @@ func TestTheConfirmationBannerOfAWasteListsTheStepsInOrder(t *testing.T) {
 }
 
 func TestTheWasteAndStocktakeTablesShowACostForWastesOnly(t *testing.T) {
+	t.Parallel()
 	now := &shownPrice{Symbol: "$", Amount: "10.00"}
 	after := &shownPrice{Symbol: "$", Amount: "11.50"}
 	wastes := renderDocPart(t, "confirm-wastes", confirmWastes{Currency: "USD", Rows: []confirmWasteRow{
@@ -202,6 +209,7 @@ func TestTheWasteAndStocktakeTablesShowACostForWastesOnly(t *testing.T) {
 }
 
 func TestAPurchaseEditThatRecostsAWasteAndAStocktakeListsThem(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -243,6 +251,7 @@ func TestAPurchaseEditThatRecostsAWasteAndAStocktakeListsThem(t *testing.T) {
 }
 
 func TestASaleEditThatRecostsAWasteAloneListsOnlyTheWaste(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -273,6 +282,7 @@ func TestASaleEditThatRecostsAWasteAloneListsOnlyTheWaste(t *testing.T) {
 }
 
 func TestTheConfirmationOfASaleIsUnchangedWhenNoWasteOrStocktakeIsInvolved(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, first, _ := s.recostedExample(t)
@@ -295,6 +305,7 @@ func TestTheConfirmationOfASaleIsUnchangedWhenNoWasteOrStocktakeIsInvolved(t *te
 }
 
 func TestTheConfirmationOfAStocktakeNamesItsChangeInStockInBothDirections(t *testing.T) {
+	t.Parallel()
 	head := docHeader{Kind: "Stocktake", Number: "#0007"}
 	tests := []struct {
 		name string
@@ -334,6 +345,7 @@ func TestTheConfirmationOfAStocktakeNamesItsChangeInStockInBothDirections(t *tes
 }
 
 func TestTheRecalculationStepAgreesItsVerbWithWhatIsRecosted(t *testing.T) {
+	t.Parallel()
 	stocktakes := func(n int) []ledger.PreviewStocktake { return make([]ledger.PreviewStocktake, n) }
 	tests := []struct {
 		name string

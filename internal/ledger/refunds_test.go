@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"database/sql"
 	"errors"
 	"reflect"
 	"slices"
@@ -49,6 +50,26 @@ func refundOf(saleID, lineNo, quantity int64) NewRefund {
 // then comes after a refund made now.
 func later() int64 { return time.Now().Add(time.Hour).UnixMilli() }
 
+// mustRefundNow stores a refund of the sale saleID dated by the clock, even
+// when a test has dated a sale later(). Create never does that, as it dates a
+// new document after every other.
+func mustRefundNow(t *testing.T, d *db.DB, saleID int64, lines ...NewRefundLine) Refund {
+	t.Helper()
+	var id int64
+	err := db.InTx(t.Context(), d, func(tx *sql.Tx) error {
+		c, err := checkRefund(t.Context(), tx, NewRefund{SaleID: saleID, Lines: lines})
+		if err != nil {
+			return err
+		}
+		id, err = storeRefund(t.Context(), tx, actor, c, time.Now().UnixMilli())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mustLoadRefund(t, d, id)
+}
+
 // refundShop is a store with one sale of 3 units of item A and 2 of item B,
 // both at 15.00, bought at 10.00. It returns the sale.
 func refundShop(t *testing.T) (*db.DB, *Sales, *Refunds, Sale) {
@@ -59,6 +80,7 @@ func refundShop(t *testing.T) (*db.DB, *Sales, *Refunds, Sale) {
 }
 
 func TestRefundStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 	boughtAt(t, d, 1000, 1, 3, 1000)
@@ -96,6 +118,7 @@ func TestRefundStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
 }
 
 func TestCreateRefundOfTheWorkedExample(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 	// 3 at 10.00 and 4 at 11.00 make Q 7 and V 7400. The sales of 2, 3 and 2
@@ -180,9 +203,9 @@ func TestCreateRefundOfTheWorkedExample(t *testing.T) {
 	}
 }
 
-func TestCreateRefundRecostsTheLaterSales(t *testing.T) {
+func TestARefundDatedBeforeALaterSaleRecostsIt(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
-	r := NewRefunds(d)
 	// 3 at 10.00, a sale of 2 at 2000, 4 at 11.00 (Q 5, V 5400), a sale of 2
 	// at 2160 (Q 3, V 3240) and one dated after the refund at 2160.
 	boughtAt(t, d, 1000, 1, 3, 1000)
@@ -191,7 +214,6 @@ func TestCreateRefundRecostsTheLaterSales(t *testing.T) {
 	soldAt(t, d, 4000, soldLine{itemID: 1, quantity: 2, cost: 2160})
 	at := later()
 	last := soldAt(t, d, at, soldLine{itemID: 1, quantity: 2, cost: 2160})
-	in := refundOf(first, 1, 1)
 
 	// The refund brings back 1 of the first sale's 2 units at 1000: Q 4, V
 	// 4240. The last sale then costs 2 x 4240 / 4 = 2120 and leaves Q 2 and
@@ -200,26 +222,9 @@ func TestCreateRefundRecostsTheLaterSales(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := refundWrites(t, d)
-	pv, err := r.PreviewCreate(t.Context(), actor, "", in)
-	if err != nil {
-		t.Fatalf("PreviewCreate = %v", err)
-	}
-	wantSales := []PreviewSale{{SaleID: last, At: time.UnixMilli(at), Old: 2160, New: 2120}}
-	if !reflect.DeepEqual(pv.Sales, wantSales) {
-		t.Errorf("preview sales = %+v, want %+v", pv.Sales, wantSales)
-	}
-	if len(pv.Items) != 1 || pv.Items[0].ItemID != 1 || pv.Items[0].After != (costing.Stock{Quantity: 2, Value: 2120}) {
-		t.Errorf("preview items = %+v, want item 1 left with 2 worth 2120", pv.Items)
-	}
-	if got := refundWrites(t, d); got != before {
-		t.Errorf("writes = %+v, want %+v: a preview writes nothing", got, before)
-	}
 
-	got, _, err := r.Create(t.Context(), actor, "", in)
-	if err != nil {
-		t.Fatalf("Create = %v", err)
-	}
+	got := mustRefundNow(t, d, first, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+
 	if l := saleLine(t, d, last, 1); l != (storedLine{cost: 2120, cause: "recost", version: 2}) {
 		t.Errorf("last sale's line = %+v, want 2120 by a recost at version 2", l)
 	}
@@ -235,7 +240,7 @@ func TestCreateRefundRecostsTheLaterSales(t *testing.T) {
 	}
 
 	// The refund added in memory, at its stored date, is the row Create
-	// stored, and plans the re-costs Create wrote.
+	// stored, and plans the re-costs that were written.
 	patched, err := patchTimeline(timeline, saleChange{Op: addRefund, DocumentID: first, LineNo: 1, At: got.CreatedAt.UnixMilli(), Quantity: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +269,36 @@ func TestCreateRefundRecostsTheLaterSales(t *testing.T) {
 	}
 }
 
+func TestPreviewRefundCreateDatesTheRefundAfterEverySale(t *testing.T) {
+	t.Parallel()
+	d, _, _ := openStore(t)
+	r := NewRefunds(d)
+	// 3 at 10.00 and a sale of 2 at 2000 leave 1 worth 1000, and a sale dated
+	// an hour from now takes it.
+	boughtAt(t, d, 1000, 1, 3, 1000)
+	first := soldAt(t, d, 2000, soldLine{itemID: 1, quantity: 2, cost: 2000})
+	soldAt(t, d, later(), soldLine{itemID: 1, quantity: 1, cost: 1000})
+	before := refundWrites(t, d)
+
+	// The refund goes after that sale, so it re-costs nothing and leaves the
+	// 1 unit it brings back, at 1000.
+	pv, err := r.PreviewCreate(t.Context(), actor, "", refundOf(first, 1, 1))
+	if err != nil {
+		t.Fatalf("PreviewCreate = %v", err)
+	}
+	if len(pv.Sales) != 0 {
+		t.Errorf("preview sales = %+v, want none", pv.Sales)
+	}
+	if len(pv.Items) != 1 || pv.Items[0].ItemID != 1 || pv.Items[0].After != (costing.Stock{Quantity: 1, Value: 1000}) {
+		t.Errorf("preview items = %+v, want item 1 left with 1 worth 1000", pv.Items)
+	}
+	if got := refundWrites(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: a preview writes nothing", got, before)
+	}
+}
+
 func TestCreateRefundRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prepare changes the shop before the refund of in(saleID).
@@ -424,6 +458,7 @@ func TestCreateRefundRefusals(t *testing.T) {
 }
 
 func TestCreateRefundOverAStockLimitIsRefused(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 	boughtAt(t, d, 1000, 1, costing.MaxQuantity, 1)
@@ -446,6 +481,7 @@ func TestCreateRefundOverAStockLimitIsRefused(t *testing.T) {
 }
 
 func TestCreateRefundReplaysAKeyUsedForTheSameRequest(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	first, replayed, err := r.Create(t.Context(), actor, "key-1", NewRefund{SaleID: sale.ID, Note: "torn", Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 1}}})
 	if err != nil || replayed {
@@ -466,6 +502,7 @@ func TestCreateRefundReplaysAKeyUsedForTheSameRequest(t *testing.T) {
 }
 
 func TestPreviewCreateRefundOfAKeyUsedForTheSameRequest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		key        string
@@ -507,6 +544,7 @@ func TestPreviewCreateRefundOfAKeyUsedForTheSameRequest(t *testing.T) {
 }
 
 func TestCreateRefundRefusesAKeyUsedForAnotherRequest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   func(saleID int64) NewRefund
@@ -539,6 +577,7 @@ func TestCreateRefundRefusesAKeyUsedForAnotherRequest(t *testing.T) {
 }
 
 func TestCreateRefundRecordsOneActionWithTheSaleItRefunds(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	effectsBefore := effects(t, d)
 	refund, _, err := r.Create(t.Context(), actor, "", NewRefund{SaleID: sale.ID, Lines: []NewRefundLine{{SaleLineNo: 2, Quantity: 1}, {SaleLineNo: 1, Quantity: 2}}})
@@ -567,6 +606,7 @@ func TestCreateRefundRecordsOneActionWithTheSaleItRefunds(t *testing.T) {
 }
 
 func TestCreateRefundWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	before := refundWrites(t, d)
 	exec(t, d, `CREATE TRIGGER test_audit_fails BEFORE INSERT ON action_audit

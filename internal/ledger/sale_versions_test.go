@@ -20,6 +20,7 @@ func saleVersionNumbers(versions []SaleVersion) []int64 {
 }
 
 func TestSaleVersionsNameTheActionBehindEachRecost(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 	bob := addUser(t, d, 3, "bob")
@@ -73,6 +74,7 @@ func TestSaleVersionsNameTheActionBehindEachRecost(t *testing.T) {
 }
 
 func TestASaleVersionCarriesNoCost(t *testing.T) {
+	t.Parallel()
 	_, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 	if _, err := p.Edit(t.Context(), actor, p2, edit(1, buy(1, 4, "12.00"))); err != nil {
@@ -105,6 +107,7 @@ func TestASaleVersionCarriesNoCost(t *testing.T) {
 }
 
 func TestSaleVersionsShowASaleEditAsAnEditWithNoCost(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	bob := addUser(t, d, 3, "bob")
@@ -142,6 +145,7 @@ func TestSaleVersionsShowASaleEditAsAnEditWithNoCost(t *testing.T) {
 }
 
 func TestARecostedSaleNamesTheSaleEditBehindIt(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	a, b := recostedSales(t, d)
 	bob := addUser(t, d, 3, "bob")
@@ -173,6 +177,7 @@ func TestARecostedSaleNamesTheSaleEditBehindIt(t *testing.T) {
 }
 
 func TestSaleVersionsShowAVoidAsALastVersionWithNoCost(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	bob := addUser(t, d, 3, "bob")
@@ -206,6 +211,7 @@ func TestSaleVersionsShowAVoidAsALastVersionWithNoCost(t *testing.T) {
 }
 
 func TestASaleRecostedByAVoidNamesTheSaleVoidBehindIt(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	bob := addUser(t, d, 3, "bob")
@@ -235,6 +241,7 @@ func TestASaleRecostedByAVoidNamesTheSaleVoidBehindIt(t *testing.T) {
 }
 
 func TestSaleVersionsNameTheRefundActionBehindThem(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	r := NewRefunds(d)
 	second, _, _ := refundWorkedExample(t, d)
@@ -300,10 +307,11 @@ func TestSaleVersionsNameTheRefundActionBehindThem(t *testing.T) {
 }
 
 func TestSaleVersionsNameTheRefundThatReCostedALaterSale(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	r := NewRefunds(d)
 	second, third, _ := refundWorkedExample(t, d)
-	created := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	created := mustRefundNow(t, d, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
 	if _, err := r.Edit(t.Context(), actor, created.ID, 1, EditRefund{Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 2}}}); err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/db"
@@ -78,10 +77,9 @@ type refundToStore struct {
 	lines []refundLineToStore
 }
 
-// Create stores a new refund at version 1, dated now, brings its goods back
-// into stock at their share of what the sale's lines cost, and re-costs every
-// later sale of each item it holds, all in one transaction with one action: a
-// refusal writes nothing.
+// Create stores a new refund at version 1, dated after every other document,
+// and brings its goods back into stock at their share of what the sale's lines
+// cost, all in one transaction with one action: a refusal writes nothing.
 //
 // key is the request's idempotency key, or "" for none. A key used before for
 // the same request returns that refund with replayed true and writes nothing;
@@ -100,8 +98,8 @@ type refundToStore struct {
 // The sale gets one new version, one above its current one, which its header
 // and each refunded line take; a line's refunded count becomes the sum of
 // its live refund lines, with the cause refund, and its quantity, price and
-// cost stay. It records one refund.create action, a sale.refunded effect for
-// the sale's new version, and re-costs the later sales.
+// cost stay. It records one refund.create action and a sale.refunded effect
+// for the sale's new version.
 func (r *Refunds) Create(ctx context.Context, who audit.Actor, key string, in NewRefund) (Refund, bool, error) {
 	hash := refundRequestHash(in)
 	var refund Refund
@@ -150,7 +148,11 @@ func (r *Refunds) PreviewCreate(ctx context.Context, who audit.Actor, key string
 	if err != nil {
 		return Preview{}, fmt.Errorf("preview refund: %w", err)
 	}
-	plans, err := planRefundItems(ctx, tx, refundChanges(c, time.Now().UnixMilli()))
+	at, err := newDocumentTime(ctx, tx)
+	if err != nil {
+		return Preview{}, fmt.Errorf("preview refund: %w", err)
+	}
+	plans, err := planRefundItems(ctx, tx, refundChanges(c, at))
 	if err != nil {
 		return Preview{}, fmt.Errorf("preview refund: %w", err)
 	}
@@ -174,15 +176,23 @@ func refundRequestHash(in NewRefund) []byte {
 	return h.Sum()
 }
 
-// createRefund checks the refund, stores it, writes its sale's new version,
-// records the action and re-costs the later sales, and returns its ID.
+// createRefund checks the refund and stores it as the newest document, and
+// returns its ID.
 func createRefund(ctx context.Context, tx *sql.Tx, who audit.Actor, in NewRefund) (int64, error) {
 	c, err := checkRefund(ctx, tx, in)
 	if err != nil {
 		return 0, err
 	}
+	now, err := newDocumentTime(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	return storeRefund(ctx, tx, who, c, now)
+}
 
-	now := time.Now().UnixMilli()
+// storeRefund stores the checked refund dated now, writes its sale's new
+// version, records the action and re-costs the later sales, and returns its ID.
+func storeRefund(ctx context.Context, tx *sql.Tx, who audit.Actor, c refundToStore, now int64) (int64, error) {
 	var id int64
 	if err := tx.QueryRowContext(ctx, insertRefundSQL, c.sale.ID, nullText(c.note), now).Scan(&id); err != nil {
 		return 0, fmt.Errorf("insert refund: %w", err)

@@ -17,6 +17,7 @@ import (
 )
 
 func TestEveryPageLeadsToSetupUntilRootExists(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	tests := []struct {
 		name   string
@@ -49,6 +50,7 @@ func TestEveryPageLeadsToSetupUntilRootExists(t *testing.T) {
 }
 
 func TestSetupCreatesRootOnceAndSignsIn(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	code := s.setupCode(t)
 
@@ -89,6 +91,7 @@ func TestSetupCreatesRootOnceAndSignsIn(t *testing.T) {
 }
 
 func TestAUsedSetupCodeIsRefusedByTheCodeCheck(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	code := s.setupCode(t)
 	s.setUp(t)
@@ -123,6 +126,7 @@ func (g *gatedBody) Read(p []byte) (int, error) {
 }
 
 func TestSetupLosingTheRaceCreatesNothing(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	code := s.setupCode(t)
 	form := url.Values{"code": {code}, "username": {"second"}, "currency": {"USD"}}
@@ -164,6 +168,7 @@ func countUsers(t *testing.T, s *testSite) int {
 }
 
 func TestSetupRefusesBadInput(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		code       func(right string) string
@@ -194,6 +199,7 @@ func TestSetupRefusesBadInput(t *testing.T) {
 }
 
 func TestSetupCodeGuessesAreThrottled(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	code := s.setupCode(t)
 	wrong := url.Values{"code": {"WRONGWRONGWRONGWRONG"}, "username": {rootName}, "currency": {"USD"}}
@@ -215,6 +221,7 @@ func TestSetupCodeGuessesAreThrottled(t *testing.T) {
 }
 
 func TestSetupRecordsOneActionAtTheSessionItOpens(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		isTrusted bool
@@ -265,6 +272,7 @@ func TestSetupRecordsOneActionAtTheSessionItOpens(t *testing.T) {
 }
 
 func TestARefusedSetupRecordsNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		form func(code string) url.Values
@@ -318,6 +326,7 @@ func TestARefusedSetupRecordsNothing(t *testing.T) {
 }
 
 func TestASetupWhoseAuditRowCannotBeWrittenLeavesNothingAndKeepsTheCode(t *testing.T) {
+	t.Parallel()
 	for _, table := range []string{"action_audit", "system_audit"} {
 		t.Run(table+" refusing rows", func(t *testing.T) {
 			s := newSite(t)

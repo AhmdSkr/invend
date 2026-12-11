@@ -43,6 +43,7 @@ func (s *testSite) refundedSales(t *testing.T) (sales []ledger.Sale, first, seco
 }
 
 func TestRefundHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -113,6 +114,7 @@ func TestRefundHistoryListsEachVersionWithWhoHowAndWhat(t *testing.T) {
 }
 
 func TestRefundHistoryNamesTheVoidAndRestoreOfItsSale(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	sales, _, second, saleVoid := s.refundedSales(t)
@@ -150,6 +152,7 @@ func TestRefundHistoryNamesTheVoidAndRestoreOfItsSale(t *testing.T) {
 }
 
 func TestRefundVersionPagesAreReadOnly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	sales, first, _, _ := s.refundedSales(t)
@@ -198,6 +201,7 @@ func TestRefundVersionPagesAreReadOnly(t *testing.T) {
 }
 
 func TestRefundVersionShowsTheReceiptAsItWas(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	sales, first, _, _ := s.refundedSales(t)
@@ -258,6 +262,7 @@ func TestRefundVersionShowsTheReceiptAsItWas(t *testing.T) {
 }
 
 func TestRefundHistoryOfAnUnknownRefundOrVersionIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	sales, first, _, _ := s.refundedSales(t)
@@ -278,6 +283,7 @@ func TestRefundHistoryOfAnUnknownRefundOrVersionIsNotFound(t *testing.T) {
 }
 
 func TestTheRefundPageLinksToItsHistory(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, first, second, _ := s.refundedSales(t)
@@ -295,6 +301,7 @@ func TestTheRefundPageLinksToItsHistory(t *testing.T) {
 }
 
 func TestASaleRefundedByARefundSaysSoWithoutAnyCost(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	sales, first, _, _ := s.refundedSales(t)
@@ -340,6 +347,7 @@ func TestASaleRefundedByARefundSaysSoWithoutAnyCost(t *testing.T) {
 }
 
 func TestAReCostedSaleStillSaysReCostWhenItHasARefund(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, p2, sales := s.workedExample(t)

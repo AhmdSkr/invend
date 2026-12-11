@@ -67,6 +67,7 @@ func makeWasteHistory(t *testing.T, ws *Wastes, p *Purchases, addUserAs func(id 
 }
 
 func TestWasteVersionsShowEachVersionWithItsActionAndCosts(t *testing.T) {
+	t.Parallel()
 	d, p, ws := openWasteStore(t)
 	h := makeWasteHistory(t, ws, p, func(id int64, name string) audit.Actor { return addUser(t, d, id, name) })
 
@@ -175,6 +176,7 @@ func TestWasteVersionsShowEachVersionWithItsActionAndCosts(t *testing.T) {
 }
 
 func TestWasteVersionsShowTheNoteChange(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	if _, err := ws.Edit(t.Context(), actor, w, editWaste(1, "lost", discard(1, 1))); err != nil {
@@ -194,6 +196,7 @@ func TestWasteVersionsShowTheNoteChange(t *testing.T) {
 }
 
 func TestWasteVersionsPageByOffsetAndByCursor(t *testing.T) {
+	t.Parallel()
 	d, p, ws := openWasteStore(t)
 	h := makeWasteHistory(t, ws, p, func(id int64, name string) audit.Actor { return addUser(t, d, id, name) })
 
@@ -262,6 +265,7 @@ func TestWasteVersionsPageByOffsetAndByCursor(t *testing.T) {
 }
 
 func TestWasteVersionReturnsAVersionWithTheOneBefore(t *testing.T) {
+	t.Parallel()
 	d, p, ws := openWasteStore(t)
 	h := makeWasteHistory(t, ws, p, func(id int64, name string) audit.Actor { return addUser(t, d, id, name) })
 

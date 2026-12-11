@@ -70,6 +70,7 @@ func (s *testSite) workedExample(t *testing.T) (catalog.Item, ledger.Purchase, [
 }
 
 func TestTheEditFormShowsThePurchaseAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -125,6 +126,7 @@ func TestTheEditFormShowsThePurchaseAsItIsNow(t *testing.T) {
 }
 
 func TestAnEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, p2, _ := s.workedExample(t)
@@ -188,6 +190,7 @@ func TestAnEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestTheConfirmationPagesTheSales(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -222,6 +225,7 @@ func TestTheConfirmationPagesTheSales(t *testing.T) {
 }
 
 func TestAnEditWithNoLaterSalesSavesDirectly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -235,6 +239,7 @@ func TestAnEditWithNoLaterSalesSavesDirectly(t *testing.T) {
 }
 
 func TestAStaleEditShowsThePurchaseAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -258,6 +263,7 @@ func TestAStaleEditShowsThePurchaseAsItIsNow(t *testing.T) {
 }
 
 func TestAnEditThatRunsStockShortMarksItsLine(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, p2, sales := s.workedExample(t)
@@ -317,6 +323,7 @@ func TestAnEditThatRunsStockShortMarksItsLine(t *testing.T) {
 }
 
 func TestAnEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -371,6 +378,7 @@ func TestAnEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
 }
 
 func TestAVoidedPurchaseCannotBeEdited(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -392,6 +400,7 @@ func TestAVoidedPurchaseCannotBeEdited(t *testing.T) {
 }
 
 func TestThePurchaseEditPageWithLiveReturns(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

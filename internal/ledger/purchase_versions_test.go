@@ -67,6 +67,7 @@ func purchaseVersionNumbers(versions []PurchaseVersion) []int64 {
 }
 
 func TestVersionsListsEachVersionAsItWasWithWhatChangedAndWho(t *testing.T) {
+	t.Parallel()
 	p, now := versionedPurchase(t)
 
 	got, total, err := p.Versions(t.Context(), now.ID, 0, 10)
@@ -156,6 +157,7 @@ func TestVersionsListsEachVersionAsItWasWithWhatChangedAndWho(t *testing.T) {
 }
 
 func TestVersionHoldsTheVersionAndTheOneBeforeIt(t *testing.T) {
+	t.Parallel()
 	p, now := versionedPurchase(t)
 
 	cur, prev, latest, err := p.Version(t.Context(), now.ID, 2)
@@ -180,6 +182,7 @@ func TestVersionHoldsTheVersionAndTheOneBeforeIt(t *testing.T) {
 }
 
 func TestVersionPagesAndCursorsAgree(t *testing.T) {
+	t.Parallel()
 	p, now := versionedPurchase(t)
 
 	byOffset := []int64{}
@@ -213,6 +216,7 @@ func TestVersionPagesAndCursorsAgree(t *testing.T) {
 }
 
 func TestVersionsOfAnUnknownPurchaseOrVersionAreRefused(t *testing.T) {
+	t.Parallel()
 	p, now := versionedPurchase(t)
 
 	versions := func(id int64) error { _, _, err := p.Versions(t.Context(), id, 0, 10); return err }
@@ -240,6 +244,7 @@ func TestVersionsOfAnUnknownPurchaseOrVersionAreRefused(t *testing.T) {
 }
 
 func TestPurchaseVersionsNameTheReturnActionBehindThem(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	p1, _, _ := returnExample(t, d)

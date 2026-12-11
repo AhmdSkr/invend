@@ -223,6 +223,7 @@ func effects(t *testing.T, d *db.DB) []effect {
 }
 
 func TestLoadTimelineOrdersByKindAtOneTimeAndSkipsRemovedLines(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	// The sale is stored first, so it has the lower ID, at the same time as
 	// the purchase.
@@ -252,6 +253,7 @@ func TestLoadTimelineOrdersByKindAtOneTimeAndSkipsRemovedLines(t *testing.T) {
 }
 
 func TestLoadTimelineReadsRefundsAndReturns(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	// Partly returned, with a voided return besides that counts for nothing.
 	partly := boughtAt(t, d, 10, 1, 5, 100)
@@ -293,6 +295,7 @@ func TestLoadTimelineReadsRefundsAndReturns(t *testing.T) {
 }
 
 func TestCascadeRecostsTheLaterSalesOfTheWorkedExample(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 3, "10.00"))
 	p2 := mustBuy(t, p, buy(1, 4, "11.00"))
@@ -339,6 +342,7 @@ func TestCascadeRecostsTheLaterSalesOfTheWorkedExample(t *testing.T) {
 }
 
 func TestCascadeGivesASaleOfTwoRecostedItemsOneVersion(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	pa := mustBuy(t, p, buy(1, 2, "10.00"))
 	pb := mustBuy(t, p, buy(2, 2, "5.00"))
@@ -369,6 +373,7 @@ func TestCascadeGivesASaleOfTwoRecostedItemsOneVersion(t *testing.T) {
 }
 
 func TestCascadeLeavesASaleWhoseCostStaysAlone(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	boughtAt(t, d, 10, 1, 3, 1000)
 	before := soldAt(t, d, 20, soldLine{itemID: 1, quantity: 3, cost: 3000})
@@ -394,6 +399,7 @@ func TestCascadeLeavesASaleWhoseCostStaysAlone(t *testing.T) {
 }
 
 func TestPlanCascadeNamesTheSaleThatRunsShort(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 3, "10.00"))
 	p2 := mustBuy(t, p, buy(1, 4, "11.00"))
@@ -421,6 +427,7 @@ func TestPlanCascadeNamesTheSaleThatRunsShort(t *testing.T) {
 }
 
 func TestPlanCascadeNamesTheRowThatPassesALimit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		rows  []timelineRow
@@ -477,6 +484,7 @@ func TestPlanCascadeNamesTheRowThatPassesALimit(t *testing.T) {
 }
 
 func TestPlanCascadeLeavesTheCallersRowsAlone(t *testing.T) {
+	t.Parallel()
 	rows := []timelineRow{
 		{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 1, Quantity: 3, UnitCost: 1000},
 		{Kind: kindSale, DocumentID: 1, LineNo: 1, At: 2, Quantity: 2, LineCost: 1},
@@ -495,6 +503,7 @@ func TestPlanCascadeLeavesTheCallersRowsAlone(t *testing.T) {
 }
 
 func TestPlanCascadeCountsAPurchaseLessItsReturns(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	p1 := boughtAt(t, d, 1, 1, 5, 10)
 	boughtAt(t, d, 2, 1, 5, 2)
@@ -519,6 +528,7 @@ func TestPlanCascadeCountsAPurchaseLessItsReturns(t *testing.T) {
 }
 
 func TestPlanCascadeNamesTheSaleAReturnLeavesShort(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	p1 := boughtAt(t, d, 1, 1, 5, 10)
 	sale := soldAt(t, d, 1, soldLine{itemID: 1, quantity: 5, cost: 50})
@@ -541,6 +551,7 @@ func TestPlanCascadeNamesTheSaleAReturnLeavesShort(t *testing.T) {
 }
 
 func TestPlanCascadeCostsARefundFromItsSale(t *testing.T) {
+	t.Parallel()
 	// The worked example: 3 at 10.00 and 4 at 11.00 are 7 worth 7400. The
 	// sales take 2 for round(2 x 7400 / 7) = 2114, leaving 5 worth 5286; 3
 	// for round(3 x 5286 / 5) = 3172, leaving 2 worth 2114; and the last 2
@@ -606,6 +617,7 @@ func TestPlanCascadeCostsARefundFromItsSale(t *testing.T) {
 }
 
 func TestPlanCascadeRefusesARefundOfNoEarlierSale(t *testing.T) {
+	t.Parallel()
 	purchase := timelineRow{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 1, Quantity: 3, UnitCost: 1000}
 	sale := timelineRow{Kind: kindSale, DocumentID: 1, LineNo: 1, At: 3, Quantity: 2, LineCost: 2000}
 	refund := timelineRow{Kind: kindRefund, DocumentID: 1, LineNo: 1, At: 2, Quantity: 1, TargetDocumentID: 1, TargetLineNo: 1}
@@ -676,6 +688,7 @@ func otherLine(t *testing.T, d *db.DB, table, column string, id int64) storedLin
 }
 
 func TestPlanCascadeCostsWasteAndStocktakeLines(t *testing.T) {
+	t.Parallel()
 	// A stocktake counts 10 at a typed 5 each (50), waste takes 2 at 5 (10),
 	// and a second stocktake expects 8 and counts 9, valued at the average,
 	// 5. The item ends with 9 worth 45.
@@ -714,6 +727,7 @@ func TestPlanCascadeCostsWasteAndStocktakeLines(t *testing.T) {
 }
 
 func TestEditRecostsALaterWasteAndUncostedStocktakeButNotATypedOne(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	id := mustBuy(t, p, buy(1, 10, "5.00"))
 	at := time.Now().Add(time.Hour).UnixMilli()
@@ -751,6 +765,7 @@ func TestEditRecostsALaterWasteAndUncostedStocktakeButNotATypedOne(t *testing.T)
 }
 
 func TestPlanCascadeNamesTheWasteOrStocktakeAnEarlierRemovalLeavesShort(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// add stores the row that runs short and returns its document ID.
@@ -799,6 +814,7 @@ func TestPlanCascadeNamesTheWasteOrStocktakeAnEarlierRemovalLeavesShort(t *testi
 }
 
 func TestPlanCascadeRefusesAnUncostedStocktakeLineWithNoStockBeforeIt(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// change drops what comes before the stocktake line.
@@ -832,6 +848,7 @@ func TestPlanCascadeRefusesAnUncostedStocktakeLineWithNoStockBeforeIt(t *testing
 }
 
 func TestCostingRowsMapsStocktakeAndWasteRows(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		row  timelineRow

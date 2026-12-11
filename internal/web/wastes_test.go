@@ -58,6 +58,7 @@ func (s *testSite) getWasteHTMX(t *testing.T, target, token string) *httptest.Re
 }
 
 func TestTheWasteEntryIsInTheSidebarForEveryone(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -91,6 +92,7 @@ func TestTheWasteEntryIsInTheSidebarForEveryone(t *testing.T) {
 }
 
 func TestTheWasteListRenders(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -184,6 +186,7 @@ func TestTheWasteListRenders(t *testing.T) {
 }
 
 func TestTheWasteListSaysWhenThereIsNone(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, wasteListPath, nil, root).Body.String()

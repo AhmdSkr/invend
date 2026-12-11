@@ -56,6 +56,7 @@ func returnFirstPurchase(t *testing.T, d *db.DB) returnedPurchase {
 }
 
 func TestVoidRemovesEveryLineAndTakesItsGoodsOutOfStock(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	mustBuy(t, p, buy(1, 2, "4.00"))
 	id := mustBuy(t, p, buy(1, 3, "10.00"), buy(2, 2, "5.00"))
@@ -103,6 +104,7 @@ func TestVoidRemovesEveryLineAndTakesItsGoodsOutOfStock(t *testing.T) {
 }
 
 func TestVoidRefusesWhatRunsALaterSaleShort(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sales := workedExample(t, p, s)
 	before, purchase := editWrites(t, d), mustLoad(t, d, p2)
@@ -130,6 +132,7 @@ func TestVoidRefusesWhatRunsALaterSaleShort(t *testing.T) {
 }
 
 func TestVoidRecostsALaterSale(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sale := recostExample(t, p, s)
 
@@ -172,6 +175,7 @@ func TestVoidRecostsALaterSale(t *testing.T) {
 }
 
 func TestVoidRefusesAMissingStaleOrVoidedPurchase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the purchase to void
@@ -228,6 +232,7 @@ func TestVoidRefusesAMissingStaleOrVoidedPurchase(t *testing.T) {
 }
 
 func TestEditOfAVoidedPurchaseIsRefused(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	id := mustBuy(t, p, buy(1, 3, "1"))
 	if _, err := p.Void(t.Context(), actor, id, 1); err != nil {
@@ -245,6 +250,7 @@ func TestEditOfAVoidedPurchaseIsRefused(t *testing.T) {
 }
 
 func TestVoidRefusesEveryLiveLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -290,6 +296,7 @@ func TestVoidRefusesEveryLiveLineOfAnArchivedItem(t *testing.T) {
 }
 
 func TestVoidVoidsItsLiveReturnsInTheSameReplay(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 
@@ -336,6 +343,7 @@ func TestVoidVoidsItsLiveReturnsInTheSameReplay(t *testing.T) {
 }
 
 func TestVoidRefusesWhatRunsALaterSaleShortOnTheNetOfItsReturns(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	// A sale on January 4 takes 2 of the Q 3 and V 15 left, at 10. Without
@@ -369,6 +377,7 @@ func TestVoidRefusesWhatRunsALaterSaleShortOnTheNetOfItsReturns(t *testing.T) {
 }
 
 func TestVoidWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	p2, sale := recostExample(t, p, s)
 	before, purchase := editWrites(t, d), mustLoad(t, d, p2)
@@ -391,6 +400,7 @@ func TestVoidWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
 }
 
 func TestVoidWithAReturnWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	before, purchase := returnEditWrites(t, d), mustLoad(t, d, rp.p1)
@@ -417,6 +427,7 @@ func TestVoidWithAReturnWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testi
 }
 
 func TestPreviewVoidNamesTheReturnsItVoids(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	before := returnEditWrites(t, d)

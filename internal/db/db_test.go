@@ -290,6 +290,130 @@ func TestOpenCurrentOpensOnlyAFullyMigratedDatabase(t *testing.T) {
 	}
 }
 
+func TestOpenCurrentReadOnlyRefusesWhatOpenCurrentRefuses(t *testing.T) {
+	t.Parallel()
+	older := migrations(map[string]string{"0001_a.sql": createT})
+	newer := migrations(map[string]string{"0001_a.sql": createT, "0002_b.sql": insertB})
+	newest := migrations(map[string]string{"0001_a.sql": createT, "0002_b.sql": insertB, "0003_c.sql": "SELECT 1;"})
+
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, path string)
+		wantErr error
+		want    string
+	}{
+		{
+			name:  "a current database opens",
+			setup: func(t *testing.T, path string) { openT(t, path, newer).Close() },
+		},
+		{
+			name:    "a pending migration is refused",
+			setup:   func(t *testing.T, path string) { openT(t, path, older).Close() },
+			wantErr: ErrNeedsMigration,
+		},
+		{
+			name:  "a database from a newer binary is refused",
+			setup: func(t *testing.T, path string) { openT(t, path, newest).Close() },
+			want:  "0003_c.sql",
+		},
+		{
+			name:  "a missing database is not created",
+			setup: func(t *testing.T, path string) {},
+			want:  "invend.db",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "invend.db")
+			tt.setup(t, path)
+			_, statErr := os.Stat(path)
+			isMissing := errors.Is(statErr, fs.ErrNotExist)
+			var schema []string
+			if !isMissing {
+				schema = schemaOf(t, path)
+			}
+
+			db, err := openCurrentReadOnly(t.Context(), path, newer)
+			if err == nil {
+				db.Close()
+			}
+
+			switch {
+			case tt.wantErr == nil && tt.want == "":
+				if err != nil {
+					t.Fatalf("got %v, want it to open", err)
+				}
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("got %v, want %v", err, tt.wantErr)
+				}
+			default:
+				if err == nil || !strings.Contains(err.Error(), tt.want) {
+					t.Fatalf("got %v, want an error containing %q", err, tt.want)
+				}
+			}
+			if isMissing {
+				if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("a missing database was created: %v", err)
+				}
+				return
+			}
+			if got := schemaOf(t, path); !slices.Equal(got, schema) {
+				t.Errorf("schema went from %v to %v; it must not migrate", schema, got)
+			}
+		})
+	}
+}
+
+func TestOpenCurrentReadOnlyLetsAnotherConnectionWriteDuringARead(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "invend.db")
+	writer, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { writer.Close() })
+	exec(t, writer, "CREATE TABLE t (v TEXT)")
+	exec(t, writer, "INSERT INTO t VALUES ('before')")
+	reader, err := OpenCurrentReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reader.Close() })
+	tx, err := reader.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	rowsIn := func() int {
+		var n int
+		if err := tx.QueryRowContext(t.Context(), "SELECT count(*) FROM t").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := rowsIn(); n != 1 {
+		t.Fatalf("the read sees %d rows, want 1", n)
+	}
+
+	// A write transaction takes the write lock at BEGIN, so this commits only
+	// if the open read holds none.
+	err = InTx(t.Context(), writer, func(w *sql.Tx) error {
+		_, err := w.ExecContext(t.Context(), "INSERT INTO t VALUES ('during')")
+		return err
+	})
+	if err != nil {
+		t.Fatalf("write during the read: %v", err)
+	}
+
+	if n := rowsIn(); n != 1 {
+		t.Errorf("the read sees %d rows after the write, want the 1 of its own moment", n)
+	}
+	if _, err := reader.ExecContext(t.Context(), "INSERT INTO t VALUES ('refused')"); err == nil {
+		t.Error("a write through the read-only database was accepted")
+	}
+}
+
 // schemaOf lists the tables in the database at path, then the migrations it
 // records, read-only.
 func schemaOf(t *testing.T, path string) []string {

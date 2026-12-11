@@ -23,6 +23,7 @@ func workedSales(t *testing.T, d *db.DB) [3]int64 {
 }
 
 func TestLimitsOfASaleThatSoldEverythingAreItsOwnQuantities(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	sales := workedSales(t, d)
 
@@ -39,6 +40,7 @@ func TestLimitsOfASaleThatSoldEverythingAreItsOwnQuantities(t *testing.T) {
 }
 
 func TestLimitsGrowWithAPurchaseBeforeTheSalesButNotAfterThem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		at   int64
@@ -67,6 +69,7 @@ func TestLimitsGrowWithAPurchaseBeforeTheSalesButNotAfterThem(t *testing.T) {
 }
 
 func TestLimitsCountTheUnitsARefundBringsBack(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	sales := workedSales(t, d)
 	// A refund of 2 of the second sale's 3 units, dated 45, between the
@@ -100,6 +103,7 @@ func TestLimitsCountTheUnitsARefundBringsBack(t *testing.T) {
 }
 
 func TestLimitsOfExtraItemsAreWhatCouldBeTakenAtTheSalesPlace(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	sales := workedSales(t, d)
 	// Item 2 has 6 from date 10, of which a later sale takes 4: 2 are left
@@ -123,6 +127,7 @@ func TestLimitsOfExtraItemsAreWhatCouldBeTakenAtTheSalesPlace(t *testing.T) {
 }
 
 func TestLimitsOfAnExtraItemCountStockBeforeTheSalesPlace(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	sales := workedSales(t, d)
 	// Item 2 has 2 on hand at date 30 and 10 more from date 35: a sale at 30
@@ -140,6 +145,7 @@ func TestLimitsOfAnExtraItemCountStockBeforeTheSalesPlace(t *testing.T) {
 }
 
 func TestLimitsLeaveOutARemovedLine(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	boughtAt(t, d, 10, 1, 5, 1000)
 	boughtAt(t, d, 10, 2, 5, 1000)
@@ -160,6 +166,7 @@ func TestLimitsLeaveOutARemovedLine(t *testing.T) {
 }
 
 func TestLimitsRefuseAnUnknownAndAVoidedSale(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	sales := workedSales(t, d)
 	exec(t, d, "UPDATE sales SET voided_at = 60, version = 2, updated_at = 60 WHERE id = ?", sales[2])

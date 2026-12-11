@@ -34,6 +34,7 @@ func (s *testSite) wasteCount(t *testing.T) int {
 }
 
 func TestTheNewWasteFormRenders(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 
@@ -77,6 +78,7 @@ func TestTheNewWasteFormRenders(t *testing.T) {
 }
 
 func TestTheWasteFormIsDisabledBeforeACurrency(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	s.withWastes()
 	root := s.signIn(t, rootName, key)
@@ -89,6 +91,7 @@ func TestTheWasteFormIsDisabledBeforeACurrency(t *testing.T) {
 }
 
 func TestTheWasteLookupAnswersLikeTheSaleFormsDoes(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -118,6 +121,7 @@ func TestTheWasteLookupAnswersLikeTheSaleFormsDoes(t *testing.T) {
 }
 
 func TestCreatingAWaste(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -276,6 +280,7 @@ func TestCreatingAWaste(t *testing.T) {
 }
 
 func TestCreatingAWasteBeforeACurrencyIsRefused(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	s.withWastes()
 	root := s.signIn(t, rootName, key)

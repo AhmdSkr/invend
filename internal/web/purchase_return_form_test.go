@@ -33,6 +33,7 @@ func returnRows(body string) []string {
 }
 
 func TestTheReturnFormListsWhatIsLeftToReturn(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -112,6 +113,7 @@ func TestTheReturnFormListsWhatIsLeftToReturn(t *testing.T) {
 }
 
 func TestSavingAReturn(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -197,6 +199,7 @@ func (s *testSite) recostedReturnExample(t *testing.T) (catalog.Item, []ledger.P
 }
 
 func TestAReturnThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, purchases, _ := s.recostedReturnExample(t)
@@ -248,6 +251,7 @@ func TestAReturnThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAReturnSentTwiceGoesToTheSamePageEvenWhenItTookTheLastUnits(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -285,6 +289,7 @@ func TestAReturnSentTwiceGoesToTheSamePageEvenWhenItTookTheLastUnits(t *testing.
 }
 
 func TestAConfirmedReturnSentTwiceGoesToTheSamePage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, purchases, _ := s.recostedReturnExample(t)
@@ -309,6 +314,7 @@ func TestAConfirmedReturnSentTwiceGoesToTheSamePage(t *testing.T) {
 }
 
 func TestAReturnThatRunsALaterSaleShortNamesItAndTheDate(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -343,6 +349,7 @@ func TestAReturnThatRunsALaterSaleShortNamesItAndTheDate(t *testing.T) {
 }
 
 func TestARefusedReturnComesBackWithWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -414,6 +421,7 @@ func TestARefusedReturnComesBackWithWhatWasSent(t *testing.T) {
 }
 
 func TestAReturnNoteHoldsLineBreaksAndTabs(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

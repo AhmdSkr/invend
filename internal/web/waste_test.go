@@ -42,6 +42,7 @@ func printSheet(t *testing.T, body string) string {
 }
 
 func TestTheWastePageShowsTheWasteWithItsCost(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	rec := s.do(t, http.MethodGet, wastePath(made.ID), nil, root)
@@ -90,6 +91,7 @@ func TestTheWastePageShowsTheWasteWithItsCost(t *testing.T) {
 }
 
 func TestTheWastePageNeedsASessionAndKnowsItsWaste(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	if rec := s.do(t, http.MethodGet, wastePath(made.ID), nil, ""); rec.Code != http.StatusSeeOther ||
@@ -109,6 +111,7 @@ func TestTheWastePageNeedsASessionAndKnowsItsWaste(t *testing.T) {
 }
 
 func TestAVoidedWastePageSaysWhenAndByWhomAndKeepsItsLines(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	voided, err := s.site.wastes.Void(t.Context(), s.userActor(t, "clerk"), made.ID, made.Version)
@@ -142,6 +145,7 @@ func TestAVoidedWastePageSaysWhenAndByWhomAndKeepsItsLines(t *testing.T) {
 }
 
 func TestTheWastePrintIsAnInternalSheet(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	body := s.do(t, http.MethodGet, wastePath(made.ID), nil, root).Body.String()
@@ -174,6 +178,7 @@ func TestTheWastePrintIsAnInternalSheet(t *testing.T) {
 }
 
 func TestThePaperPicksTheWastePrintStylesheet(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	tests := []struct {
@@ -198,6 +203,7 @@ func TestThePaperPicksTheWastePrintStylesheet(t *testing.T) {
 }
 
 func TestTheWastePageEscapesWhatUsersWrote(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "HOS", Name: hostile, Unit: hostile})
@@ -217,6 +223,7 @@ func TestTheWastePageEscapesWhatUsersWrote(t *testing.T) {
 }
 
 func TestSaleAndPurchasePagesAreUnchangedByTheWasteMode(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -249,6 +256,7 @@ func TestSaleAndPurchasePagesAreUnchangedByTheWasteMode(t *testing.T) {
 }
 
 func TestTheItemLedgerRowsOfWasteAndStocktakesCarryNoCost(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		kind string
@@ -268,6 +276,7 @@ func TestTheItemLedgerRowsOfWasteAndStocktakesCarryNoCost(t *testing.T) {
 }
 
 func TestTheItemPageLedgerShowsWasteWithoutACostInBothViews(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	made, root := s.wastedLamps(t)
 	for _, view := range []string{"", "?view=corrected"} {

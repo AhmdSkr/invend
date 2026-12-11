@@ -45,6 +45,7 @@ func returnEditedAndVoided(t *testing.T) (*PurchaseReturns, int64) {
 }
 
 func TestPurchaseReturnVersionsShowACreateAnEditAndAVoid(t *testing.T) {
+	t.Parallel()
 	r, id := returnEditedAndVoided(t)
 
 	got, total, err := r.Versions(t.Context(), id, 0, 10)
@@ -114,6 +115,7 @@ func TestPurchaseReturnVersionsShowACreateAnEditAndAVoid(t *testing.T) {
 }
 
 func TestPurchaseReturnVersionsPage(t *testing.T) {
+	t.Parallel()
 	r, id := returnEditedAndVoided(t)
 
 	t.Run("by offset", func(t *testing.T) {
@@ -137,6 +139,7 @@ func TestPurchaseReturnVersionsPage(t *testing.T) {
 }
 
 func TestPurchaseReturnVersionReadsAVersionAndTheOneBefore(t *testing.T) {
+	t.Parallel()
 	r, id := returnEditedAndVoided(t)
 
 	t.Run("a later version", func(t *testing.T) {
@@ -159,6 +162,7 @@ func TestPurchaseReturnVersionReadsAVersionAndTheOneBefore(t *testing.T) {
 }
 
 func TestPurchaseReturnVersionsOfAnUnknownReturnAreErrNoPurchaseReturn(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 
@@ -180,6 +184,7 @@ func TestPurchaseReturnVersionsOfAnUnknownReturnAreErrNoPurchaseReturn(t *testin
 }
 
 func TestPurchaseReturnVersionsNameThePurchaseVoidAndRestoreBehindThem(t *testing.T) {
+	t.Parallel()
 	d, p, _ := openStore(t)
 	rp := returnFirstPurchase(t, d)
 	r := NewPurchaseReturns(d)
@@ -244,6 +249,7 @@ func TestPurchaseReturnVersionsNameThePurchaseVoidAndRestoreBehindThem(t *testin
 }
 
 func TestAPurchaseReturnVersionChangesNoCost(t *testing.T) {
+	t.Parallel()
 	r, id := returnEditedAndVoided(t)
 
 	got, _, err := r.Versions(t.Context(), id, 0, 10)

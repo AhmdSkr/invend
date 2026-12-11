@@ -70,6 +70,7 @@ func openWasteListShop(t *testing.T) wasteListShop {
 }
 
 func TestListWastesFilters(t *testing.T) {
+	t.Parallel()
 	l := openWasteListShop(t)
 	day := func(n, h int) time.Time { return time.Date(2026, 3, n, h, 0, 0, 0, time.UTC) }
 	tests := []struct {
@@ -107,6 +108,7 @@ func TestListWastesFilters(t *testing.T) {
 }
 
 func TestListWastesRowsCarryTheFieldsARowShows(t *testing.T) {
+	t.Parallel()
 	l := openWasteListShop(t)
 	// A removed line neither counts nor adds to the cost.
 	exec(t, l.d, "UPDATE waste_lines SET removed_at = 9, version = 2 WHERE waste_id = ? AND line_no = 2", l.w2)
@@ -142,6 +144,7 @@ func TestListWastesRowsCarryTheFieldsARowShows(t *testing.T) {
 }
 
 func TestListWastesRefusesALongSearchAndRangesThatMeanNothing(t *testing.T) {
+	t.Parallel()
 	l := openWasteListShop(t)
 	if _, _, err := l.w.List(t.Context(), Filter{Q: strings.Repeat("a", 201)}, 0, 10); !errors.Is(err, ErrSearchTooLong) {
 		t.Errorf("List error = %v, want ErrSearchTooLong", err)
@@ -158,6 +161,7 @@ func TestListWastesRefusesALongSearchAndRangesThatMeanNothing(t *testing.T) {
 }
 
 func TestListWastesPagesAndCursorsAgree(t *testing.T) {
+	t.Parallel()
 	l := openWasteListShop(t)
 	// Two wastes at one instant are told apart by ID.
 	at := time.Date(2026, 3, 2, 1, 0, 0, 0, time.UTC).UnixMilli()

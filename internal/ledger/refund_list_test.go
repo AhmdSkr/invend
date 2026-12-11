@@ -23,6 +23,7 @@ func refundRowOf(refund Refund, lines int, units, total int64) RefundRow {
 }
 
 func TestListRefundsForSale(t *testing.T) {
+	t.Parallel()
 	_, s, r, sale := refundShop(t)
 	// 2 of A and 1 of B, at 15.00 each, then voided; then 1 of A.
 	first := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2}, NewRefundLine{SaleLineNo: 2, Quantity: 1})
@@ -53,6 +54,7 @@ func TestListRefundsForSale(t *testing.T) {
 }
 
 func TestListRefunds(t *testing.T) {
+	t.Parallel()
 	_, s, r, sale := refundShop(t)
 	other := mustSell(t, s, sell(1, 1, "15.00"))
 	r1 := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 1})
@@ -104,6 +106,7 @@ func TestListRefunds(t *testing.T) {
 }
 
 func TestLinesOfSaleAreEveryRefundsLinesRemovedOnesToo(t *testing.T) {
+	t.Parallel()
 	_, s, r, sale := refundShop(t)
 	// The first refund loses its second line to an edit; the second is voided.
 	first := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2}, NewRefundLine{SaleLineNo: 2, Quantity: 1})

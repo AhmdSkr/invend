@@ -100,12 +100,29 @@ func OpenCurrent(ctx context.Context, path string) (*DB, error) {
 	return openCurrent(ctx, path, Migrations())
 }
 
+// OpenCurrentReadOnly is OpenCurrent for a command that only reads. Nothing
+// can be written through it, and its transactions take no write lock, so a
+// server goes on writing while one is open.
+func OpenCurrentReadOnly(ctx context.Context, path string) (*DB, error) {
+	return openCurrentReadOnly(ctx, path, Migrations())
+}
+
 func openCurrent(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
+	return openExisting(ctx, dsn(path, readWrite), path, migrations)
+}
+
+func openCurrentReadOnly(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
+	return openExisting(ctx, dsn(path, readOnly), path, migrations)
+}
+
+// openExisting opens the database at path with the connection string source,
+// which must not create it, and fails unless it is up to date.
+func openExisting(ctx context.Context, source, path string, migrations fs.FS) (*DB, error) {
 	known, err := readMigrations(migrations)
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", dsn(path, readWrite))
+	db, err := sql.Open("sqlite", source)
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}

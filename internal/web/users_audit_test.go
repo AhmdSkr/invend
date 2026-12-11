@@ -269,6 +269,7 @@ func (a auditedUsers) exec(query string, args ...any) {
 }
 
 func TestUserFormsRecordOneActionWithItsEffectsAndSubject(t *testing.T) {
+	t.Parallel()
 	for _, tt := range userForms {
 		for _, hasLive := range []bool{true, false} {
 			name := tt.name + " of an account with sessions and tokens"
@@ -341,6 +342,7 @@ func TestUserFormsRecordOneActionWithItsEffectsAndSubject(t *testing.T) {
 }
 
 func TestUserFormsThatChangeNothingOrAreRefusedRecordNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		isDeactivated bool
@@ -435,6 +437,7 @@ func (a auditedUsers) stale(form url.Values) url.Values {
 }
 
 func TestAUserFormWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	for _, tt := range userForms {
 		for _, table := range tt.writes {
 			t.Run(tt.name+" with "+table+" refusing rows", func(t *testing.T) {

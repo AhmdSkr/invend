@@ -25,6 +25,7 @@ func editAs(t *testing.T, d *db.DB, userID, purchaseID, version int64) {
 }
 
 func TestGetOfAnUnknownPurchaseIsErrNoPurchase(t *testing.T) {
+	t.Parallel()
 	_, s := openShop(t)
 	if _, err := s.Get(t.Context(), 42); !errors.Is(err, ErrNoPurchase) {
 		t.Errorf("Get = %v, want ErrNoPurchase", err)
@@ -32,6 +33,7 @@ func TestGetOfAnUnknownPurchaseIsErrNoPurchase(t *testing.T) {
 }
 
 func TestGetReturnsThePurchaseItsTotalAndWhoMadeIt(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	alice := addUser(t, d, 2, "alice")
 	made, _, err := s.Create(t.Context(), alice, "", NewPurchase{
@@ -59,6 +61,7 @@ func TestGetReturnsThePurchaseItsTotalAndWhoMadeIt(t *testing.T) {
 }
 
 func TestGetShowsTheNameAsItIsNow(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	alice := addUser(t, d, 2, "alice")
 	made, _, err := s.Create(t.Context(), alice, "", NewPurchase{Lines: []NewLine{buy(1, 1, "1")}})
@@ -76,6 +79,7 @@ func TestGetShowsTheNameAsItIsNow(t *testing.T) {
 }
 
 func TestGetReadsLastChangedByFromTheLatestVersionsAction(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		version      int64 // the purchase's version after the setup; 1 is untouched
@@ -111,6 +115,7 @@ func TestGetReadsLastChangedByFromTheLatestVersionsAction(t *testing.T) {
 }
 
 func TestGetOfAPurchaseWithNoActionHasNoMaker(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "INSERT INTO purchases (id, version, created_at, updated_at) VALUES (7, 1, 5, 5)")
 	got, err := s.Get(t.Context(), 7)
@@ -123,6 +128,7 @@ func TestGetOfAPurchaseWithNoActionHasNoMaker(t *testing.T) {
 }
 
 func TestCreateReturnsWhoMadeIt(t *testing.T) {
+	t.Parallel()
 	_, s := openShop(t)
 	made, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 1, "1")}})
 	if err != nil {
@@ -134,6 +140,7 @@ func TestCreateReturnsWhoMadeIt(t *testing.T) {
 }
 
 func TestGetShowsEachLinesItemAsItIsNow(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	made, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(2, 1, "1"), buy(1, 1, "1")}})
 	if err != nil {
@@ -155,6 +162,7 @@ func TestGetShowsEachLinesItemAsItIsNow(t *testing.T) {
 }
 
 func TestGetShowsEachLinesItemUnitAsItIsNow(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "UPDATE items SET unit = 'pcs' WHERE id = 1")
 	made, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 1, "1"), buy(2, 1, "1")}})
@@ -174,6 +182,7 @@ func TestGetShowsEachLinesItemUnitAsItIsNow(t *testing.T) {
 // A purchase's updated_at is the latest of its header's and its lines', as a
 // line edit or a re-cost writes only lines.
 func TestGetReportsThePurchasesNewestUpdateAcrossHeaderAndLines(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	made, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 1, "1"), buy(2, 1, "1")}})
 	if err != nil {

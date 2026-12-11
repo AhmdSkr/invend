@@ -88,6 +88,7 @@ func addStocktakeLine(t *testing.T, d *db.DB, st, itemID, units, counted int64) 
 }
 
 func TestStocktakeEdit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, d *db.DB, st int64)
@@ -296,6 +297,7 @@ func TestStocktakeEdit(t *testing.T) {
 }
 
 func TestStocktakeEditOfATypedCostCostsTheLineAndRecostsTheLaterSale(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	st := countedAt(t, d, 20, 1, 4, 6, 1100, 2200)
@@ -321,6 +323,7 @@ func TestStocktakeEditOfATypedCostCostsTheLineAndRecostsTheLaterSale(t *testing.
 }
 
 func TestStocktakeEditThatChangesNothingWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	st, _ := stocktakeBeforeASale(t, d)
 	before, stocktake := stocktakeEditWrites(t, d), mustLoadStocktake(t, d, st)
@@ -351,6 +354,7 @@ func validationField(err error, field string) bool {
 }
 
 func TestStocktakeEditRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, d *db.DB, st int64)
@@ -455,6 +459,7 @@ func TestStocktakeEditRefusals(t *testing.T) {
 }
 
 func TestStocktakeEditRefusesALineOfAnArchivedItemButNotTheRest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived int64
@@ -507,6 +512,7 @@ func TestStocktakeEditRefusesALineOfAnArchivedItemButNotTheRest(t *testing.T) {
 }
 
 func TestStocktakeEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	// 4 are bought, 1 is missing and 3 sold: 2 missing would leave the sale 1
 	// short.
@@ -538,6 +544,7 @@ func TestStocktakeEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
 }
 
 func TestStocktakeEditRefusesALaterUncostedLineLeftWithNoStockBeforeIt(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	first := countedAt(t, d, 20, 1, 4, 1, nil, 3000)
@@ -565,6 +572,7 @@ func TestStocktakeEditRefusesALaterUncostedLineLeftWithNoStockBeforeIt(t *testin
 }
 
 func TestStocktakeEditRecostsLaterSalesAndWastesButNeverATypedStocktakeLine(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	st := countedAt(t, d, 20, 1, 4, 3, nil, 1000)
@@ -599,6 +607,7 @@ func TestStocktakeEditRecostsLaterSalesAndWastesButNeverATypedStocktakeLine(t *t
 }
 
 func TestStocktakePreviewEditListsTheSalesWastesAndStocktakesItRecosts(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	st := countedAt(t, d, 20, 1, 4, 3, nil, 1000)

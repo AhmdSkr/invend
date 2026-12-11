@@ -60,6 +60,7 @@ func stocktakeLedgerRows(t *testing.T, p *Purchases) int {
 }
 
 func TestStocktakeVoidTakesTheEffectOfItsLinesOut(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, d *db.DB) int64
@@ -145,6 +146,7 @@ func TestStocktakeVoidTakesTheEffectOfItsLinesOut(t *testing.T) {
 }
 
 func TestStocktakeVoidPreviewWritesNothingAndListsTheRecostSale(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	st, sale := stocktakeBeforeASale(t, d)
 	before := stocktakeEditWrites(t, d)
@@ -181,6 +183,7 @@ func TestStocktakeVoidPreviewWritesNothingAndListsTheRecostSale(t *testing.T) {
 }
 
 func TestStocktakeVoidRecostsLaterDocumentsAndNeverATypedLine(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	first := countedAt(t, d, 20, 1, 4, 8, 2000, 8000)
@@ -209,6 +212,7 @@ func TestStocktakeVoidRecostsLaterDocumentsAndNeverATypedLine(t *testing.T) {
 }
 
 func TestStocktakeVoidRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the stocktake to
@@ -273,6 +277,7 @@ func TestStocktakeVoidRefusals(t *testing.T) {
 }
 
 func TestStocktakeVoidRefusesWhatLeavesALaterSaleShortAndNamesItemAndDate(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	st := countedAt(t, d, 20, 1, 4, 6, nil, 2000)
@@ -301,6 +306,7 @@ func TestStocktakeVoidRefusesWhatLeavesALaterSaleShortAndNamesItemAndDate(t *tes
 }
 
 func TestStocktakeVoidRefusesEveryLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -352,6 +358,7 @@ func TestStocktakeVoidRefusesEveryLineOfAnArchivedItem(t *testing.T) {
 // Taking an earlier stocktake's units out leaves a later uncosted line that
 // found units with no stock before them and nothing to value them at.
 func TestStocktakeVoidRefusesALaterUncostedLineThatWouldHaveNoAverage(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	first := countedAt(t, d, 10, 1, 0, 5, 1000, 5000)
 	later := countedAt(t, d, 20, 1, 5, 7, nil, 2000)

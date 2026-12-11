@@ -41,6 +41,7 @@ func (s *testSite) countedLamps(t *testing.T) (ledger.Stocktake, string) {
 var noCostText = []string{typedFigure, "<bdi>$</bdi>", "Unit cost", "Total", "Cost", "Value", "USD"}
 
 func TestTheStocktakePageShowsTheCountsAndNoCost(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	rec := s.do(t, http.MethodGet, stocktakePath(made.ID), nil, root)
@@ -103,6 +104,7 @@ func TestTheStocktakePageShowsTheCountsAndNoCost(t *testing.T) {
 }
 
 func TestTheStocktakePageNeedsASessionAndKnowsItsStocktake(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	if rec := s.do(t, http.MethodGet, stocktakePath(made.ID), nil, ""); rec.Code != http.StatusSeeOther ||
@@ -123,6 +125,7 @@ func TestTheStocktakePageNeedsASessionAndKnowsItsStocktake(t *testing.T) {
 }
 
 func TestAVoidedStocktakePageSaysWhenAndByWhomAndKeepsItsLines(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	voided, err := s.site.stocktakes.Void(t.Context(), s.userActor(t, "clerk"), made.ID, made.Version)
@@ -160,6 +163,7 @@ func TestAVoidedStocktakePageSaysWhenAndByWhomAndKeepsItsLines(t *testing.T) {
 }
 
 func TestTheStocktakePrintIsAnInternalSheet(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	body := s.do(t, http.MethodGet, stocktakePath(made.ID), nil, root).Body.String()
@@ -193,6 +197,7 @@ func TestTheStocktakePrintIsAnInternalSheet(t *testing.T) {
 }
 
 func TestThePaperPicksTheStocktakePrintStylesheet(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	tests := []struct {
@@ -217,6 +222,7 @@ func TestThePaperPicksTheStocktakePrintStylesheet(t *testing.T) {
 }
 
 func TestTheStocktakePageEscapesWhatUsersWrote(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "HOS", Name: hostile, Unit: hostile})
@@ -236,6 +242,7 @@ func TestTheStocktakePageEscapesWhatUsersWrote(t *testing.T) {
 }
 
 func TestWasteSalePurchasePagesAreUnchangedByTheStocktakeMode(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t).withWastes()
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})

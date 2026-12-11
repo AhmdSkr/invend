@@ -70,6 +70,7 @@ func openStocktakeListShop(t *testing.T) stocktakeListShop {
 }
 
 func TestListStocktakesFilters(t *testing.T) {
+	t.Parallel()
 	l := openStocktakeListShop(t)
 	day := func(n, h int) time.Time { return time.Date(2026, 3, n, h, 0, 0, 0, time.UTC) }
 	tests := []struct {
@@ -107,6 +108,7 @@ func TestListStocktakesFilters(t *testing.T) {
 }
 
 func TestListStocktakesRowsCarryTheFieldsARowShows(t *testing.T) {
+	t.Parallel()
 	l := openStocktakeListShop(t)
 	// A removed line does not count.
 	exec(t, l.d, "UPDATE stocktake_lines SET removed_at = 9, version = 2 WHERE stocktake_id = ? AND line_no = 2", l.w2)
@@ -142,6 +144,7 @@ func TestListStocktakesRowsCarryTheFieldsARowShows(t *testing.T) {
 }
 
 func TestListStocktakesRefusesALongSearchAndRangesThatMeanNothing(t *testing.T) {
+	t.Parallel()
 	l := openStocktakeListShop(t)
 	if _, _, err := l.w.List(t.Context(), Filter{Q: strings.Repeat("a", 201)}, 0, 10); !errors.Is(err, ErrSearchTooLong) {
 		t.Errorf("List error = %v, want ErrSearchTooLong", err)
@@ -158,6 +161,7 @@ func TestListStocktakesRefusesALongSearchAndRangesThatMeanNothing(t *testing.T) 
 }
 
 func TestListStocktakesPagesAndCursorsAgree(t *testing.T) {
+	t.Parallel()
 	l := openStocktakeListShop(t)
 	// Two stocktakes at one instant are told apart by ID.
 	at := time.Date(2026, 3, 2, 1, 0, 0, 0, time.UTC).UnixMilli()

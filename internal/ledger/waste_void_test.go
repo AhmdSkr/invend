@@ -59,6 +59,7 @@ func wasteLedgerRows(t *testing.T, p *Purchases) int {
 }
 
 func TestWasteVoidPutsTheGoodsBackAndRecostsTheLaterSale(t *testing.T) {
+	t.Parallel()
 	d, p, ws := openWasteStore(t)
 	w, sale := wastedBeforeASale(t, d)
 	original := mustLoadWaste(t, d, w)
@@ -125,6 +126,7 @@ func TestWasteVoidPutsTheGoodsBackAndRecostsTheLaterSale(t *testing.T) {
 }
 
 func TestWasteVoidRecostsALaterWasteAndTakesTheWholeWasteOut(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	w := wastedAt(t, d, 20, 1, 1, 1000)
@@ -155,6 +157,7 @@ func TestWasteVoidRecostsALaterWasteAndTakesTheWholeWasteOut(t *testing.T) {
 }
 
 func TestWasteVoidRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, d *db.DB, ws *Wastes, w int64)
@@ -212,6 +215,7 @@ func TestWasteVoidRefusals(t *testing.T) {
 }
 
 func TestWasteVoidRefusesEveryLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -263,6 +267,7 @@ func TestWasteVoidRefusesEveryLineOfAnArchivedItem(t *testing.T) {
 // A void only adds stock back, so the one thing that refuses it is a later row
 // that would go over the quantity limit.
 func TestWasteVoidRefusesWhatPutsAStockOverALimitAndNamesTheRow(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	boughtAt(t, d, 10, 1, costing.MaxQuantity, 1)
 	w := wastedAt(t, d, 20, 1, 1, 1)
@@ -294,6 +299,7 @@ func TestWasteVoidRefusesWhatPutsAStockOverALimitAndNamesTheRow(t *testing.T) {
 }
 
 func TestWasteVoidWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	before := wasteEditWrites(t, d)

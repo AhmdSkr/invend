@@ -52,6 +52,7 @@ func drawnGrid(t *testing.T, svg string, side int) [][]bool {
 }
 
 func TestQRSVGDrawsTheCode(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		text string

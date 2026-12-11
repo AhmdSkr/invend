@@ -47,6 +47,7 @@ func movementDocs(body string) []string {
 }
 
 func TestTheItemPageShowsItsStock(t *testing.T) {
+	t.Parallel()
 	const dollars = "<bdi>$</bdi>&nbsp;"
 	tests := []struct {
 		name  string
@@ -89,6 +90,7 @@ func TestTheItemPageShowsItsStock(t *testing.T) {
 }
 
 func TestTheItemPageShowsNoMoneyWithoutACurrency(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	root := s.signIn(t, rootName, key)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -104,6 +106,7 @@ func TestTheItemPageShowsNoMoneyWithoutACurrency(t *testing.T) {
 }
 
 func TestTheItemPageListsItsLedgerNewestFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
@@ -137,6 +140,7 @@ func TestTheItemPageListsItsLedgerNewestFirst(t *testing.T) {
 }
 
 func TestTheItemLedgerPagesByTwenty(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -192,6 +196,7 @@ func TestTheItemLedgerPagesByTwenty(t *testing.T) {
 }
 
 func TestTheItemPageEscapesTheItemName(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "XSS", Name: `<script>alert(1)</script>`})
@@ -203,6 +208,7 @@ func TestTheItemPageEscapesTheItemName(t *testing.T) {
 }
 
 func TestAnArchivedItemShowsItsStock(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -223,6 +229,7 @@ func TestAnArchivedItemShowsItsStock(t *testing.T) {
 }
 
 func TestMovementRowsNameAndLinkTheirDocument(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		row      ledger.LedgerRow
@@ -250,6 +257,7 @@ func TestMovementRowsNameAndLinkTheirDocument(t *testing.T) {
 }
 
 func TestMovementRowsCarryTheUnitPriceOfARefundAndTheUnitCostOfAReturn(t *testing.T) {
+	t.Parallel()
 	price, cost := int64(1500), int64(1100)
 	tests := []struct {
 		name string
@@ -270,6 +278,7 @@ func TestMovementRowsCarryTheUnitPriceOfARefundAndTheUnitCostOfAReturn(t *testin
 }
 
 func TestTheItemLedgerShowsARefundWithItsPriceAndALinkAndNoCost(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)
@@ -293,6 +302,7 @@ func TestTheItemLedgerShowsARefundWithItsPriceAndALinkAndNoCost(t *testing.T) {
 }
 
 func TestTheItemLedgerShowsAReturnWithItsCostAndALink(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	purchases, _, second, _ := s.returnedPurchases(t)
@@ -310,6 +320,7 @@ func TestTheItemLedgerShowsAReturnWithItsCostAndALink(t *testing.T) {
 }
 
 func TestTheItemLedgerShowsASaleWithItsPriceAndNoCost(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
@@ -345,6 +356,7 @@ func ledgerSwitch(itemID int64, view string, shown bool) string {
 }
 
 func TestTheItemLedgerSwitchesBetweenRecordedAndCorrected(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -404,6 +416,7 @@ func TestTheItemLedgerSwitchesBetweenRecordedAndCorrected(t *testing.T) {
 }
 
 func TestTheItemLedgerKeepsItsViewAcrossPages(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})

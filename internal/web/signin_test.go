@@ -10,6 +10,7 @@ import (
 )
 
 func TestSignInWithTheKeyStartsANewSession(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, first := s.setUp(t)
 
@@ -33,12 +34,14 @@ func TestSignInWithTheKeyStartsANewSession(t *testing.T) {
 }
 
 func TestSignInIgnoresSpaceAroundTheUsername(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, _ := s.setUp(t)
 	s.signIn(t, " \t"+rootName+" ", key)
 }
 
 func TestSignInFailuresAllLookTheSame(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, root := s.setUp(t)
 	goneID, goneKey := s.addUser(t, root, "xyzzy")
@@ -83,6 +86,7 @@ func TestSignInFailuresAllLookTheSame(t *testing.T) {
 }
 
 func TestAKeyTypedAsTheUsernameIsNeverLoggedOrEchoed(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, _ := s.setUp(t)
 	for range 5 {
@@ -107,6 +111,7 @@ func TestAKeyTypedAsTheUsernameIsNeverLoggedOrEchoed(t *testing.T) {
 }
 
 func TestRepeatedSignInFailuresAreAnswered429(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, _ := s.setUp(t)
 	wrong := url.Values{"username": {rootName}, "key": {"wrong"}}
@@ -129,6 +134,7 @@ func TestRepeatedSignInFailuresAreAnswered429(t *testing.T) {
 }
 
 func TestSignedInVisitorsSkipTheSignInPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, token := s.setUp(t)
 
@@ -139,6 +145,7 @@ func TestSignedInVisitorsSkipTheSignInPage(t *testing.T) {
 }
 
 func TestSignOutEndsTheSessionOnTheServer(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, token := s.setUp(t)
 

@@ -74,6 +74,7 @@ func openListShop(t *testing.T) listShop {
 }
 
 func TestListFiltersAlone(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	day := func(n, h int) time.Time { return time.Date(2026, 3, n, h, 0, 0, 0, time.UTC) }
 	plus5 := time.FixedZone("+5", 5*3600)
@@ -122,6 +123,7 @@ func TestListFiltersAlone(t *testing.T) {
 }
 
 func TestListSearchesTheSKUOfAnItem(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	exec(t, l.d, "INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (9, 'ZX-9', 'Gizmo', 0, 0)")
 	p, _, err := l.s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(9, 1, "1")}})
@@ -137,6 +139,7 @@ func TestListSearchesTheSKUOfAnItem(t *testing.T) {
 }
 
 func TestListCombinesFilters(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	day := func(n int) time.Time { return time.Date(2026, 3, n, 0, 0, 0, 0, time.UTC) }
 	tests := []struct {
@@ -164,6 +167,7 @@ func TestListCombinesFilters(t *testing.T) {
 }
 
 func TestListRowsCarryTheFieldsALineShows(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	// A removed line neither counts nor adds to the total.
 	exec(t, l.d, "UPDATE purchase_lines SET removed_at = 9, version = 2 WHERE purchase_id = ? AND line_no = 2", l.p2)
@@ -214,6 +218,7 @@ func returnedOf(t *testing.T, p *Purchases, id int64) PurchaseRow {
 }
 
 func TestListRowsCarryWhatWasReturned(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	r := NewPurchaseReturns(d)
 	id := mustBuy(t, p, buy(1, 5, "10.00"), buy(2, 5, "10.00"))
@@ -256,6 +261,7 @@ func TestListRowsCarryWhatWasReturned(t *testing.T) {
 }
 
 func TestListDoesNotSearchOrFilterByRemovedLines(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	exec(t, l.d, "UPDATE purchase_lines SET removed_at = 9, version = 2 WHERE purchase_id = ? AND line_no = 2", l.p2)
 	for _, f := range []Filter{{ItemID: 3}, {Q: "item c"}} {
@@ -267,6 +273,7 @@ func TestListDoesNotSearchOrFilterByRemovedLines(t *testing.T) {
 }
 
 func TestListWithNoAuditActionHasNoMaker(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	exec(t, l.d, "INSERT INTO purchases (id, version, created_at, updated_at) VALUES (50, 1, ?, 0)", time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC).UnixMilli())
 
@@ -292,6 +299,7 @@ func slicesContain(s []int64, v int64) bool {
 }
 
 func TestListSearchLimit(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	tests := []struct {
 		name    string
@@ -319,6 +327,7 @@ func TestListSearchLimit(t *testing.T) {
 }
 
 func TestListRefusesRangesThatMeanNothing(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	if _, _, err := l.s.List(t.Context(), Filter{}, -1, 10); err == nil {
 		t.Error("List accepted a negative offset")
@@ -332,6 +341,7 @@ func TestListRefusesRangesThatMeanNothing(t *testing.T) {
 }
 
 func TestListPagesAndCursorsAgree(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	// Two purchases at one instant are told apart by ID.
 	exec(t, l.d, "INSERT INTO purchases (id, version, created_at, updated_at) VALUES (60, 1, ?, 0), (61, 1, ?, 0)",
@@ -379,6 +389,7 @@ func TestListPagesAndCursorsAgree(t *testing.T) {
 }
 
 func TestListAfterKeepsTheFilter(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	rows, err := l.s.ListAfter(t.Context(), Filter{Q: "acme"}, Cursor{}, 10)
 	if err != nil || !reflect.DeepEqual(ids(rows), []int64{l.p2, l.p1}) {
@@ -391,6 +402,7 @@ func TestListAfterKeepsTheFilter(t *testing.T) {
 }
 
 func TestSuppliers(t *testing.T) {
+	t.Parallel()
 	t.Run("one spelling for each name, the latest, ordered ignoring case, voided included", func(t *testing.T) {
 		l := openListShop(t)
 		got, err := l.s.Suppliers(t.Context())
@@ -427,6 +439,7 @@ func TestSuppliers(t *testing.T) {
 }
 
 func TestListTotalIsTheWholeMatchOnEveryPageEvenPastTheEnd(t *testing.T) {
+	t.Parallel()
 	l := openListShop(t)
 	tests := []struct {
 		name      string

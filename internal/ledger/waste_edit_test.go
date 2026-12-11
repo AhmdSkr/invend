@@ -74,6 +74,7 @@ func addWasteLine(t *testing.T, d *db.DB, w, itemID, units, quantity int64) {
 }
 
 func TestWasteEdit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, d *db.DB, w int64)
@@ -197,6 +198,7 @@ func mustLoadWaste(t *testing.T, d *db.DB, id int64) Waste {
 }
 
 func TestWasteEditThatChangesNothingWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	w, _ := wastedBeforeASale(t, d)
 	before, waste := wasteEditWrites(t, d), mustLoadWaste(t, d, w)
@@ -219,6 +221,7 @@ func TestWasteEditThatChangesNothingWritesNothing(t *testing.T) {
 }
 
 func TestWasteEditRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, d *db.DB, w int64)
@@ -275,6 +278,7 @@ func TestWasteEditRefusals(t *testing.T) {
 }
 
 func TestWasteEditRefusesALineOfAnArchivedItemButNotTheRest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived int64
@@ -327,6 +331,7 @@ func TestWasteEditRefusesALineOfAnArchivedItemButNotTheRest(t *testing.T) {
 }
 
 func TestWasteEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	// 4 are bought, 1 wasted and 3 sold: 2 wasted would leave the sale 1 short.
 	boughtAt(t, d, 10, 1, 4, 1000)
@@ -357,6 +362,7 @@ func TestWasteEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
 }
 
 func TestWastePreviewEditListsTheSalesWastesAndStocktakesItRecosts(t *testing.T) {
+	t.Parallel()
 	d, _, ws := openWasteStore(t)
 	boughtAt(t, d, 10, 1, 4, 1000)
 	w := wastedAt(t, d, 20, 1, 1, 1000)

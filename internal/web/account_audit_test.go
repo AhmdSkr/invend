@@ -38,6 +38,7 @@ func (a sessionAudit) row(action string, resourceID int64) auditRow {
 }
 
 func TestEndingSessionsRecordsOneAction(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// others is how many other sessions root has.
@@ -108,6 +109,7 @@ func TestEndingSessionsRecordsOneAction(t *testing.T) {
 }
 
 func TestEndingSessionsThatChangeNothingOrAreRefusedRecordsNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// send makes the request, given the ID of an ended session.
@@ -163,6 +165,7 @@ func TestEndingSessionsThatChangeNothingOrAreRefusedRecordsNothing(t *testing.T)
 }
 
 func TestSessionActionsWhoseAuditRowCannotBeWrittenLeaveNothingBehind(t *testing.T) {
+	t.Parallel()
 	const endOthers = "/account/sessions/end-others"
 	tests := []struct {
 		name  string
@@ -204,6 +207,7 @@ func TestSessionActionsWhoseAuditRowCannotBeWrittenLeaveNothingBehind(t *testing
 }
 
 func TestReplacingTheKeyWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	for _, table := range []string{"action_audit", "system_audit"} {
 		t.Run(table+" refusing rows", func(t *testing.T) {
 			a := newSessionAudit(t)

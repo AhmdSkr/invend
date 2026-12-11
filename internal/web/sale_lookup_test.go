@@ -11,6 +11,7 @@ import (
 )
 
 func TestTheSaleEditLookupAnswersWithWhatTheSaleCouldTake(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)

@@ -71,6 +71,7 @@ func returnShop(t *testing.T) (*db.DB, *PurchaseReturns, int64) {
 }
 
 func TestPurchaseReturnStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	t.Parallel()
 	_, r, purchaseID := returnShop(t)
 	fits, over := notesAtTheLimit()
 	lines := []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 1}}
@@ -103,6 +104,7 @@ func TestPurchaseReturnStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
 }
 
 func TestCreatePurchaseReturnOfTheWorkedExample(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	p1, _, sale := returnExample(t, d)
@@ -157,6 +159,7 @@ func TestCreatePurchaseReturnOfTheWorkedExample(t *testing.T) {
 }
 
 func TestCreatePurchaseReturnRecostsTheLaterSales(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	p1, _, sale := returnExample(t, d)
@@ -222,6 +225,7 @@ func TestCreatePurchaseReturnRecostsTheLaterSales(t *testing.T) {
 }
 
 func TestCreatePurchaseReturnThatRunsAnEarlierSaleShortIsRefused(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewPurchaseReturns(d)
 	// P1's 5 units are sold before P2 comes in, so without them the sale
@@ -252,6 +256,7 @@ func TestCreatePurchaseReturnThatRunsAnEarlierSaleShortIsRefused(t *testing.T) {
 }
 
 func TestCreatePurchaseReturnRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prepare changes the shop before the return of in(purchaseID).
@@ -423,6 +428,7 @@ func TestCreatePurchaseReturnRefusals(t *testing.T) {
 }
 
 func TestCreatePurchaseReturnReplaysAKeyUsedForTheSameRequest(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	first, replayed, err := r.Create(t.Context(), actor, "key-1", NewPurchaseReturn{PurchaseID: purchaseID, Note: "torn", Lines: []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 1}}})
 	if err != nil || replayed {
@@ -443,6 +449,7 @@ func TestCreatePurchaseReturnReplaysAKeyUsedForTheSameRequest(t *testing.T) {
 }
 
 func TestPreviewCreatePurchaseReturnOfAKeyUsedForTheSameRequest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		key        string
@@ -484,6 +491,7 @@ func TestPreviewCreatePurchaseReturnOfAKeyUsedForTheSameRequest(t *testing.T) {
 }
 
 func TestCreatePurchaseReturnRefusesAKeyUsedForAnotherRequest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   func(purchaseID int64) NewPurchaseReturn
@@ -516,6 +524,7 @@ func TestCreatePurchaseReturnRefusesAKeyUsedForAnotherRequest(t *testing.T) {
 }
 
 func TestCreatePurchaseReturnRecordsOneActionWithThePurchaseItReturns(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	effectsBefore := effects(t, d)
 	ret, _, err := r.Create(t.Context(), actor, "", NewPurchaseReturn{PurchaseID: purchaseID, Lines: []NewPurchaseReturnLine{
@@ -546,6 +555,7 @@ func TestCreatePurchaseReturnRecordsOneActionWithThePurchaseItReturns(t *testing
 }
 
 func TestCreatePurchaseReturnWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, r, purchaseID := returnShop(t)
 	before := returnWrites(t, d)
 	exec(t, d, `CREATE TRIGGER test_audit_fails BEFORE INSERT ON action_audit

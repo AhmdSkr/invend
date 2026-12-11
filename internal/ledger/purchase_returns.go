@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/db"
@@ -76,10 +75,10 @@ type returnToStore struct {
 	lines    []returnLineToStore
 }
 
-// Create stores a new return at version 1, dated now, takes its goods out of
-// stock as if its purchase had been that much smaller, and re-costs every
-// later sale of each item it holds, all in one transaction with one action: a
-// refusal writes nothing.
+// Create stores a new return at version 1, dated after every other document,
+// takes its goods out of stock as if its purchase had been that much smaller,
+// and re-costs every later sale of each item it holds, all in one transaction
+// with one action: a refusal writes nothing.
 //
 // key is the request's idempotency key, or "" for none. A key used before for
 // the same request returns that return with replayed true and writes nothing;
@@ -182,7 +181,10 @@ func createPurchaseReturn(ctx context.Context, tx *sql.Tx, who audit.Actor, in N
 		return 0, err
 	}
 
-	now := time.Now().UnixMilli()
+	now, err := newDocumentTime(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
 	var id int64
 	if err := tx.QueryRowContext(ctx, insertPurchaseReturnSQL, c.purchase.ID, nullText(c.note), now).Scan(&id); err != nil {
 		return 0, fmt.Errorf("insert return: %w", err)

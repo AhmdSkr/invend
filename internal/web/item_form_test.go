@@ -120,6 +120,7 @@ func (s *testSite) historyCount(t *testing.T, id int64) int {
 }
 
 func TestCreatingAnItem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -160,6 +161,7 @@ func TestCreatingAnItem(t *testing.T) {
 }
 
 func TestTheNewItemFormStartsWithPcs(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
@@ -171,6 +173,7 @@ func TestTheNewItemFormStartsWithPcs(t *testing.T) {
 }
 
 func TestANewItemWithoutAUnitIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	for _, unit := range []string{"", "  ", strings.Repeat("a", 51)} {
@@ -188,6 +191,7 @@ func TestANewItemWithoutAUnitIsRefused(t *testing.T) {
 }
 
 func TestAnImageRefusedAfterCreatingLeavesTheItem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	tests := []struct {
@@ -216,6 +220,7 @@ func TestAnImageRefusedAfterCreatingLeavesTheItem(t *testing.T) {
 }
 
 func TestARefusedNewItemComesBackWithWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	rec := s.postNewItem(t, url.Values{
@@ -249,6 +254,7 @@ func TestARefusedNewItemComesBackWithWhatWasSent(t *testing.T) {
 // A browser can't refill a file input, so a refused new item form that had
 // an image says it was not kept, and one without says nothing of it.
 func TestARefusedNewItemSaysItsImageWasNotKept(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	const note = `<p id="image-error" data-image-dropped class="mt-1 text-xs text-error">The image wasn&#39;t kept; choose it again.</p>`
@@ -280,6 +286,7 @@ func TestARefusedNewItemSaysItsImageWasNotKept(t *testing.T) {
 }
 
 func TestATakenSKUIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	taken := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -311,6 +318,7 @@ func TestATakenSKUIsRefused(t *testing.T) {
 }
 
 func TestEditingAnItem(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -364,6 +372,7 @@ func TestEditingAnItem(t *testing.T) {
 }
 
 func TestARefusedEditComesBackWithWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -386,6 +395,7 @@ func TestARefusedEditComesBackWithWhatWasSent(t *testing.T) {
 }
 
 func TestAnArchivedItemCannotBeEdited(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -403,6 +413,7 @@ func TestAnArchivedItemCannotBeEdited(t *testing.T) {
 }
 
 func TestAStaleEditShowsTheCurrentValues(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -428,6 +439,7 @@ func TestAStaleEditShowsTheCurrentValues(t *testing.T) {
 // The price is joined to the currency's code, with an example written in
 // that currency's decimals.
 func TestThePriceShowsTheCurrencyCodeAndAnExample(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		currency currency.Currency
@@ -462,6 +474,7 @@ func TestThePriceShowsTheCurrencyCodeAndAnExample(t *testing.T) {
 // The first refused field takes the focus, in the order the form shows
 // them; a fresh new form focuses the name and a fresh edit form nothing.
 func TestTheFirstRefusedFieldTakesTheFocus(t *testing.T) {
+	t.Parallel()
 	autofocused := regexp.MustCompile(`<(?:input|select|textarea) [^>]*\bid="([a-z_]+)"[^>]*\bautofocus\b`)
 	usd := prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}}
 	tests := []struct {
@@ -492,6 +505,7 @@ func TestTheFirstRefusedFieldTakesTheFocus(t *testing.T) {
 }
 
 func TestThePriceIsDisabledBeforeACurrency(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	root := s.signIn(t, rootName, key)
 	clerk := s.signInClerk(t)
@@ -516,6 +530,7 @@ func TestThePriceIsDisabledBeforeACurrency(t *testing.T) {
 }
 
 func TestTheNewBoxWinsOverThePickedValue(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "piece", Category: "Lamps"})
@@ -540,6 +555,7 @@ func TestTheNewBoxWinsOverThePickedValue(t *testing.T) {
 }
 
 func TestSplitTags(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		line string
@@ -562,6 +578,7 @@ func TestSplitTags(t *testing.T) {
 }
 
 func TestAnItemFormTooLargeToReadComesBackEmpty(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -583,6 +600,7 @@ func TestAnItemFormTooLargeToReadComesBackEmpty(t *testing.T) {
 }
 
 func TestTheFormsSuggestTheTagsInUse(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Tags: []string{"office", "Warm"}})

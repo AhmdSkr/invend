@@ -8,6 +8,7 @@ import (
 )
 
 func TestLoadOfAMissingSaleIsErrNoSale(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	if _, err := loadSale(t.Context(), d, 42); !errors.Is(err, ErrNoSale) {
 		t.Errorf("loadSale = %v, want ErrNoSale", err)
@@ -15,6 +16,7 @@ func TestLoadOfAMissingSaleIsErrNoSale(t *testing.T) {
 }
 
 func TestLoadSaleReadsEveryLineAndTheHighestVersion(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	stock(t, d, 2, costing.Stock{Quantity: 5, Value: 500})
@@ -44,6 +46,7 @@ func TestLoadSaleReadsEveryLineAndTheHighestVersion(t *testing.T) {
 }
 
 func TestLoadOfASaleWithNoLinesComesBack(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	exec(t, d, "INSERT INTO sales (id, client, version, created_at, updated_at) VALUES (7, 'Bob', 1, 5, 5)")
 	got, err := loadSale(t.Context(), d, 7)

@@ -101,6 +101,7 @@ func docSaleRows() []docLineRow {
 }
 
 func TestDocHeaderShowsTheStatus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		header docHeader
@@ -164,6 +165,7 @@ func TestDocHeaderShowsTheStatus(t *testing.T) {
 }
 
 func TestDocActionsOfferWhatTheDocumentAllows(t *testing.T) {
+	t.Parallel()
 	const (
 		printBtn   = `<button type="button" class="btn btn-primary btn-sm gap-1.5">`
 		editLink   = `<a href="/sales/13/edit" class="btn btn-sm">Edit</a>`
@@ -223,6 +225,7 @@ func TestDocActionsOfferWhatTheDocumentAllows(t *testing.T) {
 }
 
 func TestDocContextNamesTheParent(t *testing.T) {
+	t.Parallel()
 	const bar = `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-box bg-base-200/60 px-3 py-2 text-sm">`
 	tests := []struct {
 		name    string
@@ -269,6 +272,7 @@ func TestDocContextNamesTheParent(t *testing.T) {
 }
 
 func TestDocBannersSayWhatHappened(t *testing.T) {
+	t.Parallel()
 	t.Run("voided", func(t *testing.T) {
 		body := renderDocPart(t, "doc-banner-voided", docBanner{
 			Noun: "sale", VoidedAt: docMoment, VoidedBy: "root", Extra: "Its refund was voided with it.",
@@ -321,6 +325,7 @@ func TestDocBannersSayWhatHappened(t *testing.T) {
 }
 
 func TestDocNotesKeepLineBreaksAndEscape(t *testing.T) {
+	t.Parallel()
 	t.Run("a note with a line break", func(t *testing.T) {
 		body := renderDocPart(t, "doc-notes", docNotes{Note: "first <b>line</b>\nsecond line"})
 		wantDocMarkup(t, body, []string{
@@ -345,6 +350,7 @@ func TestDocNotesKeepLineBreaksAndEscape(t *testing.T) {
 }
 
 func TestDocLinesUseTheWordsOfTheirDocument(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		lines docLines
@@ -411,6 +417,7 @@ func TestDocLinesUseTheWordsOfTheirDocument(t *testing.T) {
 }
 
 func TestDocLinesKeepAmountsOnOneLine(t *testing.T) {
+	t.Parallel()
 	body := renderDocPart(t, "doc-lines", docLines{Currency: "$", Rows: docSaleRows()[:1]})
 	wantDocMarkup(t, body, []string{
 		`<td class="text-right tabular-nums align-top whitespace-nowrap"><bdi>$</bdi>&nbsp;24.50</td>`,
@@ -421,6 +428,7 @@ func TestDocLinesKeepAmountsOnOneLine(t *testing.T) {
 }
 
 func TestDocLinesBreakALongSKUButNotTheName(t *testing.T) {
+	t.Parallel()
 	sku := strings.Repeat("S", 64)
 	rows := []docLineRow{{Name: "Desk lamp", SKU: sku, Unit: "pcs", Price: docPrice("24.50"), Quantity: 1, Net: 1, Amount: docPrice("24.50")}}
 	body := renderDocPart(t, "doc-lines", docLines{Currency: "$", Rows: rows})
@@ -434,6 +442,7 @@ func TestDocLinesBreakALongSKUButNotTheName(t *testing.T) {
 }
 
 func TestDocSummaryShowsTotalsAndMutes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		summary docSummary
@@ -501,6 +510,7 @@ func withParent(rows []docRelatedRow) []docRelatedRow {
 }
 
 func TestDocRelatedOffersTheButtonOnlyWhenItCan(t *testing.T) {
+	t.Parallel()
 	const button = `<a href="/sales/13/refunds/new" class="btn btn-sm btn-soft btn-primary">Refund</a>`
 	tests := []struct {
 		name    string
@@ -602,6 +612,7 @@ func docFormContext(verb string) *docContext {
 }
 
 func TestDocFormHeaderDiffersForNewAndEdit(t *testing.T) {
+	t.Parallel()
 	body := renderDocPart(t, "doc-form-header", docFormHeader{Title: "New refund", Context: docFormContext("New refund of")})
 	wantDocMarkup(t, body, []string{
 		`<h2 class="text-2xl font-bold">New refund</h2>`, `New refund of</span>`,
@@ -617,6 +628,7 @@ func TestDocFormHeaderDiffersForNewAndEdit(t *testing.T) {
 }
 
 func TestDocFormWrapsItsLines(t *testing.T) {
+	t.Parallel()
 	form := docForm{
 		Action: "/sales/13/refunds", HiddenName: "key", HiddenValue: "7f3c9a",
 		Header:       docFormHeader{Title: "New refund", Context: docFormContext("New refund of")},
@@ -640,6 +652,7 @@ func TestDocFormWrapsItsLines(t *testing.T) {
 }
 
 func TestDocFormLineStates(t *testing.T) {
+	t.Parallel()
 	base := docFormLine{Field: "q1", Name: "Desk lamp", SKU: "LMP", Unit: "pcs", Total: 6, Done: 2, Left: 4, Value: "1"}
 	tests := []struct {
 		name string
@@ -705,6 +718,7 @@ func TestDocFormLineStates(t *testing.T) {
 }
 
 func TestDocTimelineItemShowsAVersion(t *testing.T) {
+	t.Parallel()
 	item := docTimelineItem{
 		Version: 3, By: "root", Via: "Web", At: docMoment, ViewHref: "/sales/13/history/3",
 		Verb: []docVerbPart{{Text: "Quantity", IsBold: true}, {Text: "edited"}},
@@ -735,6 +749,7 @@ func TestDocTimelineItemShowsAVersion(t *testing.T) {
 }
 
 func TestDocBreadcrumbsEndOnThePage(t *testing.T) {
+	t.Parallel()
 	body := renderDocPart(t, "doc-breadcrumbs", []docCrumb{
 		{Label: "Sales", Href: "/sales"}, {Label: "Sale #0016", Href: "/sales/16"}, {Label: "New refund"},
 	})

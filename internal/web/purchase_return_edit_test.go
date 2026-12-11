@@ -23,6 +23,7 @@ func purchaseReturnEditForm(version int64, note string, quantities ...[2]string)
 }
 
 func TestThePurchaseReturnEditFormShowsTheReturnAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -83,6 +84,7 @@ func TestThePurchaseReturnEditFormShowsTheReturnAsItIsNow(t *testing.T) {
 }
 
 func TestSavingAPurchaseReturnEdit(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -153,6 +155,7 @@ func TestSavingAPurchaseReturnEdit(t *testing.T) {
 }
 
 func TestAPurchaseReturnEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, purchases, _ := s.recostedReturnExample(t)
@@ -204,6 +207,7 @@ func TestAPurchaseReturnEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestARaisedPurchaseReturnThatRunsALaterSaleShortNamesItAndTheDate(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -234,6 +238,7 @@ func TestARaisedPurchaseReturnThatRunsALaterSaleShortNamesItAndTheDate(t *testin
 }
 
 func TestAPurchaseReturnOfAnArchivedItemCannotBeChanged(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -274,6 +279,7 @@ func TestAPurchaseReturnOfAnArchivedItemCannotBeChanged(t *testing.T) {
 }
 
 func TestAVoidedPurchaseReturnCannotBeEdited(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})

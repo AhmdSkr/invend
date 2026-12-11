@@ -71,6 +71,7 @@ func lineCosts(t *testing.T, d *db.DB, saleID int64) []int64 {
 }
 
 func TestCreateSaleStoresTheSaleAndTakesItsGoodsOutOfStock(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	stock(t, d, 2, costing.Stock{Quantity: 4, Value: 0})
@@ -126,6 +127,7 @@ func TestCreateSaleStoresTheSaleAndTakesItsGoodsOutOfStock(t *testing.T) {
 }
 
 func TestSalesCostTheirGoodsAtTheAverage(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	// 7 bought for 74.00 in all.
 	if _, _, err := p.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 3, "10.00")}}); err != nil {
@@ -170,6 +172,7 @@ func TestSalesCostTheirGoodsAtTheAverage(t *testing.T) {
 }
 
 func TestCreateSaleAndEditStoreANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	fits, over := notesAtTheLimit()
@@ -206,6 +209,7 @@ func TestCreateSaleAndEditStoreANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
 }
 
 func TestCreateSaleRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	tooLong := func(n int) string { return strings.Repeat("a", n) }
 	tests := []struct {
 		name string
@@ -251,6 +255,7 @@ func TestCreateSaleRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
 }
 
 func TestCreateSaleWordsItsPriceRefusals(t *testing.T) {
+	t.Parallel()
 	_, _, s := openStore(t)
 	_, _, err := s.Create(t.Context(), actor, "", NewSale{Lines: []NewSaleLine{sell(1, 1, "0"), sell(2, 3, "5000000000.00")}})
 	ve, ok := errors.AsType[*ValidationError](err)
@@ -267,6 +272,7 @@ func TestCreateSaleWordsItsPriceRefusals(t *testing.T) {
 }
 
 func TestCreateSaleWithNoCurrencyRefusesTheFirstUnitPrice(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('A', 'Item A', 0, 0)")
 	exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('B', 'Item B', 0, 0)")
@@ -308,6 +314,7 @@ func saleRefusals(err error) []string {
 }
 
 func TestCreateSaleChecksTheSaleWholeBeforeRefusingIt(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	stock(t, d, 2, costing.Stock{Quantity: 2, Value: 200})
@@ -329,6 +336,7 @@ func TestCreateSaleChecksTheSaleWholeBeforeRefusingIt(t *testing.T) {
 }
 
 func TestCreateSaleWithABadFieldAlsoNamesTheLinesThatCanBeChecked(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		lines  []NewSaleLine
@@ -385,6 +393,7 @@ func TestCreateSaleWithABadFieldAlsoNamesTheLinesThatCanBeChecked(t *testing.T) 
 }
 
 func TestCreateSaleAnswersARepeatedKeyWithTheFirstSale(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	in := NewSale{Client: "Bob", Lines: []NewSaleLine{sell(1, 3, "10.00")}}
@@ -413,6 +422,7 @@ func TestCreateSaleAnswersARepeatedKeyWithTheFirstSale(t *testing.T) {
 }
 
 func TestCreateSaleRefusesAKeyUsedForAnotherRequest(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   NewSale
@@ -443,6 +453,7 @@ func TestCreateSaleRefusesAKeyUsedForAnotherRequest(t *testing.T) {
 }
 
 func TestCreateSaleWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	before := saleWrites(t, d)
@@ -459,6 +470,7 @@ func TestCreateSaleWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T)
 }
 
 func TestTwoSalesOfTheLastUnitsAtOnceEndAsOneSaleAndOneRefusal(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 2, Value: 200})
 	in := NewSale{Lines: []NewSaleLine{sell(1, 2, "5.00")}}

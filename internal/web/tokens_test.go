@@ -98,6 +98,7 @@ func wantTokenGone(t *testing.T, rec *httptest.ResponseRecorder) {
 }
 
 func TestANewTokenIsShownOnce(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	rec := s.do(t, http.MethodPost, "/account/tokens", url.Values{"label": {"  sync  "}, "scope": {"read-write"}, "expiry": {"90"}}, root)
@@ -149,6 +150,7 @@ func TestANewTokenIsShownOnce(t *testing.T) {
 }
 
 func TestTokenRefusalsAreShownOnceOnTheAccountPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	valid := url.Values{"label": {"sync"}, "scope": {"read"}, "expiry": {"30"}}
@@ -240,6 +242,7 @@ func (s *testSite) wantTokenRefused(t *testing.T, rec *httptest.ResponseRecorder
 }
 
 func TestRevokingYourOwnToken(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	owner := s.userOf(t, root)
@@ -264,6 +267,7 @@ func TestRevokingYourOwnToken(t *testing.T) {
 }
 
 func TestYouCannotRevokeAnotherUsersToken(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, clerkKey := s.addUser(t, root, "clerk")
@@ -292,6 +296,7 @@ func TestYouCannotRevokeAnotherUsersToken(t *testing.T) {
 }
 
 func TestRootListsAndRevokesAUsersTokens(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerkID, clerkKey := s.addUser(t, root, "clerk")
@@ -339,6 +344,7 @@ func TestRootListsAndRevokesAUsersTokens(t *testing.T) {
 }
 
 func TestTokenRoutesForRootAreRootOnly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	rootID := s.userOf(t, root).ID
@@ -366,6 +372,7 @@ func TestTokenRoutesForRootAreRootOnly(t *testing.T) {
 }
 
 func TestRootCannotMakeATokenForAnotherUser(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	rootID := s.userOf(t, root).ID
@@ -405,6 +412,7 @@ func TestRootCannotMakeATokenForAnotherUser(t *testing.T) {
 }
 
 func TestTokenTablesPageIndependently(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	s.signIn(t, rootName, rootKey)
@@ -459,6 +467,7 @@ func TestTokenTablesPageIndependently(t *testing.T) {
 // Revoking a token is confirmed in a modal dialog, on the account page and
 // on root's page of a user's tokens; only live tokens offer it.
 func TestTokenRevokesAreConfirmedInADialog(t *testing.T) {
+	t.Parallel()
 	rows := []tokenRow{
 		{ID: 5, Label: "sync", Scope: auth.ScopeRead, Created: signedIn, Status: auth.TokenLive},
 		{ID: 6, Label: "backup", Scope: auth.ScopeRead, Created: signedIn, Status: auth.TokenExpired},
@@ -516,6 +525,7 @@ func tokensTableIn(t *testing.T, body string) string {
 // hides the scope and times and stacks them under the label, still shows
 // the status and the Revoke button without scrolling sideways.
 func TestTokenTablesShowStatusAfterTheLabel(t *testing.T) {
+	t.Parallel()
 	rows := []tokenRow{{ID: 5, Label: "sync", Scope: auth.ScopeReadWrite, Created: signedIn, Status: auth.TokenLive}}
 	pg := pager{Table: "tokens", Page: 1, Last: 1, Total: 1, From: 1, To: 1}
 	tests := []struct {
@@ -554,6 +564,7 @@ func TestTokenTablesShowStatusAfterTheLabel(t *testing.T) {
 // width, the label truncates, and a token with no Revoke button holds an
 // invisible stand-in of one.
 func TestTokenTablesKeepTheirSize(t *testing.T) {
+	t.Parallel()
 	rows := []tokenRow{
 		{ID: 5, Label: strings.Repeat("long label ", 10), Scope: auth.ScopeRead, Created: signedIn, Status: auth.TokenLive},
 		{ID: 6, Label: "backup", Scope: auth.ScopeRead, Created: signedIn, Status: auth.TokenExpired},
@@ -584,6 +595,7 @@ func TestTokenTablesKeepTheirSize(t *testing.T) {
 }
 
 func TestShowingATokenNeedsItsOwnCookie(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	// A waiting key's cookie does not show a token, and leaves the key.

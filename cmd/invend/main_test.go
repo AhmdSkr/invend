@@ -266,6 +266,12 @@ func TestRunExitCodes(t *testing.T) {
 			wantStderr: "reset-key",
 		},
 		{
+			name:       "an unknown command lists check-ledger",
+			args:       []string{"frobnicate"},
+			wantCode:   1,
+			wantStderr: "check-ledger",
+		},
+		{
 			name:       "an extra argument fails and names itself",
 			args:       []string{"version", "extra"},
 			wantCode:   1,

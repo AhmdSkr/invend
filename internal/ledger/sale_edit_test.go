@@ -55,6 +55,7 @@ func recostedSales(t *testing.T, d *db.DB) (int64, int64) {
 }
 
 func TestSaleEditCostsItsLineAtItsPlaceAndLeavesTheOtherSalesAlone(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 
@@ -94,6 +95,7 @@ func TestSaleEditCostsItsLineAtItsPlaceAndLeavesTheOtherSalesAlone(t *testing.T)
 }
 
 func TestSaleEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	_, sales := workedExample(t, p, s)
 	before, sale := saleEditWrites(t, d), mustLoadSale(t, d, sales[0].ID)
@@ -122,6 +124,7 @@ func TestSaleEditRefusesWhatRunsALaterSaleShort(t *testing.T) {
 }
 
 func TestSaleEditRecostsALaterSaleOfTheItem(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	a, b := recostedSales(t, d)
 
@@ -154,6 +157,7 @@ func TestSaleEditRecostsALaterSaleOfTheItem(t *testing.T) {
 }
 
 func TestSalePreviewEditShowsTheOtherSalesItRecostsAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	a, b := recostedSales(t, d)
 	before, sale := saleEditWrites(t, d), mustLoadSale(t, d, a)
@@ -193,6 +197,7 @@ func TestSalePreviewEditShowsTheOtherSalesItRecostsAndWritesNothing(t *testing.T
 }
 
 func TestASaleEditOfThePriceAloneRecostsNothing(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 3, "10.00"))
 	sale := mustSell(t, s, sell(1, 2, "15.00"))
@@ -224,6 +229,7 @@ func TestASaleEditOfThePriceAloneRecostsNothing(t *testing.T) {
 }
 
 func TestASaleEditThatChangesNothingWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 3, "10.00"))
 	sale := mustSell(t, s, sell(1, 2, "15.00"))
@@ -248,6 +254,7 @@ func TestASaleEditThatChangesNothingWritesNothing(t *testing.T) {
 }
 
 func TestSaleEditChangesTheHeaderAlone(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 3, "10.00"))
 	sale := mustSell(t, s, sell(1, 2, "15.00"))
@@ -269,6 +276,7 @@ func TestSaleEditChangesTheHeaderAlone(t *testing.T) {
 }
 
 func TestSaleEditRemovesAndAddsLines(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 5, "10.00"), buy(2, 5, "2.00"), buy(3, 4, "3.00"))
 	sale := mustSell(t, s, sell(1, 2, "15.00"), sell(2, 1, "5.00"))
@@ -312,6 +320,7 @@ func TestSaleEditRemovesAndAddsLines(t *testing.T) {
 }
 
 func TestSaleEditRefusesAMissingStaleVoidedOrBadSale(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// setup stores what the case needs and returns the sale to edit and
@@ -390,6 +399,7 @@ func TestSaleEditRefusesAMissingStaleVoidedOrBadSale(t *testing.T) {
 }
 
 func TestSaleEditRefusesALineBelowWhatIsRefunded(t *testing.T) {
+	t.Parallel()
 	quantityBelow := FieldError{Field: "lines/0/quantity", Reason: "this line has 2 refunded; a quantity is at least 2"}
 	removedB := FieldError{Field: "lines", Reason: "item B has 1 refunded; void its refunds before removing it"}
 	tests := []struct {
@@ -442,6 +452,7 @@ func TestSaleEditRefusesALineBelowWhatIsRefunded(t *testing.T) {
 }
 
 func TestSaleEditKeepsALineAtWhatIsRefundedAndRemovesOneWhoseRefundsAreVoided(t *testing.T) {
+	t.Parallel()
 	_, s, r, sale := refundShop(t)
 	mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 2})
 	ofB := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 2, Quantity: 1})
@@ -463,6 +474,7 @@ func TestSaleEditKeepsALineAtWhatIsRefundedAndRemovesOneWhoseRefundsAreVoided(t 
 }
 
 func TestSaleEditRefusesEveryTouchedLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		archived []int64
@@ -499,6 +511,7 @@ func TestSaleEditRefusesEveryTouchedLineOfAnArchivedItem(t *testing.T) {
 }
 
 func TestSaleEditOfASaleHoldingAnArchivedItemChangesItsOtherLines(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 10, "1"), buy(2, 10, "1"))
 	sale := mustSell(t, s, sell(1, 2, "15.00"), sell(2, 2, "15.00"))
@@ -517,6 +530,7 @@ func TestSaleEditOfASaleHoldingAnArchivedItemChangesItsOtherLines(t *testing.T) 
 }
 
 func TestSaleEditRefusesALineNumberPastTheLast(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	// Lines 1 to 199 removed by edits and line 200 live, as no route can
 	// store them quickly.
@@ -550,6 +564,7 @@ func TestSaleEditRefusesALineNumberPastTheLast(t *testing.T) {
 }
 
 func TestSaleEditWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	a, b := recostedSales(t, d)
 	before, sale := saleEditWrites(t, d), mustLoadSale(t, d, a)

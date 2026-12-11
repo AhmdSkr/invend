@@ -7,6 +7,7 @@ import (
 )
 
 func TestGetOfAnUnknownPurchaseReturnIsErrNoPurchaseReturn(t *testing.T) {
+	t.Parallel()
 	d, _ := openShop(t)
 	if _, err := NewPurchaseReturns(d).Get(t.Context(), 42); !errors.Is(err, ErrNoPurchaseReturn) {
 		t.Errorf("Get = %v, want ErrNoPurchaseReturn", err)
@@ -14,6 +15,7 @@ func TestGetOfAnUnknownPurchaseReturnIsErrNoPurchaseReturn(t *testing.T) {
 }
 
 func TestGetReturnsThePurchaseReturnItsTotalAndWhoMadeIt(t *testing.T) {
+	t.Parallel()
 	d, p := openShop(t)
 	r := NewPurchaseReturns(d)
 	purchaseID := mustBuy(t, p, buy(1, 5, "10.00"), buy(2, 5, "2.50"), buy(3, 5, "1.25"))

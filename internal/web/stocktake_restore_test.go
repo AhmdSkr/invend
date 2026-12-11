@@ -22,6 +22,7 @@ func (s *testSite) voidedStocktake(t *testing.T, stocktake ledger.Stocktake) led
 }
 
 func TestAStocktakeRestoreThatRecostsNothingRestoresDirectly(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	voided := s.voidedStocktake(t, made)
@@ -60,6 +61,7 @@ func TestAStocktakeRestoreThatRecostsNothingRestoresDirectly(t *testing.T) {
 }
 
 func TestAStocktakeRestoreThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t).withWastes()
 	_, root := s.setUp(t)
 	_, first, _, _, _ := s.stocktakeRecosting(t)
@@ -97,6 +99,7 @@ func TestAStocktakeRestoreThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T
 }
 
 func TestAStocktakeRestoreThatTheLedgerRefusesIsSaidInAToast(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 
@@ -152,6 +155,7 @@ func TestAStocktakeRestoreThatTheLedgerRefusesIsSaidInAToast(t *testing.T) {
 }
 
 func TestAStaleStocktakeRestoreIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	voided := s.voidedStocktake(t, made)

@@ -69,6 +69,7 @@ func (s *testSite) stocktakeRecosting(t *testing.T) (lamp catalog.Item, first, l
 }
 
 func TestTheStocktakeEditFormShowsTheStocktakeAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 
@@ -123,6 +124,7 @@ func TestTheStocktakeEditFormShowsTheStocktakeAsItIsNow(t *testing.T) {
 }
 
 func TestSavingAStocktakeEdit(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	shelf, ink, made := s.shelfCount(t)
@@ -215,6 +217,7 @@ func TestSavingAStocktakeEdit(t *testing.T) {
 }
 
 func TestARefusedStocktakeEditShowsWhatWasSent(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	shelf, ink, made := s.shelfCount(t)
@@ -317,6 +320,7 @@ func TestARefusedStocktakeEditShowsWhatWasSent(t *testing.T) {
 }
 
 func TestAStocktakeEditThatBreaksALaterStockNamesTheDate(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -349,6 +353,7 @@ func TestAStocktakeEditThatBreaksALaterStockNamesTheDate(t *testing.T) {
 }
 
 func TestAStocktakeEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -412,6 +417,7 @@ func TestAStocktakeEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
 }
 
 func TestAStocktakeEditThatLeavesNoStockToValueALaterCountNamesTheDate(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -443,6 +449,7 @@ func TestAStocktakeEditThatLeavesNoStockToValueALaterCountNamesTheDate(t *testin
 }
 
 func TestAVoidedStocktakeCannotBeEdited(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	voided, err := s.site.stocktakes.Void(t.Context(), s.actor(t), made.ID, made.Version)
@@ -468,6 +475,7 @@ func TestAVoidedStocktakeCannotBeEdited(t *testing.T) {
 }
 
 func TestAStocktakeEditThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t).withWastes()
 	_, root := s.setUp(t)
 	lamp, first, last, sale, waste := s.stocktakeRecosting(t)
@@ -539,6 +547,7 @@ func TestAStocktakeEditThatRecostsLaterDocumentsIsConfirmedFirst(t *testing.T) {
 }
 
 func TestTheStocktakePagesShowNoCostButTheEditFormsCostBox(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t).withWastes()
 	_, root := s.setUp(t)
 	lamp, first, _, _, _ := s.stocktakeRecosting(t)
@@ -576,6 +585,7 @@ func TestTheStocktakePagesShowNoCostButTheEditFormsCostBox(t *testing.T) {
 }
 
 func TestTheStocktakeEditFormEscapesWhatIsTyped(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	const hostile = `"><script>alert(1)</script>`
@@ -601,6 +611,7 @@ func TestTheStocktakeEditFormEscapesWhatIsTyped(t *testing.T) {
 }
 
 func TestTheStocktakeEditFormLocksTheLineOfAnArchivedItem(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	made, root := s.countedLamps(t)
 	if _, err := s.items.Archive(t.Context(), s.actor(t), 1); err != nil {

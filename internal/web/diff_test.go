@@ -18,6 +18,7 @@ func removed(s string) diffPart { return diffPart{Text: s, State: diffRemoved} }
 func added(s string) diffPart   { return diffPart{Text: s, State: diffAdded} }
 
 func TestWordDiffMarksOnlyChangedWords(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		old, cur string
@@ -69,6 +70,7 @@ func TestWordDiffMarksOnlyChangedWords(t *testing.T) {
 }
 
 func TestWordDiffKeepsLineBreaks(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		old, cur string
@@ -112,6 +114,7 @@ func words(prefix string, n int) string {
 	return strings.Join(w, " ")
 }
 
+// Not parallel: it bounds wall-clock time, which tests running beside it would stretch.
 func TestWordDiffFallsBackPastTheCap(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -152,6 +155,7 @@ func tagsOf(n int) []string {
 }
 
 func TestTagChangesListRemovedAndAdded(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 50)
 	twenty := append(tagsOf(19), long)
 	tests := []struct {
@@ -241,6 +245,7 @@ func labels(cs []fieldChange) []string {
 }
 
 func TestItemChangesListOnlyWhatChanged(t *testing.T) {
+	t.Parallel()
 	usd := prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}}
 	longDescription := "A sturdy cardboard box for shipping small parts and samples."
 	tests := []struct {
@@ -319,6 +324,7 @@ func TestItemChangesListOnlyWhatChanged(t *testing.T) {
 }
 
 func TestItemChangesOfTheFirstVersionHaveNothingToCompare(t *testing.T) {
+	t.Parallel()
 	cur := baseItem()
 	tests := []struct {
 		name      string
@@ -338,6 +344,7 @@ func TestItemChangesOfTheFirstVersionHaveNothingToCompare(t *testing.T) {
 }
 
 func TestPriceChangeUsesTheMoneyFormatter(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		cur      currency.Currency
@@ -377,6 +384,7 @@ func TestPriceChangeUsesTheMoneyFormatter(t *testing.T) {
 }
 
 func TestUserChangesNeverShowAKey(t *testing.T) {
+	t.Parallel()
 	base := auth.User{ID: 4, Name: "dana", KeyVersion: 1, Version: 3, KeyIssuedAt: time.Unix(100, 0)}
 	tests := []struct {
 		name string
@@ -421,6 +429,7 @@ func TestUserChangesNeverShowAKey(t *testing.T) {
 }
 
 func TestCurrencyChangesListCodeAndSymbol(t *testing.T) {
+	t.Parallel()
 	usd := catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}
 	tests := []struct {
 		name string
@@ -453,6 +462,7 @@ func TestCurrencyChangesListCodeAndSymbol(t *testing.T) {
 }
 
 func TestDiffNeverUsesTrustedHTML(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("diff.go")
 	if err != nil {
 		t.Fatalf("read diff.go: %v", err)
@@ -463,6 +473,7 @@ func TestDiffNeverUsesTrustedHTML(t *testing.T) {
 }
 
 func TestDiffChangesPassHostileTextThroughUnchanged(t *testing.T) {
+	t.Parallel()
 	unbroken := strings.Repeat("W", 180)
 	tests := []struct {
 		name string

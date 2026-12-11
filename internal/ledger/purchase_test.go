@@ -6,6 +6,7 @@ import (
 )
 
 func TestLoadOfAMissingPurchaseIsErrNoPurchase(t *testing.T) {
+	t.Parallel()
 	d, _ := openShop(t)
 	if _, err := load(t.Context(), d, 42); !errors.Is(err, ErrNoPurchase) {
 		t.Errorf("load = %v, want ErrNoPurchase", err)
@@ -13,6 +14,7 @@ func TestLoadOfAMissingPurchaseIsErrNoPurchase(t *testing.T) {
 }
 
 func TestLoadReadsEveryLineAndTheHighestVersion(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	p, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 5, "2"), buy(2, 1, "1")}})
 	if err != nil {
@@ -40,6 +42,7 @@ func TestLoadReadsEveryLineAndTheHighestVersion(t *testing.T) {
 }
 
 func TestLoadOfAPurchaseWithNoLinesComesBack(t *testing.T) {
+	t.Parallel()
 	d, _ := openShop(t)
 	exec(t, d, "INSERT INTO purchases (id, supplier, version, created_at, updated_at) VALUES (7, 'Acme', 1, 5, 5)")
 	got, err := load(t.Context(), d, 7)

@@ -75,6 +75,7 @@ func onlyRow(t *testing.T, rows []feedRow) feedRow {
 }
 
 func TestEveryActionHasASentence(t *testing.T) {
+	t.Parallel()
 	viewers := []struct {
 		name string
 		ctx  func(e audit.Entry) sentenceCtx
@@ -113,6 +114,7 @@ func TestEveryActionHasASentence(t *testing.T) {
 }
 
 func TestFeedSentencesPerViewer(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		rows func() []feedRow
@@ -276,6 +278,7 @@ func TestFeedSentencesPerViewer(t *testing.T) {
 }
 
 func TestAccountRowsHideHowAnotherUserActed(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		entry audit.Entry
@@ -313,6 +316,7 @@ func TestAccountRowsHideHowAnotherUserActed(t *testing.T) {
 }
 
 func TestAuditLinksNamesTokensAndResources(t *testing.T) {
+	t.Parallel()
 	data := feedLookups(true)
 	edit := withVersion(byToken(feedMona, feedToken, "Stock-count scanner", "item.edit", "items", feedItem), 14)
 	row := onlyRow(t, auditRows([]audit.Entry{edit}, data))
@@ -431,6 +435,7 @@ func TestAuditLinksNamesTokensAndResources(t *testing.T) {
 
 // A purchase's row carries the purchases icon in its tile, not the setup one.
 func TestPurchaseRowTileHasThePurchasesIcon(t *testing.T) {
+	t.Parallel()
 	rows := auditRows([]audit.Entry{bySession(feedMona, "purchase.create", "purchases", 7)}, feedLookups(true))
 	if got := rows[0].Kind; got != "purchases" {
 		t.Fatalf("Kind = %q, want purchases", got)
@@ -449,6 +454,7 @@ func TestPurchaseRowTileHasThePurchasesIcon(t *testing.T) {
 // The purchases icon is an inbox tray with an arrow down into it, not the
 // shopping bag that stands for sales.
 func TestPurchasesIconIsAnInboxArrow(t *testing.T) {
+	t.Parallel()
 	var icon strings.Builder
 	if err := sitePages.pages["audit"].ExecuteTemplate(&icon, "icon", "purchases"); err != nil {
 		t.Fatal(err)
@@ -459,6 +465,7 @@ func TestPurchasesIconIsAnInboxArrow(t *testing.T) {
 }
 
 func TestFeedGroupsEffectsByKind(t *testing.T) {
+	t.Parallel()
 	deactivate := about(bySession(feedRoot, "user.deactivate", "users", feedMona), feedMona, "note")
 	for i := range int64(40) {
 		deactivate.Effects = append(deactivate.Effects, audit.Effect{Name: "session.ended", Resource: "sessions",
@@ -532,6 +539,7 @@ func TestFeedGroupsEffectsByKind(t *testing.T) {
 }
 
 func TestFeedNeverUsesTrustedHTML(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("feed.go")
 	if err != nil {
 		t.Fatalf("read feed.go: %v", err)
@@ -544,6 +552,7 @@ func TestFeedNeverUsesTrustedHTML(t *testing.T) {
 }
 
 func TestAuditRowsShowTheAddressOnlyToRoot(t *testing.T) {
+	t.Parallel()
 	entries := []audit.Entry{bySession(feedMona, "session.sign_in", "sessions", 77)}
 	t.Run("root sees how and from where", func(t *testing.T) {
 		row := onlyRow(t, auditRows(entries, feedLookups(true)))
@@ -559,6 +568,7 @@ func TestAuditRowsShowTheAddressOnlyToRoot(t *testing.T) {
 }
 
 func TestAccountRowsShowTheAddressOnlyOnTheViewersOwnActions(t *testing.T) {
+	t.Parallel()
 	own := bySession(feedMona, "item.edit", "items", feedItem)
 	other := about(bySession(feedRoot, "user.rename", "users", feedMona), feedMona, auth.NoteUserRenamed)
 	rows := accountRows([]audit.Entry{own, other}, feedMona, feedLookups(false))
@@ -578,6 +588,7 @@ func TestAccountRowsShowTheAddressOnlyOnTheViewersOwnActions(t *testing.T) {
 }
 
 func TestPrunedTokenShowsItsIDNotALabel(t *testing.T) {
+	t.Parallel()
 	used := byToken(feedMona, 31, "Old scanner", "item.edit", "items", feedItem)
 	tests := []struct {
 		name string
@@ -624,6 +635,7 @@ func monaEdit() *catalog.VersionAction {
 }
 
 func TestItemHistoryRowsCarryNoAddressSessionOrToken(t *testing.T) {
+	t.Parallel()
 	versions := []catalog.ItemVersion{hammerVersion(2, "Claw hammer, forged", monaEdit()),
 		hammerVersion(1, "Claw hammer", monaEdit())}
 	for _, root := range []bool{true, false} {
@@ -645,6 +657,7 @@ func TestItemHistoryRowsCarryNoAddressSessionOrToken(t *testing.T) {
 }
 
 func TestItemHistoryRowForAVersionWithNoActionSaysSo(t *testing.T) {
+	t.Parallel()
 	versions := []catalog.ItemVersion{hammerVersion(3, "Claw hammer, forged", nil),
 		hammerVersion(2, "Claw hammer", monaEdit())}
 	row := itemHistoryRows(versions, nil, feedItem, prices{}, feedLookups(false))[0]
@@ -660,6 +673,7 @@ func TestItemHistoryRowForAVersionWithNoActionSaysSo(t *testing.T) {
 }
 
 func TestFirstRecordedVersionHasNothingToCompare(t *testing.T) {
+	t.Parallel()
 	t.Run("the first version is the item's creation", func(t *testing.T) {
 		created := hammerVersion(1, "Claw hammer", &catalog.VersionAction{UserID: feedMona, Via: audit.ViaSession,
 			Name: "item.create", At: feedAt})
@@ -703,6 +717,7 @@ func TestFirstRecordedVersionHasNothingToCompare(t *testing.T) {
 }
 
 func TestItemHistoryDiffsTheLastRowAgainstTheOlderVersion(t *testing.T) {
+	t.Parallel()
 	page := []catalog.ItemVersion{hammerVersion(5, "Hammer C", monaEdit()), hammerVersion(4, "Hammer B", monaEdit())}
 	older := hammerVersion(3, "Hammer A", monaEdit())
 	t.Run("with the older version from the next page", func(t *testing.T) {
@@ -724,6 +739,7 @@ func TestItemHistoryDiffsTheLastRowAgainstTheOlderVersion(t *testing.T) {
 }
 
 func TestFeedKeepsHostileTextPlain(t *testing.T) {
+	t.Parallel()
 	unbroken := strings.Repeat("W", 180)
 	tests := []struct {
 		name string
@@ -759,6 +775,7 @@ func TestFeedKeepsHostileTextPlain(t *testing.T) {
 }
 
 func TestFeedSinceTextCountsMinutesHoursOrDays(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		ago  time.Duration
@@ -819,6 +836,7 @@ func auditPageOf(rows []feedRow) auditPage {
 }
 
 func TestFeedDetailsAreOpenWithoutScript(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, auditPageOf(markedFeed(func(string) string { return "x" }))).Body.String()
 	for _, key := range []string{"a3", "a2", "a1"} {
 		panel := regexp.MustCompile(`<div id="feed-` + key + `"[^>]*>`).FindString(body)
@@ -836,6 +854,7 @@ func TestFeedDetailsAreOpenWithoutScript(t *testing.T) {
 }
 
 func TestFeedEscapesEveryField(t *testing.T) {
+	t.Parallel()
 	mark := func(field string) string { return "<script>" + field + `</script>"'&` }
 	body := renderPage(t, auditPageOf(markedFeed(mark))).Body.String()
 	for _, field := range []string{"name", "sku", "label", "note", "description", "tags", "symbol", "address"} {
@@ -851,6 +870,7 @@ func TestFeedEscapesEveryField(t *testing.T) {
 }
 
 func TestAppCSSHasTheFeedClasses(t *testing.T) {
+	t.Parallel()
 	css := string(embeddedFile(t, "app.css"))
 	for _, want := range []string{
 		".list-row", ".list-col-wrap", ".wrap-anywhere", `.data-clamped\:line-clamp-3[data-clamped]`,
@@ -863,6 +883,7 @@ func TestAppCSSHasTheFeedClasses(t *testing.T) {
 }
 
 func TestEffectsHintCountsEachKindOfRecostedDocument(t *testing.T) {
+	t.Parallel()
 	recosted := func(resource string, count int) effectGroup {
 		return effectGroup{Name: recostedEffect, Resource: resource, Count: count}
 	}

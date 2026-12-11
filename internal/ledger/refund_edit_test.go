@@ -78,10 +78,11 @@ func refundWorkedExample(t *testing.T, d *db.DB) (int64, int64, int64) {
 }
 
 func TestEditRefundRaisesAndLowersAQuantity(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 	second, third, _ := refundWorkedExample(t, d)
-	created := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	created := mustRefundNow(t, d, second, NewRefundLine{SaleLineNo: 1, Quantity: 1})
 
 	// Before the refund Q is 2 and V 2114. Raised to all 3 units, the refund
 	// brings them back at 3172: Q 5, V 5286. The third sale costs 2 x 5286 /
@@ -154,6 +155,7 @@ func TestEditRefundRaisesAndLowersAQuantity(t *testing.T) {
 }
 
 func TestEditRefundRemovesAndAddsLines(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	created := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 3})
 
@@ -204,6 +206,7 @@ func TestEditRefundRemovesAndAddsLines(t *testing.T) {
 }
 
 func TestEditRefundOfTheNoteAloneLeavesTheSaleAlone(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	// All 3 of A, so the line is kept although nothing of it is left to
 	// refund.
@@ -236,6 +239,7 @@ func TestEditRefundOfTheNoteAloneLeavesTheSaleAlone(t *testing.T) {
 }
 
 func TestEditRefundOfAnArchivedItemChangesTheNoteAndOtherLines(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	created := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 1}, NewRefundLine{SaleLineNo: 2, Quantity: 1})
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE id = 1")
@@ -253,6 +257,7 @@ func TestEditRefundOfAnArchivedItemChangesTheNoteAndOtherLines(t *testing.T) {
 }
 
 func TestEditRefundThatChangesNothingWritesNothing(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	created, _, err := r.Create(t.Context(), actor, "", NewRefund{SaleID: sale.ID, Note: "torn", Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 2}}})
 	if err != nil {
@@ -279,6 +284,7 @@ func TestEditRefundThatChangesNothingWritesNothing(t *testing.T) {
 }
 
 func TestEditRefundRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// prepare changes the shop before the edit; it returns the version
@@ -402,6 +408,7 @@ func TestEditRefundRefusals(t *testing.T) {
 }
 
 func TestEditRefundRefusesWhatRunsALaterSaleShort(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		lines []NewRefundLine
@@ -436,10 +443,11 @@ func TestEditRefundRefusesWhatRunsALaterSaleShort(t *testing.T) {
 }
 
 func TestPreviewRefundEditListsTheSalesEditRecosts(t *testing.T) {
+	t.Parallel()
 	d, _, _ := openStore(t)
 	r := NewRefunds(d)
 	second, third, at := refundWorkedExample(t, d)
-	created := mustRefund(t, r, second, NewRefundLine{SaleLineNo: 1, Quantity: 3})
+	created := mustRefundNow(t, d, second, NewRefundLine{SaleLineNo: 1, Quantity: 3})
 	in := EditRefund{Lines: []NewRefundLine{{SaleLineNo: 1, Quantity: 2}}}
 	before := refundEditWrites(t, d)
 
@@ -482,6 +490,7 @@ func TestPreviewRefundEditListsTheSalesEditRecosts(t *testing.T) {
 }
 
 func TestEditRefundWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	d, _, r, sale := refundShop(t)
 	refund := mustRefund(t, r, sale.ID, NewRefundLine{SaleLineNo: 1, Quantity: 1})
 	before, saleBefore := refundEditWrites(t, d), mustLoadSale(t, d, sale.ID)

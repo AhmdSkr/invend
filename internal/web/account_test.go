@@ -29,6 +29,7 @@ func sessionID(t *testing.T, s *testSite, token string) int64 {
 func endPath(id int64) string { return "/account/sessions/" + strconv.FormatInt(id, 10) + "/end" }
 
 func TestAccountListsSessionsAndMarksThisOne(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, here := s.setUp(t)
 	other := s.signIn(t, rootName, key)
@@ -53,6 +54,7 @@ func TestAccountListsSessionsAndMarksThisOne(t *testing.T) {
 // Each change on the account page takes two steps: its button opens a modal
 // dialog, and only the Confirm there posts, to the same route as before.
 func TestAccountChangesAreConfirmedInADialog(t *testing.T) {
+	t.Parallel()
 	body := renderPage(t, accountPage{viewer: viewer{Username: rootName}, Sessions: []sessionRow{
 		{ID: 1, Device: "Chrome on Windows", Started: signedIn, LastUsed: signedIn, Current: true},
 		{ID: 42, Device: "Firefox on Linux", Started: signedIn, LastUsed: signedIn.Add(2 * time.Hour)},
@@ -101,6 +103,7 @@ func TestAccountChangesAreConfirmedInADialog(t *testing.T) {
 }
 
 func TestEndingASession(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, here := s.setUp(t)
 
@@ -132,6 +135,7 @@ func TestEndingASession(t *testing.T) {
 }
 
 func TestEndingAllOtherSessions(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, here := s.setUp(t)
 	others := []string{s.signIn(t, rootName, key), s.signIn(t, rootName, key)}
@@ -149,6 +153,7 @@ func TestEndingAllOtherSessions(t *testing.T) {
 }
 
 func TestReplacingTheKey(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	oldKey, here := s.setUp(t)
 	other := s.signIn(t, rootName, oldKey)
@@ -173,6 +178,7 @@ func TestReplacingTheKey(t *testing.T) {
 }
 
 func TestReplacingTheKeyAfterThisSessionEndedSignsIn(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, here := s.setUp(t)
 	read := httptest.NewRequest(http.MethodGet, "/account", nil)
@@ -203,6 +209,7 @@ func TestReplacingTheKeyAfterThisSessionEndedSignsIn(t *testing.T) {
 }
 
 func TestAFailedAccountPageLeavesTheRefusalWaiting(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, here := s.setUp(t)
 	refused := s.do(t, http.MethodPost, "/account/tokens", url.Values{"label": {" "}, "scope": {"read"}, "expiry": {"30"}}, here)
@@ -223,6 +230,7 @@ func TestAFailedAccountPageLeavesTheRefusalWaiting(t *testing.T) {
 }
 
 func TestAccountChangesKeepTheTokensTablePage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	key, here := s.setUp(t)
 	s.makeTokens(t, s.userOf(t, here), tablePageSize+5)
@@ -247,6 +255,7 @@ func TestAccountChangesKeepTheTokensTablePage(t *testing.T) {
 }
 
 func TestTheReplaceKeyFormCarriesTheUsersVersion(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, here := s.setUp(t)
 	version := s.userOf(t, here).Version
@@ -261,6 +270,7 @@ func TestTheReplaceKeyFormCarriesTheUsersVersion(t *testing.T) {
 }
 
 func TestAStaleReplaceKeyFormIsRefusedAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	oldKey, here := s.setUp(t)
 	other := s.signIn(t, rootName, oldKey)
@@ -289,6 +299,7 @@ func TestAStaleReplaceKeyFormIsRefusedAndChangesNothing(t *testing.T) {
 }
 
 func TestReplacingTheOwnKeyRecordsOneActionWithTheSessionsItEnds(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// others is how many other live sessions the account has.
@@ -360,6 +371,7 @@ func TestReplacingTheOwnKeyRecordsOneActionWithTheSessionsItEnds(t *testing.T) {
 }
 
 func TestAKeyReplacementThatIsRefusedRecordsNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		form func(version int64) url.Values

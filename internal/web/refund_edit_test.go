@@ -23,6 +23,7 @@ func refundEditForm(version int64, note string, quantities ...[2]string) url.Val
 }
 
 func TestTheRefundEditFormShowsTheRefundAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -82,6 +83,7 @@ func TestTheRefundEditFormShowsTheRefundAsItIsNow(t *testing.T) {
 }
 
 func TestSavingARefundEdit(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -151,12 +153,14 @@ func TestSavingARefundEdit(t *testing.T) {
 }
 
 func TestARefundEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
-	// The refund is dated now, so the last sale is dated after it.
-	s.moveSaleTo(t, sales[2].ID, time.Now().Add(time.Hour))
 	made := s.refund(t, sales[1].ID, "damaged", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	// A new refund is dated after every sale, so the last sale is moved after
+	// it.
+	s.moveSaleTo(t, sales[2].ID, time.Now().Add(time.Hour))
 	target := refundEditPath(sales[1].ID, made.ID)
 	form := refundEditForm(made.Version, "damaged", [2]string{"1", "2"})
 	actions := s.actionCount(t)
@@ -204,6 +208,7 @@ func TestARefundEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestARefundOfAnArchivedItemCannotBeChanged(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _ := s.soldLamps(t)
@@ -245,6 +250,7 @@ func TestARefundOfAnArchivedItemCannotBeChanged(t *testing.T) {
 }
 
 func TestAVoidedRefundCannotBeEdited(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)

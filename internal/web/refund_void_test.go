@@ -11,6 +11,7 @@ import (
 )
 
 func TestAVoidOfARefundThatRecostsNothingVoidsDirectly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -56,11 +57,21 @@ func TestAVoidOfARefundThatRecostsNothingVoidsDirectly(t *testing.T) {
 }
 
 func TestARefundVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, _, sales := s.workedExample(t)
+	first := s.refund(t, sales[1].ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+	// A new refund is dated after every sale, so the last sale is moved after
+	// it. Raising the refund then re-costs that sale, and voiding it would
+	// re-cost it back.
 	s.moveSaleTo(t, sales[2].ID, time.Now().Add(time.Hour))
-	made := s.refund(t, sales[1].ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 2})
+	made, err := s.refunds.Edit(t.Context(), s.actor(t), first.ID, first.Version, ledger.EditRefund{
+		Lines: []ledger.NewRefundLine{{SaleLineNo: 1, Quantity: 2}},
+	})
+	if err != nil {
+		t.Fatalf("edit refund %d: %v", first.ID, err)
+	}
 	target := refundVoidPath(sales[1].ID, made.ID)
 	actions := s.actionCount(t)
 
@@ -70,7 +81,7 @@ func TestARefundVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 		t.Fatalf("POST = %d: %s", rec.Code, body)
 	}
 	for _, want := range []string{
-		"Void refund #0001 · Invend", `action="/sales/2/refunds/1/void"`, `<input type="hidden" name="version" value="1">`,
+		"Void refund #0001 · Invend", `action="/sales/2/refunds/1/void"`, `<input type="hidden" name="version" value="2">`,
 		`<li><a href="/sales/2">Sale #0002</a></li>`, `<li><a href="/sales/2/refunds/1">Refund #0001</a></li>`, "<li>Void</li>",
 		"Voiding Refund\u00a0#0001 re-costs 1 later sale.", `href="/sales/3" class="link">Sale&nbsp;#0003</a>`,
 		`href="/sales/2/refunds/1" class="btn btn-sm">Cancel</a>`, `name="confirm" value="1" class="btn btn-sm btn-error">Confirm`,
@@ -90,6 +101,7 @@ func TestARefundVoidThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStaleRefundVoidIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -109,6 +121,7 @@ func TestAStaleRefundVoidIsRefused(t *testing.T) {
 }
 
 func TestAVoidOfARefundWhoseUnitsWereSoldAgainIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, sale := s.soldLamps(t)
@@ -128,6 +141,7 @@ func TestAVoidOfARefundWhoseUnitsWereSoldAgainIsRefused(t *testing.T) {
 }
 
 func TestAVoidedRefundShowsOnlyTheLinesItsVoidRemoved(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -161,6 +175,7 @@ func TestAVoidedRefundShowsOnlyTheLinesItsVoidRemoved(t *testing.T) {
 }
 
 func TestARefundVoidedWithItsSaleSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)
@@ -189,6 +204,7 @@ func TestARefundVoidedWithItsSaleSaysSo(t *testing.T) {
 }
 
 func TestARefundSaysItsSaleVoidedItOnlyWhenThatVoidTookIt(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, sale := s.soldLamps(t)

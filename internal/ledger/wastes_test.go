@@ -40,6 +40,7 @@ func discard(itemID, quantity int64) NewWasteLine {
 }
 
 func TestCreateWasteStoresTheWasteAndTakesItsGoodsOutOfStock(t *testing.T) {
+	t.Parallel()
 	d, p, w := openWasteStore(t)
 	if _, _, err := p.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 10, "5.00")}}); err != nil {
 		t.Fatal(err)
@@ -86,6 +87,7 @@ func TestCreateWasteStoresTheWasteAndTakesItsGoodsOutOfStock(t *testing.T) {
 }
 
 func TestCreateWasteStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	waste, _, err := w.Create(t.Context(), actor, "", NewWaste{Note: "a\r\nb\rc\td", Lines: []NewWasteLine{discard(1, 1)}})
@@ -98,6 +100,7 @@ func TestCreateWasteStoresANoteWithLineBreaksAndTabsAsLF(t *testing.T) {
 }
 
 func TestCreateWasteRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	manyLines := func(n int) []NewWasteLine {
 		lines := make([]NewWasteLine, n)
 		for i := range lines {
@@ -139,6 +142,7 @@ func TestCreateWasteRefusesBadValuesTogetherAndWritesNothing(t *testing.T) {
 }
 
 func TestCreateWasteChecksTheWasteWholeBeforeRefusingIt(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	stock(t, d, 2, costing.Stock{Quantity: 2, Value: 200})
@@ -179,6 +183,7 @@ func TestCreateWasteChecksTheWasteWholeBeforeRefusingIt(t *testing.T) {
 }
 
 func TestCreateWasteNamesTheShortfallOfEachLine(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	stock(t, d, 2, costing.Stock{Quantity: 2, Value: 200})
@@ -199,6 +204,7 @@ func TestCreateWasteNamesTheShortfallOfEachLine(t *testing.T) {
 }
 
 func TestCreateWasteWithNoCurrencyIsRefusedWithAPlainReason(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('A', 'Item A', 0, 0)")
 	w := NewWastes(d)
@@ -218,6 +224,7 @@ func TestCreateWasteWithNoCurrencyIsRefusedWithAPlainReason(t *testing.T) {
 }
 
 func TestCreateWasteAnswersARepeatedKeyWithTheFirstWaste(t *testing.T) {
+	t.Parallel()
 	d, _, w := openWasteStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	in := NewWaste{Note: "spoiled", Lines: []NewWasteLine{discard(1, 3)}}
@@ -246,6 +253,7 @@ func TestCreateWasteAnswersARepeatedKeyWithTheFirstWaste(t *testing.T) {
 }
 
 func TestCreateWasteRefusesAKeyUsedForAnotherRequestAndABadKey(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		key  string
@@ -278,6 +286,7 @@ func TestCreateWasteRefusesAKeyUsedForAnotherRequestAndABadKey(t *testing.T) {
 }
 
 func TestWasteAppearsInTheItemsLedgerWithANegativeQuantity(t *testing.T) {
+	t.Parallel()
 	_, p, w := openWasteStore(t)
 	if _, _, err := p.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 10, "5.00")}}); err != nil {
 		t.Fatal(err)

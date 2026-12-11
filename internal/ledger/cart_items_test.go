@@ -18,6 +18,7 @@ func skus(items []CartItem) []string {
 }
 
 func TestSearchItems(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "INSERT INTO items (sku, name, unit, created_at, updated_at) VALUES ('WID_1', 'Widget 100%', 'box', 0, 0)")
 	exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES ('WIDX', 'Widget plain', 0, 0)")
@@ -105,6 +106,7 @@ func TestSearchItems(t *testing.T) {
 }
 
 func TestSearchItemsReturnsAtMostTheLimit(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	for i := range 25 {
 		exec(t, d, "INSERT INTO items (sku, name, created_at, updated_at) VALUES (?, ?, 0, 0)", "BULK-"+strconv.Itoa(i), "Bulk "+strconv.Itoa(i))
@@ -116,6 +118,7 @@ func TestSearchItemsReturnsAtMostTheLimit(t *testing.T) {
 }
 
 func TestItemBySKU(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE sku = 'C'")
 	if _, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 4, "2.50")}}); err != nil {
@@ -145,6 +148,7 @@ func TestItemBySKU(t *testing.T) {
 }
 
 func TestCartItems(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "UPDATE items SET archived_at = 5 WHERE sku = 'C'")
 	if _, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 2, "1.00")}}); err != nil {
@@ -167,6 +171,7 @@ func TestCartItems(t *testing.T) {
 }
 
 func TestCartItemsCarryTheListedPrice(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	exec(t, d, "UPDATE items SET selling_price = 1250 WHERE id = 1")
 	exec(t, d, "UPDATE items SET selling_price = 0 WHERE id = 2")

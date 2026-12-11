@@ -127,6 +127,7 @@ func reasonOfField(t *testing.T, raw json.RawMessage, prefixes ...string) string
 }
 
 func TestCartReadsACostAsTheServerDoes(t *testing.T) {
+	t.Parallel()
 	texts := []string{
 		"", "0", "00", "12", "12.5", "12.50", "12.505", "12.", ".5", "1.2.3", " 1", "1 ", "1,5", "-1", "+1", "1e3", "０", "٣",
 		"0.001", "0.00", "007.50", "1000000000000", "1000000000000.00", "1000000000000.001", "1000000000000.01", "10000000000000.00",
@@ -164,6 +165,7 @@ func TestCartReadsACostAsTheServerDoes(t *testing.T) {
 }
 
 func TestCartReadsAQuantityAsTheServerDoes(t *testing.T) {
+	t.Parallel()
 	texts := []string{
 		"", " ", "1", " 7 ", "+5", "-3", "0", "007", "1000000000", "1000000001", "9223372036854775807", "9223372036854775808",
 		"-9223372036854775808", "-9223372036854775809", "1.5", "1e3", "٣", "five", "0x10", "1_000", "5 5", "99999999999999999999999",
@@ -196,6 +198,7 @@ func TestCartReadsAQuantityAsTheServerDoes(t *testing.T) {
 }
 
 func TestCartFormatsMoneyAsTheCurrencyDoes(t *testing.T) {
+	t.Parallel()
 	values := []int64{0, 1, 5, 9, 10, 99, 100, 999, 1000, 1250, 99999, 100000, 123456789, 1_000_000_000_000, currency.MaxPrice, costing.MaxValue}
 	for _, c := range []currency.Currency{{Code: "JPY", Exponent: 0}, {Code: "USD", Exponent: 2}, {Code: "KWD", Exponent: 3}} {
 		var jobs []cartJob
@@ -220,6 +223,7 @@ func TestCartFormatsMoneyAsTheCurrencyDoes(t *testing.T) {
 // but only once its field was touched: a new line starts with a quantity of 1
 // and a blank cost on purpose.
 func TestCartExplainsABlankFieldOnlyOnceTouched(t *testing.T) {
+	t.Parallel()
 	type said struct {
 		Quantity string `json:"quantity"`
 		Cost     string `json:"cost"`
@@ -280,6 +284,7 @@ func TestCartExplainsABlankFieldOnlyOnceTouched(t *testing.T) {
 // After Escape puts the list away, ArrowDown shows it again at once, with its
 // first option selected, if it was searched for the text now in the box.
 func TestCartReopensAPutAwayList(t *testing.T) {
+	t.Parallel()
 	type parked struct {
 		Text  string   `json:"text"`
 		Items []string `json:"items"`
@@ -312,6 +317,7 @@ func TestCartReopensAPutAwayList(t *testing.T) {
 }
 
 func TestCartSelectsTheFirstOptionOfAListShown(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		count      int
 		text       string
@@ -339,6 +345,7 @@ func TestCartSelectsTheFirstOptionOfAListShown(t *testing.T) {
 // The arrow keys of the cart's list pass over an archived item, which is shown
 // but cannot be chosen.
 func TestCartStepsOverArchivedItems(t *testing.T) {
+	t.Parallel()
 	type item struct {
 		IsArchived bool `json:"isArchived"`
 	}
@@ -377,6 +384,7 @@ func TestCartStepsOverArchivedItems(t *testing.T) {
 // An archived result is an option marked aria-disabled with the word Archived,
 // and neither a click, Enter nor a scan adds it.
 func TestACartResultOfAnArchivedItemCannotBeChosen(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "cart.js"))
 	for _, want := range []string{
 		`a.setAttribute("aria-disabled", "true")`, `a.setAttribute("data-archived", "")`, `el("span", "badge badge-ghost badge-sm shrink-0", "Archived")`,
@@ -392,6 +400,7 @@ func TestACartResultOfAnArchivedItemCannotBeChosen(t *testing.T) {
 // The cart writes a cost as the receipt does: the symbol, a no-break space and
 // the grouped amount.
 func TestCartWritesMoneyAsTheReceiptDoes(t *testing.T) {
+	t.Parallel()
 	values := []int64{0, 1, 99, 100, 1250, 3000, 123456789, currency.MaxPrice, costing.MaxValue}
 	for _, c := range []currency.Currency{{Code: "JPY", Exponent: 0}, {Code: "USD", Exponent: 2}, {Code: "KWD", Exponent: 3}} {
 		for _, symbol := range []string{currency.DefaultSymbol(c.Code), "$", "R$", "ل.ل."} {
@@ -437,6 +446,7 @@ type lineFigures struct {
 }
 
 func TestCartWorksOutALineAsTheCostingRulesDo(t *testing.T) {
+	t.Parallel()
 	cases := []cartLineCase{
 		{"2", "1.25", 3, 1000, 2},
 		{"1", "0.01", 1, 1, 2},
@@ -525,6 +535,7 @@ func TestCartWorksOutALineAsTheCostingRulesDo(t *testing.T) {
 }
 
 func TestCartReadsAPriceAsTheServerDoes(t *testing.T) {
+	t.Parallel()
 	texts := []string{
 		"", "0", "00", "0.0", "0.00", "0.000", "0.001", "0.01", "1", "12.50", "12.505", "1.2.3", " 1", "-1", "1e3", "007.50",
 		"1000000000000", "1000000000000.00", "1000000000000.01", "1000000000000.001", "1000000000000000", "1000000000000001",
@@ -571,6 +582,7 @@ type cartSaleLine struct {
 }
 
 func TestCartWorksOutASaleLineAsTheServerDoes(t *testing.T) {
+	t.Parallel()
 	type saleCase struct {
 		name     string
 		quantity string
@@ -632,6 +644,7 @@ func TestCartWorksOutASaleLineAsTheServerDoes(t *testing.T) {
 }
 
 func TestCartExplainsABlankPriceOnlyOnceTouched(t *testing.T) {
+	t.Parallel()
 	type said struct {
 		Quantity string `json:"quantity"`
 		Price    string `json:"price"`
@@ -729,6 +742,7 @@ func failureReasons(failures []cartFailure) []string {
 // A header field is refused as the server's text rule refuses it, with its
 // sentence, and with only the one reason the server gives.
 func TestCartChecksAHeaderFieldAsTheServerDoes(t *testing.T) {
+	t.Parallel()
 	fields := []struct {
 		mode, field, label string
 		limit              int
@@ -776,6 +790,7 @@ func TestCartChecksAHeaderFieldAsTheServerDoes(t *testing.T) {
 
 // A field the other form has is no rule of this one.
 func TestCartChecksOnlyTheHeaderFieldsOfItsForm(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 201)
 	for field, mode := range map[string]string{"client": "purchase", "supplier": "sale"} {
 		raw := runCart(t, []cartJob{{"checkHeader", []any{mode, field, long}}})[0]
@@ -786,6 +801,7 @@ func TestCartChecksOnlyTheHeaderFieldsOfItsForm(t *testing.T) {
 }
 
 func TestCartChecksTheNumberOfLinesAsTheServerDoes(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"purchase", "sale"} {
 		var counts []int
 		var jobs []cartJob
@@ -808,6 +824,7 @@ func TestCartChecksTheNumberOfLinesAsTheServerDoes(t *testing.T) {
 // A sale line over the stock the page knows blocks the form, and the page
 // says the stock may be out of date; a purchase has no such rule.
 func TestCartBlocksALineOverStockOnlyInASale(t *testing.T) {
+	t.Parallel()
 	over := []map[string]any{formLine("1", "6", "2.00", 5, "pcs")}
 	sale := checkForm(t, "sale", map[string]string{}, over)
 	if sale.IsOk || !sale.IsStale {
@@ -841,6 +858,7 @@ func TestCartBlocksALineOverStockOnlyInASale(t *testing.T) {
 // and a line of an archived item is not checked. The new sale's cart keeps its
 // own wording.
 func TestCartBlocksALineOverItsLimitOnTheSaleEditForm(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "cart.js"))
 	if !strings.Contains(js, "data-up-to") {
 		t.Fatal("cart.js never names data-up-to")
@@ -876,6 +894,7 @@ func TestCartBlocksALineOverItsLimitOnTheSaleEditForm(t *testing.T) {
 // A sale's edit line says its limit once: the grey label gives way to the red
 // reason when the quantity is over it, and stays otherwise.
 func TestCartHidesTheLimitLabelWhileTheLineSaysItIsOver(t *testing.T) {
+	t.Parallel()
 	line := func(quantity string, isUpTo bool) map[string]any {
 		l := typedLine(quantity, "2.00", 2, "USD", true, true)
 		l["stockQuantity"], l["unit"], l["isUpTo"] = big(2), "pcs", isUpTo
@@ -909,6 +928,7 @@ func TestCartHidesTheLimitLabelWhileTheLineSaysItIsOver(t *testing.T) {
 // A form with several bad lines and fields gives every reason of every one,
 // and a good form gives none.
 func TestCartChecksAWholeForm(t *testing.T) {
+	t.Parallel()
 	good := checkForm(t, "sale", map[string]string{"client": "Ann", "reference": "A-1", "note": "hello"},
 		[]map[string]any{formLine("1", "2", "1.50", 5, "pcs"), formLine("2", "1", "0.01", 1, "")})
 	if !good.IsOk || len(good.Cart)+len(good.Header) != 0 || len(good.Lines) != 2 || len(good.Lines[0])+len(good.Lines[1]) != 0 {
@@ -991,6 +1011,7 @@ func cartPageBody(t *testing.T) string {
 }
 
 func TestTheCartScriptFindsItsWayInThePage(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "cart.js"))
 	body := cartPageBody(t)
 	for _, hook := range cartHooks {
@@ -1023,6 +1044,7 @@ func mustURL(t *testing.T, name string) string {
 // talks only to the page's lookup address, and only the camera it asks for is
 // kept on, and stopped when the dialog closes.
 func TestTheCartScriptIsCarefulWithText(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "cart.js"))
 	for _, want := range []string{
 		"textContent", `setAttribute("class"`, "encodeURIComponent", "response.redirected", "response.status === 401",
@@ -1047,6 +1069,7 @@ func TestTheCartScriptIsCarefulWithText(t *testing.T) {
 // uses may be missing from it. Every class the script gives an element must be
 // in it.
 func TestEveryClassTheCartScriptUsesIsInTheStylesheet(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "cart.js"))
 	css := string(embeddedFile(t, "app.css"))
 	classes := map[string]bool{}
@@ -1080,6 +1103,7 @@ func TestEveryClassTheCartScriptUsesIsInTheStylesheet(t *testing.T) {
 // sideways: the row and the name may shrink, the name breaks anywhere, and
 // the SKU stays on one line.
 func TestACartResultWrapsALongName(t *testing.T) {
+	t.Parallel()
 	js := string(embeddedFile(t, "cart.js"))
 	classesOf := func(pattern string) []string {
 		t.Helper()
@@ -1130,6 +1154,7 @@ func stocktakeFormLine(item, counted, expected, cost string, stock int64) map[st
 // of an item that holds none and is never read where the change is zero or
 // less.
 func TestCartChecksAStocktakeAsTheServerDoes(t *testing.T) {
+	t.Parallel()
 	note := map[string]string{"note": "Shelf count"}
 	_, tooFine := currency.Currency{Code: "USD", Exponent: 2}.Parse("1.005")
 	tests := []struct {
@@ -1222,6 +1247,7 @@ type costKept struct {
 // change is zero or less, and the text it held is put back once the change is
 // positive again, so typing a count through a negative change loses no cost.
 func TestCartKeepsATypedCostWhileItsCountIsRetyped(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		isShown bool

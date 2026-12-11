@@ -11,6 +11,7 @@ import (
 )
 
 func TestItemStockOfTheWorkedExample(t *testing.T) {
+	t.Parallel()
 	_, s := openShop(t)
 	for _, in := range []NewPurchase{
 		{Lines: []NewLine{buy(1, 3, "10.00")}},
@@ -30,6 +31,7 @@ func TestItemStockOfTheWorkedExample(t *testing.T) {
 }
 
 func TestItemStockOfUnusualItems(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	if _, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 2, "0"), buy(3, 1, "4.00")}}); err != nil {
 		t.Fatal(err)
@@ -69,6 +71,7 @@ func TestItemStockOfUnusualItems(t *testing.T) {
 }
 
 func TestItemStockLatestCostIsTheLastLiveLineInLedgerOrder(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	var made []Purchase
 	for _, cost := range []string{"1.00", "2.00", "3.00"} {
@@ -145,6 +148,7 @@ func checkRows(t *testing.T, got []LedgerRow, want []wantRow) {
 }
 
 func TestLedgerRowsOfBothViewsWithBalancesAndCosts(t *testing.T) {
+	t.Parallel()
 	s, p := ledgerShop(t)
 
 	// Corrected is in the order of the purchases' dates: p[1], p[0], p[2].
@@ -163,6 +167,7 @@ func TestLedgerRowsOfBothViewsWithBalancesAndCosts(t *testing.T) {
 }
 
 func TestLedgerRowsOfOneItemLeaveOutTheOthers(t *testing.T) {
+	t.Parallel()
 	s, p := ledgerShop(t)
 	rows, total, err := s.LedgerRows(t.Context(), 2, Recorded, 0, 10)
 	if err != nil || total != 1 {
@@ -174,6 +179,7 @@ func TestLedgerRowsOfOneItemLeaveOutTheOthers(t *testing.T) {
 }
 
 func TestLedgerRowsWithNothingToShow(t *testing.T) {
+	t.Parallel()
 	s, _ := ledgerShop(t)
 	for _, itemID := range []int64{3, 99} {
 		for _, view := range []View{Recorded, Corrected} {
@@ -186,6 +192,7 @@ func TestLedgerRowsWithNothingToShow(t *testing.T) {
 }
 
 func TestLedgerRowsRefuseAnUnknownView(t *testing.T) {
+	t.Parallel()
 	s, _ := ledgerShop(t)
 	if _, _, err := s.LedgerRows(t.Context(), 1, "purchases; DROP TABLE items", 0, 10); !errors.Is(err, ErrBadView) {
 		t.Errorf("LedgerRows error = %v, want ErrBadView", err)
@@ -202,6 +209,7 @@ func TestLedgerRowsRefuseAnUnknownView(t *testing.T) {
 }
 
 func TestLedgerPagesAndCursorsAgreeAndKeepTheirBalances(t *testing.T) {
+	t.Parallel()
 	s, _ := ledgerShop(t)
 	for _, view := range []View{Recorded, Corrected} {
 		t.Run(string(view), func(t *testing.T) {
@@ -242,6 +250,7 @@ func TestLedgerPagesAndCursorsAgreeAndKeepTheirBalances(t *testing.T) {
 }
 
 func TestLedgerSumsAndNewestBalanceEqualTheStock(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	for _, in := range []NewPurchase{
 		{Lines: []NewLine{buy(1, 3, "10.00"), buy(2, 1, "1.00")}},
@@ -276,6 +285,7 @@ func TestLedgerSumsAndNewestBalanceEqualTheStock(t *testing.T) {
 }
 
 func TestLedgerRecordedFollowsALineThroughItsVersions(t *testing.T) {
+	t.Parallel()
 	d, s := openShop(t)
 	p, _, err := s.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 5, "10.00")}})
 	if err != nil {
@@ -314,6 +324,7 @@ func TestLedgerRecordedFollowsALineThroughItsVersions(t *testing.T) {
 }
 
 func TestLedgerTotalIsTheWholeCountOnEveryPageEvenPastTheEnd(t *testing.T) {
+	t.Parallel()
 	s, _ := ledgerShop(t)
 	tests := []struct {
 		name      string
@@ -346,6 +357,7 @@ func TestLedgerTotalIsTheWholeCountOnEveryPageEvenPastTheEnd(t *testing.T) {
 }
 
 func TestLedgerRowsShowASaleWithItsUnitPriceAndNoCost(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	bought, _, err := p.Create(t.Context(), actor, "", NewPurchase{Lines: []NewLine{buy(1, 5, "10.00")}})
 	if err != nil {
@@ -381,6 +393,7 @@ func TestLedgerRowsShowASaleWithItsUnitPriceAndNoCost(t *testing.T) {
 }
 
 func TestLedgerRecordedShowsTheUnitPriceASaleLineHadAtEachVersion(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 5, Value: 500})
 	sold, _, err := s.Create(t.Context(), actor, "", NewSale{Lines: []NewSaleLine{sell(1, 2, "15.00")}})
@@ -402,6 +415,7 @@ func TestLedgerRecordedShowsTheUnitPriceASaleLineHadAtEachVersion(t *testing.T) 
 }
 
 func TestLedgerSumsEqualTheStockAfterPurchasesAndSales(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	for _, in := range []NewPurchase{
 		{Lines: []NewLine{buy(1, 3, "10.00"), buy(2, 1, "1.00")}},
@@ -483,6 +497,7 @@ func refundReturnShop(t *testing.T) (*Purchases, []int64, []int64, Refund, Purch
 }
 
 func TestLedgerRowsShowARefundAndAReturnWithTheirParentAndPriceOrCost(t *testing.T) {
+	t.Parallel()
 	p, bought, sold, refund, back := refundReturnShop(t)
 
 	rows, total, err := p.LedgerRows(t.Context(), 1, Corrected, 0, 10)
@@ -553,6 +568,7 @@ func TestLedgerRowsShowARefundAndAReturnWithTheirParentAndPriceOrCost(t *testing
 }
 
 func TestLedgerRecordedShowsAVoidedRefundsReversalWithTheSameParentAndPrice(t *testing.T) {
+	t.Parallel()
 	d, p, s := openStore(t)
 	mustBuy(t, p, buy(1, 5, "10.00"))
 	sold := mustSell(t, s, sell(1, 3, "15.00"))

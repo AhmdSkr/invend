@@ -7,6 +7,7 @@ import (
 )
 
 func TestStocktakeExpectedBefore(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	// Item 1: 4 bought, then line 1 of the stocktake takes 1 away at date 20,
 	// so 3 are on hand before a line added to the stocktake.
@@ -36,6 +37,7 @@ func TestStocktakeExpectedBefore(t *testing.T) {
 }
 
 func TestStocktakeExpectedBeforeCountsOnlyLiveLines(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	st, _ := stocktakeBeforeASale(t, d)
 	exec(t, d, "UPDATE stocktake_lines SET removed_at = 60, cause = 'edit', version = 2 WHERE stocktake_id = ?", st)
@@ -50,6 +52,7 @@ func TestStocktakeExpectedBeforeCountsOnlyLiveLines(t *testing.T) {
 }
 
 func TestStocktakeExpectedBeforeRefusesAnUnknownAndAVoidedStocktake(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stocktakeBeforeASale(t, d)
 	voided := countedAt(t, d, 20, 1, 4, 3, nil, 1000)

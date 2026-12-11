@@ -164,6 +164,7 @@ func hammerVersions(newest, user int64) []keptItem {
 }
 
 func TestAccountHistoryAndTokensTurnTheirOwnPages(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addSignIns(t, 25)
@@ -209,6 +210,7 @@ func TestAccountHistoryAndTokensTurnTheirOwnPages(t *testing.T) {
 }
 
 func TestAccountHistoryShowsNothingOfOtherUsers(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.addSignIns(t, 3)
@@ -243,6 +245,7 @@ func TestAccountHistoryShowsNothingOfOtherUsers(t *testing.T) {
 }
 
 func TestAccountHistoryShowsAnEmptyStateForANewAccount(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	newcomer := s.signInWithoutHistory(t, "newcomer")
@@ -264,6 +267,7 @@ func TestAccountHistoryShowsAnEmptyStateForANewAccount(t *testing.T) {
 }
 
 func TestItemHistoryDiffsTheLastRowAgainstTheNextPage(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.storeVersions(t, "PAGE-1", hammerVersions(25, s.rootID(t))...)
@@ -295,6 +299,7 @@ func TestItemHistoryDiffsTheLastRowAgainstTheNextPage(t *testing.T) {
 }
 
 func TestItemHistoryShowsNoAddressSessionOrToken(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -317,6 +322,7 @@ func TestItemHistoryShowsNoAddressSessionOrToken(t *testing.T) {
 }
 
 func TestItemHistoryOfAnUnknownItemIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.storeVersions(t, "KNOWN-1", hammerVersions(2, 0)...)
@@ -330,6 +336,7 @@ func TestItemHistoryOfAnUnknownItemIsNotFound(t *testing.T) {
 }
 
 func TestItemHistoryOfAnItemNeverChangedSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "NEW-1", Name: "Mug"})
@@ -348,6 +355,7 @@ func TestItemHistoryOfAnItemNeverChangedSaysSo(t *testing.T) {
 }
 
 func TestItemHistoryRowsAnchorEachVersion(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.storeVersions(t, "ANCHOR-1", hammerVersions(3, s.rootID(t))...)
@@ -371,6 +379,7 @@ func (s *testSite) pastVersions(t *testing.T) int64 {
 }
 
 func TestItemVersionOutsideTheRecordedRangeIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.pastVersions(t)
@@ -389,6 +398,7 @@ func TestItemVersionOutsideTheRecordedRangeIsNotFound(t *testing.T) {
 }
 
 func TestItemVersionLinksItsNeighbours(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.pastVersions(t)
@@ -426,6 +436,7 @@ func TestItemVersionLinksItsNeighbours(t *testing.T) {
 }
 
 func TestItemVersionOfTheCurrentVersionSaysSo(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.pastVersions(t)
@@ -446,6 +457,7 @@ func TestItemVersionOfTheCurrentVersionSaysSo(t *testing.T) {
 var formTag = regexp.MustCompile(`<form[^>]*>`)
 
 func TestItemVersionOfAPastVersionIsReadOnly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.storeVersions(t, "READ-1",
@@ -476,6 +488,7 @@ func TestItemVersionOfAPastVersionIsReadOnly(t *testing.T) {
 }
 
 func TestItemVersionShowsTheFirstVersionWithoutChanges(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.storeVersions(t, "FIRST-1", hammerVersions(2, s.rootID(t))...)
@@ -493,6 +506,7 @@ func TestItemVersionShowsTheFirstVersionWithoutChanges(t *testing.T) {
 // The mockup's edge cases, each stored as the history tables would hold it
 // and checked on the page that shows it.
 func TestItemHistoryPagesShowEachMockupEdgeCase(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -596,6 +610,7 @@ func wantNoInlineScriptOrStyle(t *testing.T, body string) {
 }
 
 func TestHistoryPagesCarryNoInlineScriptOrStyle(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	id := s.storeVersions(t, "CSP-1",
@@ -657,6 +672,7 @@ func accountHistorySample() feedList {
 }
 
 func TestVersionInHistoryFindsTheVersionsPage(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		n, latest int64
 		want      string

@@ -59,6 +59,7 @@ func (s *testSite) forwardedFor(header string) {
 }
 
 func TestItemFormsRecordWhoActed(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		isTrusted bool
@@ -261,6 +262,7 @@ func (s *testSite) wantEveryVersionHasItsAction(t *testing.T) {
 }
 
 func TestEveryVersionHasExactlyOneAction(t *testing.T) {
+	t.Parallel()
 	// The item the steps work on is A; B is created with an image.
 	steps := []lifecycleStep{
 		{"first-run setup", func(t *testing.T, l *lifecycle) {

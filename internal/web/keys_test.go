@@ -38,6 +38,7 @@ func wantKeyGone(t *testing.T, rec *httptest.ResponseRecorder) {
 func session(token string) *http.Cookie { return &http.Cookie{Name: sessionCookie, Value: token} }
 
 func TestKeyStoreExpiresAKeyFiveMinutesAfterItIsMade(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ks := newKeyStore(maxWaitingKeys)
 		early, _ := ks.put(1, keyPage{Key: "early"})
@@ -55,6 +56,7 @@ func TestKeyStoreExpiresAKeyFiveMinutesAfterItIsMade(t *testing.T) {
 }
 
 func TestKeyStoreStaysBounded(t *testing.T) {
+	t.Parallel()
 	t.Run("expired keys are swept", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ks := newKeyStore(maxWaitingKeys)
@@ -103,6 +105,7 @@ func TestKeyStoreStaysBounded(t *testing.T) {
 }
 
 func TestKeyStoreGivesAKeyOutOnceUnderConcurrency(t *testing.T) {
+	t.Parallel()
 	ks := newKeyStore(maxWaitingKeys)
 	id, _ := ks.put(1, keyPage{Key: "k"})
 	var shown atomic.Int32
@@ -121,6 +124,7 @@ func TestKeyStoreGivesAKeyOutOnceUnderConcurrency(t *testing.T) {
 }
 
 func TestEverySuccessfulPostRedirects(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	post := func(name, target string, form url.Values, token, want string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -186,6 +190,7 @@ func TestEverySuccessfulPostRedirects(t *testing.T) {
 }
 
 func TestTheKeyPageShowsTheKeyOnce(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	c := keyCookieIn(s.do(t, http.MethodPost, "/account/key", url.Values{}, root))
@@ -218,6 +223,7 @@ func TestTheKeyPageShowsTheKeyOnce(t *testing.T) {
 }
 
 func TestAKeyIsShownOnlyToTheSessionThatAskedForIt(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	second := s.signIn(t, rootName, rootKey)
@@ -249,6 +255,7 @@ func TestAKeyIsShownOnlyToTheSessionThatAskedForIt(t *testing.T) {
 // The key page leaves alone a cookie naming a key it may not show, so a key
 // root issued to someone else is still there for the users page.
 func TestTheKeyPageLeavesAnotherPagesKeyCookie(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	c := keyCookieIn(s.do(t, http.MethodPost, "/users", url.Values{"username": {"clerk"}}, root))
@@ -267,6 +274,7 @@ func TestTheKeyPageLeavesAnotherPagesKeyCookie(t *testing.T) {
 }
 
 func TestConcurrentKeyPageRequestsShowTheKeyOnce(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	c := keyCookieIn(s.do(t, http.MethodPost, "/account/key", url.Values{}, root))
@@ -294,6 +302,7 @@ func TestConcurrentKeyPageRequestsShowTheKeyOnce(t *testing.T) {
 }
 
 func TestAHeadRequestDoesNotUseTheKeyUp(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	c := keyCookieIn(s.do(t, http.MethodPost, "/account/key", url.Values{}, root))
@@ -307,6 +316,7 @@ func TestAHeadRequestDoesNotUseTheKeyUp(t *testing.T) {
 }
 
 func TestAFullKeyStoreDropsTheOldestKeyAndWarns(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rootKey, root := s.setUp(t)
 	second := s.signIn(t, rootName, rootKey)

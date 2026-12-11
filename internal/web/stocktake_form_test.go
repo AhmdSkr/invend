@@ -62,6 +62,7 @@ func (s *testSite) shelf(t *testing.T) stocktakeShelf {
 }
 
 func TestTheNewStocktakeFormRenders(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 
@@ -107,6 +108,7 @@ func TestTheNewStocktakeFormRenders(t *testing.T) {
 }
 
 func TestTheStocktakeFormIsDisabledBeforeACurrency(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	s.withStocktakes()
 	root := s.signIn(t, rootName, key)
@@ -121,6 +123,7 @@ func TestTheStocktakeFormIsDisabledBeforeACurrency(t *testing.T) {
 }
 
 func TestTheStocktakeLookupAnswersLikeTheSaleFormsDoes(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -159,6 +162,7 @@ func newShelfSite(t *testing.T) (*testSite, string, stocktakeShelf) {
 }
 
 func TestCreatingAStocktake(t *testing.T) {
+	t.Parallel()
 	t.Run("a good form saves and goes to the stocktake with no toast", func(t *testing.T) {
 		s, root, sh := newShelfSite(t)
 		form := stocktakeForm("Shelf\ncount", "good-key", stocktakeLineOf(sh.lamp, "12", "10", ""), stocktakeLineOf(sh.pen, "3", "4", "1.50"))
@@ -403,6 +407,7 @@ func TestCreatingAStocktake(t *testing.T) {
 }
 
 func TestACountMadeAgainstStockThatChangedComesBackWithTheNewStock(t *testing.T) {
+	t.Parallel()
 	t.Run("the counts and costs are kept and the expected number is the stock now", func(t *testing.T) {
 		s, root, sh := newShelfSite(t)
 		form := stocktakeForm("Shelf", "stale-key", stocktakeLineOf(sh.lamp, "11", "14", "1.25"), stocktakeLineOf(sh.pen, "3", "3", ""))
@@ -464,6 +469,7 @@ func TestACountMadeAgainstStockThatChangedComesBackWithTheNewStock(t *testing.T)
 }
 
 func TestCreatingAStocktakeBeforeACurrencyIsRefused(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	s.withStocktakes()
 	root := s.signIn(t, rootName, key)
@@ -478,6 +484,7 @@ func TestCreatingAStocktakeBeforeACurrencyIsRefused(t *testing.T) {
 }
 
 func TestTheStocktakeFormHasTheHooksTheCartScriptNeeds(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -510,6 +517,7 @@ const (
 // it empty, whether the form comes back after a missing cost or after the
 // stock changed under a count; a line that holds stock still offers it.
 func TestARedrawnStocktakeLineOfAnEmptyItemDoesNotOfferToLeaveTheCostEmpty(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		line     func(sh stocktakeShelf) stocktakeSent

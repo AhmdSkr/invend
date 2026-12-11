@@ -59,6 +59,7 @@ func newWasteHistoryFixture(t *testing.T) wasteHistoryFixture {
 }
 
 func TestWasteHistoryListsEachVersionWithItsWording(t *testing.T) {
+	t.Parallel()
 	f := newWasteHistoryFixture(t)
 	history := f.site.do(t, http.MethodGet, fmt.Sprintf("/waste/%d/history", f.id), nil, f.root).Body.String()
 	if got := strings.Join(versionAnchors(history), ","); got != "5,4,3,2,1" {
@@ -114,6 +115,7 @@ func TestWasteHistoryListsEachVersionWithItsWording(t *testing.T) {
 }
 
 func TestWasteVersionPageShowsTheWasteAsItWasRead(t *testing.T) {
+	t.Parallel()
 	f := newWasteHistoryFixture(t)
 	tests := []struct {
 		name    string
@@ -161,6 +163,7 @@ func TestWasteVersionPageShowsTheWasteAsItWasRead(t *testing.T) {
 }
 
 func TestWasteHistoryOfAnUnknownWasteOrVersionIsNotFound(t *testing.T) {
+	t.Parallel()
 	f := newWasteHistoryFixture(t)
 	for _, path := range []string{
 		"/waste/999/history", fmt.Sprintf("/waste/0%d/history", f.id), "/waste/abc/history", "/waste/0/history",
@@ -174,6 +177,7 @@ func TestWasteHistoryOfAnUnknownWasteOrVersionIsNotFound(t *testing.T) {
 }
 
 func TestWasteHistoryPagesByTwenty(t *testing.T) {
+	t.Parallel()
 	s := newWasteSite(t)
 	_, root := s.setUp(t)
 	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -209,6 +213,7 @@ func TestWasteHistoryPagesByTwenty(t *testing.T) {
 }
 
 func TestTheWordsForAWasteAndWhatRecostIt(t *testing.T) {
+	t.Parallel()
 	t.Run("actions", func(t *testing.T) {
 		for name, want := range map[string]string{
 			"waste.create": "Created", "waste.edit": "Edited", "waste.void": "Voided", "waste.restore": "Restored",
@@ -251,6 +256,7 @@ func TestTheWordsForAWasteAndWhatRecostIt(t *testing.T) {
 }
 
 func TestWasteHistoryShowsTheNoteOnItsCreatedVersion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		note string
@@ -291,6 +297,7 @@ func TestWasteHistoryShowsTheNoteOnItsCreatedVersion(t *testing.T) {
 // local-time.js, so the waste pages, its history and its versions load that
 // script and leave no time outside such an element.
 func TestWastePagesShowTheirTimesInTheViewersZone(t *testing.T) {
+	t.Parallel()
 	f := newWasteHistoryFixture(t)
 	script := mustURL(t, "local-time.js")
 	paths := []string{

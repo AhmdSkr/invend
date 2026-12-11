@@ -41,6 +41,7 @@ func (s *testSite) recostedExample(t *testing.T) (catalog.Item, ledger.Sale, led
 }
 
 func TestTheSaleEditFormShowsTheSaleAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -110,6 +111,7 @@ func upToLabels(body string) []string {
 }
 
 func TestTheSaleEditFormSaysHowManyUnitsEachLineCanTake(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)
@@ -169,6 +171,7 @@ func TestTheSaleEditFormSaysHowManyUnitsEachLineCanTake(t *testing.T) {
 }
 
 func TestARefusedSaleEditShowsTheLimitsAsTheyAreNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)
@@ -195,6 +198,7 @@ func TestARefusedSaleEditShowsTheLimitsAsTheyAreNow(t *testing.T) {
 }
 
 func TestSavingASaleEdit(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -262,6 +266,7 @@ func shownMoney(minor int64) string {
 }
 
 func TestASaleEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, first, second := s.recostedExample(t)
@@ -329,6 +334,7 @@ func TestASaleEditThatRecostsSalesIsConfirmedFirst(t *testing.T) {
 }
 
 func TestAStaleSaleEditShowsTheSaleAsItIsNow(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -353,6 +359,7 @@ func TestAStaleSaleEditShowsTheSaleAsItIsNow(t *testing.T) {
 }
 
 func TestASaleEditThatRunsStockShortMarksItsLine(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, _, sales := s.workedExample(t)
@@ -388,6 +395,7 @@ func TestASaleEditThatRunsStockShortMarksItsLine(t *testing.T) {
 }
 
 func TestASaleEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -444,6 +452,7 @@ func TestASaleEditOfAnArchivedItemsLineIsMarked(t *testing.T) {
 }
 
 func TestAVoidedSaleCannotBeEdited(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "pcs"})
@@ -468,6 +477,7 @@ func TestAVoidedSaleCannotBeEdited(t *testing.T) {
 }
 
 func TestASaleEditBelowWhatIsRefundedIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	lamp, sale := s.soldLamps(t)

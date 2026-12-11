@@ -20,6 +20,7 @@ func editSaleAs(t *testing.T, d *db.DB, userID, saleID, version int64) {
 }
 
 func TestGetOfAnUnknownSaleIsErrNoSale(t *testing.T) {
+	t.Parallel()
 	_, _, s := openStore(t)
 	if _, err := s.Get(t.Context(), 42); !errors.Is(err, ErrNoSale) {
 		t.Errorf("Get = %v, want ErrNoSale", err)
@@ -27,6 +28,7 @@ func TestGetOfAnUnknownSaleIsErrNoSale(t *testing.T) {
 }
 
 func TestGetReturnsTheSaleItsTotalAndWhoMadeIt(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	for id := range int64(3) {
 		stock(t, d, id+1, costing.Stock{Quantity: 10, Value: 1000})
@@ -60,6 +62,7 @@ func TestGetReturnsTheSaleItsTotalAndWhoMadeIt(t *testing.T) {
 }
 
 func TestGetReadsTheSalesLastChangedByFromTheLatestVersionsAction(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 1, Value: 100})
 	addUser(t, d, 2, "alice")
@@ -82,6 +85,7 @@ func TestGetReadsTheSalesLastChangedByFromTheLatestVersionsAction(t *testing.T) 
 
 // A sale's cost is never read: no field of a sale or its lines carries it.
 func TestASaleCarriesNoCost(t *testing.T) {
+	t.Parallel()
 	for _, typ := range []reflect.Type{reflect.TypeFor[Sale](), reflect.TypeFor[SaleLine]()} {
 		for f := range typ.Fields() {
 			if strings.Contains(strings.ToLower(f.Name), "cost") {
@@ -97,6 +101,7 @@ func TestASaleCarriesNoCost(t *testing.T) {
 // A sale's updated_at is the latest of its header's and its lines', as a line
 // edit or a re-cost writes only lines.
 func TestGetReportsTheSalesNewestUpdateAcrossHeaderAndLines(t *testing.T) {
+	t.Parallel()
 	d, _, s := openStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	stock(t, d, 2, costing.Stock{Quantity: 10, Value: 1000})

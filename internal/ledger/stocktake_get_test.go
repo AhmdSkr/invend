@@ -9,6 +9,7 @@ import (
 )
 
 func TestGetOfAnUnknownStocktakeIsErrNoStocktake(t *testing.T) {
+	t.Parallel()
 	_, _, _, s := openStocktakeStore(t)
 	if _, err := s.Get(t.Context(), 42); !errors.Is(err, ErrNoStocktake) {
 		t.Errorf("Get = %v, want ErrNoStocktake", err)
@@ -16,6 +17,7 @@ func TestGetOfAnUnknownStocktakeIsErrNoStocktake(t *testing.T) {
 }
 
 func TestGetReturnsTheStocktakeItsLinesAndWhoMadeItWithNoCost(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	stock(t, d, 2, costing.Stock{Quantity: 4, Value: 1000})
@@ -62,6 +64,7 @@ func TestGetReturnsTheStocktakeItsLinesAndWhoMadeItWithNoCost(t *testing.T) {
 }
 
 func TestGetReportsTheStocktakesNewestUpdateAcrossHeaderAndLines(t *testing.T) {
+	t.Parallel()
 	d, _, _, s := openStocktakeStore(t)
 	stock(t, d, 1, costing.Stock{Quantity: 10, Value: 1000})
 	made, _, err := s.Create(t.Context(), actor, "", NewStocktake{Note: "x", Lines: []NewStocktakeLine{tally(1, 10, 9, "")}})

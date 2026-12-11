@@ -58,6 +58,7 @@ func (s *testSite) getStocktakeHTMX(t *testing.T, target, token string) *httptes
 }
 
 func TestTheStocktakesEntryIsInTheSidebarForEveryone(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	clerk := s.signInClerk(t)
@@ -98,6 +99,7 @@ func TestTheStocktakesEntryIsInTheSidebarForEveryone(t *testing.T) {
 }
 
 func TestTheStocktakeListRenders(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	lamp := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp"})
@@ -189,6 +191,7 @@ func TestTheStocktakeListRenders(t *testing.T) {
 }
 
 func TestTheStocktakeListSaysWhenThereIsNone(t *testing.T) {
+	t.Parallel()
 	s := newStocktakeSite(t)
 	_, root := s.setUp(t)
 	body := s.do(t, http.MethodGet, stocktakeListPath, nil, root).Body.String()

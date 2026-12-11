@@ -52,6 +52,7 @@ func historyRows(t *testing.T, d *db.DB, saleID int64) int {
 }
 
 func TestARecostAddsNoRowToTheRecordedLedger(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// run changes the store and returns the document it changed.

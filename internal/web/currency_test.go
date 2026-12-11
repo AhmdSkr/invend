@@ -85,6 +85,7 @@ func (s *testSite) wantCurrencyRefused(t *testing.T, rec *httptest.ResponseRecor
 }
 
 func TestSetupStoresTheChosenCurrency(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	rec := s.do(t, http.MethodPost, "/setup", url.Values{"code": {s.setupCode(t)}, "username": {rootName}, "currency": {"JPY"}}, "")
 	s.followToKey(t, rec, tokenIn(t, rec))
@@ -96,6 +97,7 @@ func TestSetupStoresTheChosenCurrency(t *testing.T) {
 }
 
 func TestSetupOffersEveryCurrencyCode(t *testing.T) {
+	t.Parallel()
 	body := newSite(t).do(t, http.MethodGet, "/setup", nil, "").Body.String()
 	for _, want := range []string{`<select id="currency" name="currency" class="select w-full" required>`, `<option value="">`, `<option value="USD">USD</option>`} {
 		if !strings.Contains(body, want) {
@@ -108,6 +110,7 @@ func TestSetupOffersEveryCurrencyCode(t *testing.T) {
 }
 
 func TestSetupRefusesAMissingOrUnknownCurrency(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		currency []string
@@ -144,6 +147,7 @@ func TestSetupRefusesAMissingOrUnknownCurrency(t *testing.T) {
 }
 
 func TestCurrencyRoutesAreRootOnly(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, clerkKey := s.addUser(t, root, "clerk")
@@ -178,6 +182,7 @@ func TestCurrencyRoutesAreRootOnly(t *testing.T) {
 
 // The sidebar has no Currency entry for anyone; root still reaches the page.
 func TestTheSidebarHasNoCurrencyEntry(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	_, clerkKey := s.addUser(t, root, "clerk")
@@ -198,6 +203,7 @@ func TestTheSidebarHasNoCurrencyEntry(t *testing.T) {
 }
 
 func TestTheCurrencyPageBeforeACurrencyIsSet(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	root := s.signIn(t, rootName, key)
 
@@ -223,6 +229,7 @@ func TestTheCurrencyPageBeforeACurrencyIsSet(t *testing.T) {
 }
 
 func TestChangingTheCurrencyCodeBeforeAnyPrice(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 
@@ -252,6 +259,7 @@ func TestChangingTheCurrencyCodeBeforeAnyPrice(t *testing.T) {
 }
 
 func TestTheCurrencyCodeIsLockedOnceAPriceIsStored(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.storePrice(t)
@@ -274,6 +282,7 @@ func TestTheCurrencyCodeIsLockedOnceAPriceIsStored(t *testing.T) {
 }
 
 func TestChangingTheCurrencySymbol(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	s.storePrice(t)
@@ -293,6 +302,7 @@ func TestChangingTheCurrencySymbol(t *testing.T) {
 }
 
 func TestAStaleCurrencyFormIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newSite(t)
 	_, root := s.setUp(t)
 	wantRedirect(t, s.postCurrency(t, "symbol", "US$", 1, root), "/currency")
@@ -323,6 +333,7 @@ func TestAStaleCurrencyFormIsRefused(t *testing.T) {
 }
 
 func TestSignInLandsRootOnTheCurrencyPageUntilOneIsSet(t *testing.T) {
+	t.Parallel()
 	s, key := siteWithoutCurrency(t)
 	clerk, clerkKey, err := s.site.users.Add(t.Context(), s.actor(t), "clerk")
 	if err != nil {
