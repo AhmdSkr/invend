@@ -343,3 +343,25 @@ func TestARefundNoteHoldsLineBreaksAndTabs(t *testing.T) {
 		t.Errorf("POST = %d, want 422 with the note refused: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestTheRefundFormsLoadTheLocalTimeScript(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	_, sale := s.soldLamps(t)
+	made := s.refund(t, sale.ID, "", ledger.NewRefundLine{SaleLineNo: 1, Quantity: 1})
+
+	for name, path := range map[string]string{
+		"the new refund form":  newRefundPath(sale.ID),
+		"the edit refund form": refundEditPath(sale.ID, made.ID),
+	} {
+		rec := s.do(t, http.MethodGet, path, nil, root)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, `<time datetime="`) {
+			t.Fatalf("%s: GET = %d, want 200 with a time: %s", name, rec.Code, body)
+		}
+		if !strings.Contains(body, `src="/static/local-time.`) {
+			t.Errorf("%s does not load local-time.js", name)
+		}
+	}
+}

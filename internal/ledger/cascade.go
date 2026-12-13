@@ -218,6 +218,16 @@ func planCascade(itemID int64, rows []timelineRow) (cascadePlan, error) {
 	return cascadePlan{ItemID: itemID, Recosts: recosts, After: res.Stock}, nil
 }
 
+// isPlanRefusal reports whether err is one a planner joins with the refusals of
+// the other items: a *ShortfallError, a *TimelineLimitError or a
+// *NoAverageError.
+func isPlanRefusal(err error) bool {
+	_, isShort := errors.AsType[*ShortfallError](err)
+	_, isLimit := errors.AsType[*TimelineLimitError](err)
+	_, isNoAverage := errors.AsType[*NoAverageError](err)
+	return isShort || isLimit || isNoAverage
+}
+
 // replayError turns a refused replay of the item's rows into the error that
 // names the row that refused it.
 func replayError(itemID int64, rows []timelineRow, err error) error {

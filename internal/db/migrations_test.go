@@ -333,10 +333,10 @@ func TestCurrencyIsFixedOnceAPriceIsStored(t *testing.T) {
 			t.Errorf("code = %q, want USD", code)
 		}
 	})
-	t.Run("once the price is cleared", func(t *testing.T) {
+	t.Run("once the price is cleared its history still holds it", func(t *testing.T) {
 		d := openItems(t, setUSD, priceKit, "UPDATE items SET selling_price = NULL")
 		runEach(t, d, []allowedCase{
-			{"change the code", "UPDATE currency SET code = 'EUR'", true},
+			{"change the code", "UPDATE currency SET code = 'EUR'", false},
 		})
 	})
 }

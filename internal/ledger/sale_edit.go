@@ -278,10 +278,8 @@ func planSaleChanges(ctx context.Context, tx *sql.Tx, saleID int64, byItem map[i
 			return none, map[int]int64{}, fmt.Errorf("patch timeline of item %d: %w", itemID, err)
 		}
 		p, err := planCascade(itemID, patched)
-		_, isShort := errors.AsType[*ShortfallError](err)
-		_, isLimit := errors.AsType[*TimelineLimitError](err)
 		switch {
-		case isShort || isLimit:
+		case isPlanRefusal(err):
 			refusals = append(refusals, err)
 			continue
 		case err != nil:

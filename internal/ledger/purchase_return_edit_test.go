@@ -509,3 +509,90 @@ func TestEditPurchaseReturnWhoseAuditRowCannotBeWrittenLeavesNothingBehind(t *te
 		t.Errorf("purchase = %+v, want %+v as it was", got, purchaseBefore)
 	}
 }
+
+func TestEditPurchaseReturnWritesTheHeaderOnlyWhenTheNoteChanges(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		note       string
+		quantity   int64
+		wantHeader bool
+		wantLines  int
+	}{
+		{"a quantity alone leaves the header", "torn", 2, false, 1},
+		{"a note alone writes the header", "damaged", 1, true, 0},
+		{"both write both", "damaged", 2, true, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d, r, purchaseID := returnShop(t)
+			created, _, err := r.Create(t.Context(), actor, "", NewPurchaseReturn{
+				PurchaseID: purchaseID, Note: "torn", Lines: []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: 1}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var headerVersion, headerUpdated int64
+			err = d.QueryRowContext(t.Context(), "SELECT version, updated_at FROM purchase_returns WHERE id = ?", created.ID).
+				Scan(&headerVersion, &headerUpdated)
+			if err != nil {
+				t.Fatal(err)
+			}
+			history := count(t, d, "purchase_returns_history")
+
+			got, err := r.Edit(t.Context(), actor, created.ID, 1, EditPurchaseReturn{
+				Note: tt.note, Lines: []NewPurchaseReturnLine{{PurchaseLineNo: 1, Quantity: tt.quantity}},
+			})
+			if err != nil {
+				t.Fatalf("Edit = %v", err)
+			}
+
+			var gotVersion, gotUpdated int64
+			err = d.QueryRowContext(t.Context(), "SELECT version, updated_at FROM purchase_returns WHERE id = ?", created.ID).
+				Scan(&gotVersion, &gotUpdated)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantHistory := history
+			if tt.wantHeader {
+				wantHistory++
+			} else if gotVersion != headerVersion || gotUpdated != headerUpdated {
+				t.Errorf("header at version %d, updated %d; want %d, %d untouched",
+					gotVersion, gotUpdated, headerVersion, headerUpdated)
+			}
+			if tt.wantHeader && gotVersion != 2 {
+				t.Errorf("header version = %d, want 2", gotVersion)
+			}
+			if n := count(t, d, "purchase_returns_history"); n != wantHistory {
+				t.Errorf("%d header versions kept, want %d", n, wantHistory)
+			}
+			stored, err := r.Get(t.Context(), created.ID)
+			if err != nil || got.Version != 2 || stored.Version != 2 || stored.Note != tt.note {
+				t.Errorf("edited at version %d, stored %+v, %v; want version 2 and the note %q",
+					got.Version, stored, err, tt.note)
+			}
+			if stored.Lines[0].Quantity != tt.quantity {
+				t.Errorf("quantity = %d, want %d", stored.Lines[0].Quantity, tt.quantity)
+			}
+
+			versions, total, err := r.Versions(t.Context(), created.ID, 0, 10)
+			if err != nil || total != 2 || len(versions) != 2 || versions[0].PurchaseReturn.Version != 2 {
+				t.Fatalf("Versions = %+v of %d, %v; want versions 2 and 1", versions, total, err)
+			}
+			latest := versions[0]
+			if (len(latest.Header) > 0) != tt.wantHeader || len(latest.Lines) != tt.wantLines {
+				t.Errorf("version 2 changed header %+v and lines %+v; want header %t and %d lines",
+					latest.Header, latest.Lines, tt.wantHeader, tt.wantLines)
+			}
+			if latest.PurchaseReturn.Note != tt.note || latest.PurchaseReturn.Lines[0].Quantity != tt.quantity ||
+				latest.Action == nil || latest.Action.Name != "return.edit" {
+				t.Errorf("version 2 = %+v, want the note %q, %d units, made by the edit",
+					latest, tt.note, tt.quantity)
+			}
+			if first := versions[1]; first.PurchaseReturn.Note != "torn" || first.PurchaseReturn.Lines[0].Quantity != 1 {
+				t.Errorf("version 1 = %+v, want the note torn and 1 unit", first.PurchaseReturn)
+			}
+		})
+	}
+}

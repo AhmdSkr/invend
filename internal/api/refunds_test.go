@@ -237,7 +237,6 @@ func TestCreateRefundRefusesBadBodies(t *testing.T) {
 		{"an unknown field", "application/json", `{"sale_id":1,"lines":[],"cost":"1.00"}`, http.StatusBadRequest},
 		{"a line with an item", "application/json", fmt.Sprintf(`{"sale_id":%d,"lines":[{"item_id":1,"quantity":1}]}`, sale.ID), http.StatusBadRequest},
 		{"a string quantity", "application/json", fmt.Sprintf(`{"sale_id":%d,"lines":[{"sale_line_no":1,"quantity":"1"}]}`, sale.ID), http.StatusBadRequest},
-		{"an unknown sale", "application/json", oneRefundLine(sale.ID+99, 1, 1), http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -297,6 +296,17 @@ func TestCreateRefundReportsEveryBadField(t *testing.T) {
 	}
 	if rows, err := s.refunds.ListForSale(t.Context(), sale.ID); err != nil || len(rows) != 0 {
 		t.Errorf("%d refunds (%v), want none stored", len(rows), err)
+	}
+}
+
+func TestCreateRefundOfAnUnknownSaleIsRefusedAtItsSale(t *testing.T) {
+	s := newShop(t)
+	s.buy(s.a, 5, "1.00")
+	sale := s.sell(s.a, 3, "2.00")
+
+	got := readFieldErrors(t, s.postRefund(s.secret, oneRefundLine(sale.ID+99, 1, 1), ""))
+	if _, ok := got["/sale_id"]; !ok || len(got) != 1 {
+		t.Errorf("errors = %v, want exactly one at /sale_id", got)
 	}
 }
 

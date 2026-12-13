@@ -640,15 +640,15 @@ func (a *api) changeProblem(ctx context.Context, err error, lines []newPurchaseL
 	}
 }
 
-// changeRefusals returns every *ledger.ArchivedError,
-// *ledger.ShortfallError and *ledger.TimelineLimitError in err's tree, in
-// the order the store joined them.
+// changeRefusals returns every *ledger.ArchivedError, *ledger.ShortfallError,
+// *ledger.TimelineLimitError and *ledger.NoAverageError in err's tree, in the
+// order the store joined them.
 func changeRefusals(err error) []error {
 	found := []error{}
 	var walk func(err error)
 	walk = func(err error) {
 		switch e := err.(type) {
-		case *ledger.ArchivedError, *ledger.ShortfallError, *ledger.TimelineLimitError:
+		case *ledger.ArchivedError, *ledger.ShortfallError, *ledger.TimelineLimitError, *ledger.NoAverageError:
 			found = append(found, e)
 		case interface{ Unwrap() []error }:
 			for _, child := range e.Unwrap() {
@@ -696,7 +696,9 @@ func (a *api) changeFields(ctx context.Context, refusals []error, indexOf map[in
 // in indexOf by its item, as POST names it, at its item_id when the item is
 // archived and at its quantity otherwise; a line not in the request at
 // /lines, naming its item. A shortfall says the stock it would reach, in the
-// item's unit, and a shortfall or a limit the date and time, in UTC.
+// item's unit, and a shortfall or a limit the date and time, in UTC. Units found with
+// no stock to value them at are named at /lines, as noAverageField names those
+// of a line the request does not hold.
 func (a *api) refusedLineOf(ctx context.Context, refusal error, indexOf map[int64]int) (refusedLine, error) {
 	index := -1
 	var field, reason string
@@ -720,6 +722,12 @@ func (a *api) refusedLineOf(ctx context.Context, refusal error, indexOf map[int6
 		index, field = requestIndex(indexOf, e.ItemID), "quantity"
 		reason = fmt.Sprintf("Item %d (%s) would go over its stock %s limit on %s.",
 			e.ItemID, item.SKU, e.Limit, e.At.UTC().Format(time.RFC3339))
+	case *ledger.NoAverageError:
+		item, err := a.o.Items.Get(ctx, e.ItemID)
+		if err != nil {
+			return refusedLine{}, fmt.Errorf("read item %d of a missing average: %w", e.ItemID, err)
+		}
+		reason = noAverageReason(item.SKU, e)
 	}
 	if index < 0 {
 		return refusedLine{index: -1, field: problem.Field{Pointer: "/lines", Detail: reason}}, nil

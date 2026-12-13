@@ -280,10 +280,8 @@ func planRefundItems(ctx context.Context, tx *sql.Tx, byItem map[int64][]saleCha
 			return []cascadePlan{}, fmt.Errorf("patch timeline of item %d: %w", itemID, err)
 		}
 		p, err := planCascade(itemID, patched)
-		_, isShort := errors.AsType[*ShortfallError](err)
-		_, isLimit := errors.AsType[*TimelineLimitError](err)
 		switch {
-		case isShort || isLimit:
+		case isPlanRefusal(err):
 			refusals = append(refusals, err)
 			continue
 		case err != nil:

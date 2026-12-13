@@ -365,6 +365,8 @@ func TestMigratingToSalesGivesEveryItemAUnitAndKeepsItsRows(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(before)) {
 			sql, ok := after[name]
 			switch {
+			case isCurrencyGuard(name):
+				// Made again for item history by a later migration.
 			case !ok:
 				t.Errorf("trigger %s is gone", name)
 			case sql != before[name]:

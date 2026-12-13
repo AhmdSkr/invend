@@ -226,8 +226,9 @@ func AddRefunded(s Stock, share, quantity int64) (Stock, error) {
 // running steps 9 to 11 in order, and returns the new stock and the line's
 // cost. A quantity below 1 is refused (ErrInvalidQuantity), as is a negative V
 // (ErrInvalidValue), a Q of 0 (ErrNoAverage), a new quantity over MaxQuantity
-// (ErrQuantityLimit) and a new value over MaxValue (ErrValueLimit). On any
-// error s comes back unchanged.
+// (ErrQuantityLimit) and a new value over MaxValue (ErrValueLimit), as when
+// the line's cost is too big to be a number at all. On any error s comes back
+// unchanged.
 func AddAtAverage(s Stock, quantity int64) (Stock, int64, error) {
 	if quantity < 1 {
 		return s, 0, fmt.Errorf("%w: got %d", ErrInvalidQuantity, quantity)
@@ -244,7 +245,7 @@ func AddAtAverage(s Stock, quantity int64) (Stock, int64, error) {
 	// Step 10: the line's cost, worked out as TakeOutgoing's is.
 	cost, ok := mulDivRound(quantity, s.Value, s.Quantity)
 	if !ok {
-		return s, 0, fmt.Errorf("%w: %d x %d / %d does not fit", ErrLineValueLimit, quantity, s.Value, s.Quantity)
+		return s, 0, fmt.Errorf("%w: %d x %d / %d does not fit", ErrValueLimit, quantity, s.Value, s.Quantity)
 	}
 
 	// Step 11: the new Q, then the new V.

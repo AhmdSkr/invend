@@ -501,6 +501,7 @@ func (s *site) refuseReturn(w http.ResponseWriter, r *http.Request, f returnRefu
 		}
 		outside = append(outside, named.stockReason(sr)...)
 	}
+	outside = append(outside, named.noAverageReasons(noAverageRefusals(err))...)
 	isRefused := isInvalid || isMarked || len(outside) > 0
 	if !isRefused {
 		s.fail(w, r, err)

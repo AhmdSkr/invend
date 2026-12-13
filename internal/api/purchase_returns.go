@@ -111,6 +111,9 @@ func (a *api) createPurchaseReturn(w http.ResponseWriter, r *http.Request) error
 		Note:       in.Note,
 		Lines:      newPurchaseReturnLines(in.Lines),
 	})
+	if errors.Is(err, ledger.ErrNoPurchase) {
+		return unknownDocument("purchase_id", "there is no such purchase")
+	}
 	if err != nil {
 		return a.purchaseReturnChangeProblem(r.Context(), err)
 	}

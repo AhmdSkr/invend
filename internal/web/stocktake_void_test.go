@@ -194,7 +194,7 @@ func TestAStocktakeVoidThatTheLedgerRefusesIsSaidInAToast(t *testing.T) {
 				return made
 			},
 			wants: []string{
-				"Counted lamp (CNT) has no stock at ", "to value the units a stocktake found; give that stocktake a cost.",
+				"Counted lamp (CNT) has no stock at ", "to value the units a stocktake found; give that stocktake a cost, or leave stock before it.",
 			},
 		},
 	}

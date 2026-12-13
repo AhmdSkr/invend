@@ -240,7 +240,6 @@ func TestCreatePurchaseReturnRefusesBadBodies(t *testing.T) {
 		{"a line with an item", "application/json", fmt.Sprintf(`{"purchase_id":%d,"lines":[{"item_id":1,"quantity":1}]}`, purchase.ID), http.StatusBadRequest},
 		{"a line with a cost", "application/json", fmt.Sprintf(`{"purchase_id":%d,"lines":[{"purchase_line_no":1,"quantity":1,"unit_cost":"1"}]}`, purchase.ID), http.StatusBadRequest},
 		{"a string quantity", "application/json", fmt.Sprintf(`{"purchase_id":%d,"lines":[{"purchase_line_no":1,"quantity":"1"}]}`, purchase.ID), http.StatusBadRequest},
-		{"an unknown purchase", "application/json", oneReturnLine(purchase.ID+99, 1, 1), http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -252,6 +251,16 @@ func TestCreatePurchaseReturnRefusesBadBodies(t *testing.T) {
 	}
 	if rows, err := s.purchaseReturns.ListForPurchase(t.Context(), purchase.ID); err != nil || len(rows) != 0 {
 		t.Errorf("%d returns (%v), want none stored", len(rows), err)
+	}
+}
+
+func TestCreatePurchaseReturnOfAnUnknownPurchaseIsRefusedAtItsPurchase(t *testing.T) {
+	s := newShop(t)
+	purchase := s.buy(s.a, 3, "2.00")
+
+	got := readFieldErrors(t, s.postPurchaseReturn(s.secret, oneReturnLine(purchase.ID+99, 1, 1), ""))
+	if _, ok := got["/purchase_id"]; !ok || len(got) != 1 {
+		t.Errorf("errors = %v, want exactly one at /purchase_id", got)
 	}
 }
 

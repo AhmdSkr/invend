@@ -274,8 +274,12 @@ func writeRefundEdit(ctx context.Context, tx *sql.Tx, who audit.Actor, e refundE
 	now := time.Now().UnixMilli()
 	id := e.current.ID
 	version := e.current.Version + 1
-	if err := execGuarded(ctx, tx, "update refund", updateRefundHeaderSQL, nullText(e.note), version, now, id); err != nil {
-		return err
+	// A header the edit leaves as it is keeps its version: the refund's
+	// version is then the highest of its lines.
+	if e.note != e.current.Note {
+		if err := execGuarded(ctx, tx, "update refund", updateRefundHeaderSQL, nullText(e.note), version, now, id); err != nil {
+			return err
+		}
 	}
 	for _, l := range e.changed {
 		err := execGuarded(ctx, tx, fmt.Sprintf("update line %d", l.stored.LineNo), updateRefundLineSQL,

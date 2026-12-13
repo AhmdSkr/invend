@@ -1975,7 +1975,7 @@
       "post": {
         "operationId": "createRefund",
         "summary": "Make a refund",
-        "description": "Needs a `read-write` token. Stores the refund, brings each line's goods back into stock and re-costs the later sales of each item in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 404 for an unknown sale, 422 for values that can't be stored, 409 for a voided sale, then 409 for archived items and stock limits.",
+        "description": "Needs a `read-write` token. Stores the refund, brings each line's goods back into stock and re-costs the later sales of each item in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 422 for an unknown sale or values that can't be stored, 409 for a voided sale, then 409 for archived items and stock limits.",
         "parameters": [
           {
             "$ref": "#/components/parameters/idempotencyKey"
@@ -2022,9 +2022,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/RefundChangeConflict"
@@ -2389,7 +2386,7 @@
       "post": {
         "operationId": "createPurchaseReturn",
         "summary": "Make a return",
-        "description": "Needs a `read-write` token. Stores the return, takes each line's goods out of stock as of the purchase's date and re-costs the later sales of each item in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 404 for an unknown purchase, 422 for values that can't be stored, 409 for a voided purchase, then 409 for archived items, stock limits and stock that would fall below zero.",
+        "description": "Needs a `read-write` token. Stores the return, takes each line's goods out of stock as of the purchase's date and re-costs the later sales of each item in one step, or stores nothing. A request is answered by the first check that fails: 413, 415 or 400 for the body, 400 for a bad `Idempotency-Key`, 422 for an unknown purchase or values that can't be stored, 409 for a voided purchase, then 409 for archived items, stock limits and stock that would fall below zero.",
         "parameters": [
           {
             "$ref": "#/components/parameters/idempotencyKey"
@@ -2436,9 +2433,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/PurchaseReturnChangeConflict"

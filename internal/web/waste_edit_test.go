@@ -507,7 +507,7 @@ func TestAWasteEditThatRunsStockShortNamesNoCostForAStocktake(t *testing.T) {
 		t.Errorf("want a toast saying %q", wasteNotSaved)
 	}
 	text := plainText(body)
-	for _, want := range []string{"Desk lamp (LMP) has no stock at ", "to value the units a stocktake found; give that stocktake a cost."} {
+	for _, want := range []string{"Desk lamp (LMP) has no stock at ", "to value the units a stocktake found; give that stocktake a cost, or leave stock before it."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the toast does not say %q", want)
 		}

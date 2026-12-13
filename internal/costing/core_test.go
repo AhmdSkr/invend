@@ -316,6 +316,7 @@ func TestAddAtAverage(t *testing.T) {
 		{name: "quantity one past the limit", stock: Stock{Quantity: MaxQuantity, Value: 0}, quantity: 1, wantErr: ErrQuantityLimit},
 		{name: "value exactly at the limit", stock: Stock{Quantity: 3, Value: 6_755_399_441_055_743}, quantity: 1, want: Stock{Quantity: 4, Value: MaxValue}, wantCost: 2_251_799_813_685_248},
 		{name: "value one past the limit", stock: Stock{Quantity: 1, Value: MaxValue}, quantity: 1, wantErr: ErrValueLimit},
+		{name: "a cost too big to be a number is over the value limit", stock: Stock{Quantity: 1000, Value: 1_000_000_000_000_000}, quantity: 99_999_000, wantErr: ErrValueLimit},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

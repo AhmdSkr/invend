@@ -334,10 +334,8 @@ func planItems(ctx context.Context, tx *sql.Tx, lines []lineEdit) ([]cascadePlan
 			return []cascadePlan{}, err
 		}
 		p, err := planCascade(itemID, rows)
-		_, isShort := errors.AsType[*ShortfallError](err)
-		_, isLimit := errors.AsType[*TimelineLimitError](err)
 		switch {
-		case isShort || isLimit:
+		case isPlanRefusal(err):
 			refusals = append(refusals, err)
 		case err != nil:
 			return []cascadePlan{}, err

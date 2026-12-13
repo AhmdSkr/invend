@@ -309,16 +309,16 @@ func sameFields(a, b Item) bool {
 		(a.SellingPrice == nil || *a.SellingPrice == *b.SellingPrice)
 }
 
-// sameTags reports whether a and b hold the same tags, ignoring ASCII case
-// and order.
+// sameTags reports whether a and b hold the same tags, spelled the same way,
+// in any order.
 func sameTags(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	a, b = slices.Clone(a), slices.Clone(b)
-	slices.SortFunc(a, compareFold)
-	slices.SortFunc(b, compareFold)
-	return slices.EqualFunc(a, b, func(x, y string) bool { return compareFold(x, y) == 0 })
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
 
 // applyPatch returns cur with p applied and checked. Bad fields come back

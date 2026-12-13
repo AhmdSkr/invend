@@ -123,8 +123,8 @@ func TestAWriteThatChangesNothingWritesNothing(t *testing.T) {
 		{"the same values", func(s *Items, it Item) (Item, error) {
 			return s.Patch(t.Context(), actor, it.ID, Patch{Name: Set(it.Name), Description: Set(it.Description), SellingPrice: Set("1.00")}, it.Version)
 		}, nil},
-		{"the same tags in another case and order", func(s *Items, it Item) (Item, error) {
-			return s.Patch(t.Context(), actor, it.ID, Patch{Tags: Set([]string{"B", "A"})}, it.Version)
+		{"the same tags in another order", func(s *Items, it Item) (Item, error) {
+			return s.Patch(t.Context(), actor, it.ID, Patch{Tags: Set([]string{"b", "a"})}, it.Version)
 		}, nil},
 		{"a stale empty patch", func(s *Items, it Item) (Item, error) {
 			return s.Patch(t.Context(), actor, it.ID, Patch{}, it.Version-1)

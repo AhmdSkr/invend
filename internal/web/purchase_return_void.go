@@ -93,6 +93,7 @@ func (s *site) refusePurchaseReturnVoid(w http.ResponseWriter, r *http.Request, 
 	for _, sr := range stockRefusals(err) {
 		why = append(why, named.stockReason(sr)...)
 	}
+	why = append(why, named.noAverageReasons(noAverageRefusals(err))...)
 	if len(why) == 0 {
 		s.fail(w, r, err)
 		return

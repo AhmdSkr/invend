@@ -509,3 +509,51 @@ func TestGetReadsTheItemAndItsTagsInOneStatement(t *testing.T) {
 		})
 	}
 }
+
+func TestPatchOfTagsComparesThemExactly(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		from, to    []string
+		wantVersion bool
+		wantTags    []string
+	}{
+		{"a change of case only is stored", []string{"red"}, []string{"Red"}, true, []string{"Red"}},
+		{"the same tags in another order are no change", []string{"a", "b"}, []string{"b", "a"}, false,
+			[]string{"a", "b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewItems(openDB(t))
+			item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit", Tags: tt.from})
+			got, err := s.Patch(t.Context(), actor, item.ID, Patch{Tags: Set(tt.to)}, item.Version)
+			if err != nil {
+				t.Fatalf("Patch: %v", err)
+			}
+			if rose := got.Version == item.Version+1; rose != tt.wantVersion {
+				t.Errorf("Version = %d from %d, want raised = %v", got.Version, item.Version, tt.wantVersion)
+			}
+			if !slices.Equal(got.Tags, tt.wantTags) {
+				t.Errorf("Tags = %#v, want %#v", got.Tags, tt.wantTags)
+			}
+			wantItem(t, s, got)
+			if !tt.wantVersion {
+				return
+			}
+			versions, _ := mustVersions(t, s, item.ID, 0, 10)
+			if len(versions) != 2 || !slices.Equal(versions[1].Item.Tags, tt.from) {
+				t.Errorf("versions = %+v, want the old spelling %#v kept", versions, tt.from)
+			}
+		})
+	}
+}
+
+func TestPatchRefusesTagsThatDifferOnlyInCase(t *testing.T) {
+	t.Parallel()
+	s := NewItems(openDB(t))
+	item := mustCreate(t, s, NewItem{SKU: "KIT-1", Name: "Kit", Tags: []string{"x"}})
+	_, err := s.Patch(t.Context(), actor, item.ID, Patch{Tags: Set([]string{"red", "Red"})}, item.Version)
+	wantFields(t, err, FieldTags)
+	wantItem(t, s, item)
+}

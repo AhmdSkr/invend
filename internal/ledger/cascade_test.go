@@ -466,6 +466,14 @@ func TestPlanCascadeNamesTheRowThatPassesALimit(t *testing.T) {
 			},
 			limit: LimitQuantity, cause: costing.ErrQuantityLimit, at: 3,
 		},
+		{
+			name: "a stocktake gain at the average whose cost does not fit in a number",
+			rows: []timelineRow{
+				{Kind: kindPurchase, DocumentID: 1, LineNo: 1, At: 1, Quantity: 1, UnitCost: 1_000_000_000_000},
+				{Kind: kindStocktake, DocumentID: 1, LineNo: 1, At: 2, Quantity: 99_999_000, Up: true},
+			},
+			limit: LimitValue, cause: costing.ErrValueLimit, at: 1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

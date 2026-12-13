@@ -313,3 +313,39 @@ func TestTriggerRefusalsAreRecognised(t *testing.T) {
 		t.Errorf("a taken sku: %v, want a refusal that is not a trigger's", err)
 	}
 }
+
+func TestSetCodeIsRefusedOnceOnlyAnItemsHistoryHoldsAPrice(t *testing.T) {
+	d := openDB(t)
+	c := NewCurrency(d)
+	usd := mustSetCode(t, c, "USD", 0)
+	storePrice(t, d)
+	if _, err := d.ExecContext(t.Context(), "UPDATE items SET selling_price = NULL WHERE sku = 'KIT-1'"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.SetCode(t.Context(), actor, "JPY", usd.Version); !errors.Is(err, ErrPricesStored) {
+		t.Errorf("SetCode = %v, want ErrPricesStored", err)
+	}
+	locked := usd
+	locked.InUse = true
+	wantStored(t, c, locked)
+}
+
+func TestSetCodeIsAllowedWhenNoItemEverHadAPrice(t *testing.T) {
+	d := openDB(t)
+	c := NewCurrency(d)
+	usd := mustSetCode(t, c, "USD", 0)
+	_, err := d.ExecContext(t.Context(),
+		"INSERT INTO items (sku, name, created_at, updated_at) VALUES ('KIT-1', 'Kit', 0, 0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(t.Context(), "UPDATE items SET name = 'Kit two' WHERE sku = 'KIT-1'"); err != nil {
+		t.Fatal(err)
+	}
+
+	jpy := mustSetCode(t, c, "JPY", usd.Version)
+	if jpy.Currency.Code != "JPY" || jpy.InUse {
+		t.Errorf("SetCode = %+v, want JPY not in use", jpy)
+	}
+}

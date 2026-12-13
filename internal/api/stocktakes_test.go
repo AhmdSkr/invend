@@ -453,6 +453,10 @@ func TestCreateStocktakeRepliesToARepeatedIdempotencyKey(t *testing.T) {
 			readProblem(t, s.postStocktake(s.secret, body, key), http.StatusBadRequest)
 		}
 	})
+	t.Run("a bad key before a missing number", func(t *testing.T) {
+		missing := fmt.Sprintf(`{"note":"x","lines":[{"item_id":%d,"counted":1}]}`, s.a.ID)
+		readProblem(t, s.postStocktake(s.secret, missing, "a b"), http.StatusBadRequest)
+	})
 }
 
 func TestGetStocktakeAnswers404ForAnythingUnknown(t *testing.T) {
@@ -670,6 +674,7 @@ func TestPutStocktakeAnswersTheFirstCheckThatFails(t *testing.T) {
 	good := oneStocktakeLine(s.a, 0, 4, "5.00", "x")
 	bad := oneStocktakeLine(s.a, 0, -1, "", "x")
 	live := stocktakePath(stocktake.ID)
+	missing := fmt.Sprintf(`{"note":"x","lines":[{"item_id":%d,"counted":1}]}`, s.a.ID)
 
 	tests := []struct {
 		name    string
@@ -678,6 +683,9 @@ func TestPutStocktakeAnswersTheFirstCheckThatFails(t *testing.T) {
 		ifMatch string
 		want    int
 	}{
+		{"an unknown stocktake before a missing number", stocktakePath(99), missing, `"1"`, http.StatusNotFound},
+		{"a stale ETag before a missing number", live, missing, `"9"`, http.StatusPreconditionFailed},
+		{"a voided stocktake before a missing number", stocktakePath(voided.ID), missing, `"2"`, http.StatusConflict},
 		{"no If-Match before a bad body", stocktakePath(99), "{", "", http.StatusPreconditionRequired},
 		{"If-Match * is no If-Match", live, good, "*", http.StatusPreconditionRequired},
 		{"a bad body before an unknown stocktake", stocktakePath(99), "{", `"1"`, http.StatusBadRequest},
@@ -796,7 +804,7 @@ func TestPutStocktakeNamesUnitsWithNothingToValueThemAt(t *testing.T) {
 	got := readLineErrors(t, rec, "Some lines can't be changed; errors says which and why.")
 	want := []string{fmt.Sprintf(
 		"/lines: Item %d (A-1) has no stock to value the units found at stocktake %d line 1 on %s; "+
-			"type a unit cost for them.", s.a.ID, second.ID, day)}
+			"give that stocktake a unit cost, or leave stock before it.", s.a.ID, second.ID, day)}
 	if !slices.Equal(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
 	}

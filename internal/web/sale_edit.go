@@ -161,8 +161,9 @@ func (s *site) refuseSaleEdit(w http.ResponseWriter, r *http.Request, p saleForm
 	}
 	refused := ledger.LineErrors(err)
 	stock := stockRefusals(err)
+	noAverage := noAverageRefusals(err)
 	isOutside := slices.ContainsFunc(refused, func(l ledger.LineError) bool { return l.LineIndex() < 0 })
-	if len(stock) == 0 && !isOutside {
+	if len(stock) == 0 && len(noAverage) == 0 && !isOutside {
 		s.refuseSale(w, r, p, err)
 		return
 	}
@@ -192,6 +193,7 @@ func (s *site) refuseSaleEdit(w http.ResponseWriter, r *http.Request, p saleForm
 		}
 		outside = append(outside, named.stockReason(sr)...)
 	}
+	outside = append(outside, named.noAverageReasons(noAverage)...)
 	text := saleNotSaved
 	if isMarked {
 		text = saleRefused

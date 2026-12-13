@@ -111,6 +111,9 @@ func (a *api) createRefund(w http.ResponseWriter, r *http.Request) error {
 		Note:   in.Note,
 		Lines:  newRefundLines(in.Lines),
 	})
+	if errors.Is(err, ledger.ErrNoSale) {
+		return unknownDocument("sale_id", "there is no such sale")
+	}
 	if err != nil {
 		return a.refundChangeProblem(r.Context(), err)
 	}
@@ -394,6 +397,16 @@ func newRefundBody(f ledger.Refund, cur *currency.Currency) (refundBody, error) 
 		return refundBody{}, err
 	}
 	return body, nil
+}
+
+// unknownDocument answers a create that names a document that doesn't exist
+// as a 422 at the field that names it.
+func unknownDocument(field, reason string) *problem.Problem {
+	return &problem.Problem{
+		Status: http.StatusUnprocessableEntity,
+		Detail: "Some fields hold values that can't be stored; errors says which and why.",
+		Fields: []problem.Field{{Pointer: "/" + field, Detail: reason}},
+	}
 }
 
 // refundProblem answers the ledger's refusals, each with a fixed sentence

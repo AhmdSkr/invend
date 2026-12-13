@@ -387,6 +387,30 @@ func TestCreateStocktakeRefusesAStockLimitNamingTheItem(t *testing.T) {
 	}
 }
 
+func TestCreateStocktakeRefusesAnAtAverageGainWhoseCostDoesNotFitANumber(t *testing.T) {
+	t.Parallel()
+	d, _, _, s := openStocktakeStore(t)
+	// 99,999,000 more units at 1e15 / 1000 each would cost about 1e20.
+	stock(t, d, 1, costing.Stock{Quantity: 1000, Value: 1_000_000_000_000_000})
+	before := stocktakeWrites(t, d)
+
+	_, _, err := s.Create(t.Context(), actor, "k", NewStocktake{Note: "x", Lines: []NewStocktakeLine{tally(1, 1000, 100_000_000, "")}})
+	if !errors.Is(err, ErrStockLimit) || !errors.Is(err, costing.ErrValueLimit) {
+		t.Fatalf("error = %v, want ErrStockLimit and a value limit", err)
+	}
+	lineErrs := LineErrors(err)
+	if len(lineErrs) != 1 {
+		t.Fatalf("%d line errors in %v, want 1", len(lineErrs), err)
+	}
+	got, ok := lineErrs[0].(*LimitError)
+	if !ok || got.Line != 0 || got.ItemID != 1 || got.SKU != "A" || got.Limit != LimitValue {
+		t.Errorf("line error = %#v, want the value limit of item 1 on line 0", lineErrs[0])
+	}
+	if got := stocktakeWrites(t, d); got != before {
+		t.Errorf("writes = %+v, want %+v: nothing", got, before)
+	}
+}
+
 func TestCreateStocktakeWithNoCurrencyIsRefusedWithAPlainReason(t *testing.T) {
 	t.Parallel()
 	d := openDB(t)

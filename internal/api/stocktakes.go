@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -96,12 +97,12 @@ func (a *api) createStocktake(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &in); err != nil {
 		return err
 	}
-	if p := in.missingNumbers(); p != nil {
-		return p
-	}
 	key, err := idempotencyKey(r)
 	if err != nil {
 		return err
+	}
+	if p := in.missingNumbers(); p != nil {
+		return p
 	}
 	stocktake, replayed, err := a.o.Stocktakes.Create(r.Context(), a.actorOf(r), key, in.newStocktake())
 	if err != nil {
@@ -129,12 +130,24 @@ func (a *api) putStocktake(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &in); err != nil {
 		return err
 	}
-	if p := in.missingNumbers(); p != nil {
-		return p
-	}
 	id, ok := itemID(r)
 	if !ok {
 		return errNotFound
+	}
+	if p := in.missingNumbers(); p != nil {
+		// The store can't take a number that is missing, so the checks that
+		// come before the values are made here, on the stocktake as it is.
+		current, err := a.o.Stocktakes.Get(r.Context(), id)
+		if err != nil {
+			return stocktakeProblem(err)
+		}
+		if current.Version != version {
+			return errStocktakeStale
+		}
+		if !current.VoidedAt.IsZero() {
+			return errStocktakeVoided
+		}
+		return p
 	}
 	stocktake, err := a.o.Stocktakes.Edit(r.Context(), a.actorOf(r), id, ledger.StocktakeEdit{
 		Version: version,
@@ -470,6 +483,11 @@ func (a *api) stocktakeChangeProblem(ctx context.Context, err error, id int64, l
 			indexOf[l.ItemID] = i
 		}
 	}
+	// Units found with no stock are named below, at the line's unit cost.
+	refusals = slices.DeleteFunc(refusals, func(r error) bool {
+		_, ok := r.(*ledger.NoAverageError)
+		return ok
+	})
 	fields, err := a.changeFields(ctx, refusals, indexOf)
 	if err != nil {
 		return err
@@ -492,6 +510,14 @@ func (a *api) stocktakeChangeProblem(ctx context.Context, err error, id int64, l
 	return &problem.Problem{Status: http.StatusConflict, Detail: stocktakeChangeDetail, Fields: fields}
 }
 
+// noAverageReason says why e is refused: the item and the date and time of the
+// stocktake line, in UTC.
+func noAverageReason(sku string, e *ledger.NoAverageError) string {
+	return fmt.Sprintf(
+		"Item %d (%s) has no stock to value the units found at stocktake %d line %d on %s; give that stocktake a unit cost, or leave stock before it.",
+		e.ItemID, sku, e.DocumentID, e.LineNo, e.At.UTC().Format(time.RFC3339))
+}
+
 // noAverageField names units found with no stock before them to value them
 // at: the item and the date and time of the stocktake line, in UTC. It points
 // at the unit cost of the request's line of the item when the line is of the
@@ -506,9 +532,7 @@ func (a *api) noAverageField(
 	if err != nil {
 		return problem.Field{}, fmt.Errorf("read item %d of a missing average: %w", e.ItemID, err)
 	}
-	reason := fmt.Sprintf(
-		"Item %d (%s) has no stock to value the units found at stocktake %d line %d on %s; type a unit cost for them.",
-		e.ItemID, item.SKU, e.DocumentID, e.LineNo, e.At.UTC().Format(time.RFC3339))
+	reason := noAverageReason(item.SKU, e)
 	index := requestIndex(indexOf, e.ItemID)
 	if e.DocumentID != id || index < 0 {
 		return problem.Field{Pointer: "/lines", Detail: reason}, nil

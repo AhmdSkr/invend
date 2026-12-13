@@ -150,7 +150,7 @@ func (items purchaseItems) noAverageReasons(refusals []*ledger.NoAverageError) [
 		parts = append(parts,
 			messagePart{Text: " " + items.label(e.ItemID, "") + " has no stock at "},
 			messagePart{At: e.At},
-			messagePart{Text: " to value the units a stocktake found; give that stocktake a cost."},
+			messagePart{Text: " to value the units a stocktake found; give that stocktake a cost, or leave stock before it."},
 		)
 	}
 	return parts

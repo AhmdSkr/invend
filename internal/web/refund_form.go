@@ -141,9 +141,12 @@ func (p refundFormPage) IsNew() bool { return p.RefundID == 0 }
 func (p refundFormPage) RefundPath() string   { return refundPath(p.SaleID, p.RefundID) }
 func (p refundFormPage) RefundNumber() string { return refundNumber(p.RefundID) }
 
-// NamesTime says a toast or a line's reason names a time, for local-time.js
+// NamesTime says the heading, a toast or a line's reason names a time, for local-time.js
 // to show in the viewer's own zone.
 func (p refundFormPage) NamesTime() bool {
+	if !p.SaleAt.IsZero() || !p.MadeAt.IsZero() {
+		return true
+	}
 	inToast := slices.ContainsFunc(p.Toasts, func(t toast) bool { return namesTime(t.Parts) })
 	return inToast || slices.ContainsFunc(p.Lines, func(l refundFormLine) bool { return namesTime(l.Reason) })
 }
@@ -502,6 +505,7 @@ func (s *site) refuseRefund(w http.ResponseWriter, r *http.Request, f refundRefu
 		}
 		outside = append(outside, named.stockReason(sr)...)
 	}
+	outside = append(outside, named.noAverageReasons(noAverageRefusals(err))...)
 	isRefused := isInvalid || isMarked || len(outside) > 0
 	if !isRefused {
 		s.fail(w, r, err)

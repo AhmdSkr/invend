@@ -232,7 +232,7 @@ func wasteLinesAsSale(lines []WasteLine) []SaleLine {
 // leave it, as planSaleItems does for a sale. It returns the plans without
 // the waste's own lines, and what each of its changed or added lines would
 // cost, by line number. Every item whose stock would go below zero or over a
-// limit is refused, with a *ShortfallError or a *TimelineLimitError, joined.
+// limit is refused, with a *ShortfallError, a *TimelineLimitError or a *NoAverageError, joined.
 func planWasteItems(
 	ctx context.Context, tx *sql.Tx, waste Waste, firstNew int, changed, added, removed []saleLineEdit,
 ) ([]cascadePlan, map[int]int64, error) {
@@ -277,10 +277,8 @@ func planWasteChanges(
 			return none, map[int]int64{}, fmt.Errorf("patch timeline of item %d: %w", itemID, err)
 		}
 		p, err := planCascade(itemID, patched)
-		_, isShort := errors.AsType[*ShortfallError](err)
-		_, isLimit := errors.AsType[*TimelineLimitError](err)
 		switch {
-		case isShort || isLimit:
+		case isPlanRefusal(err):
 			refusals = append(refusals, err)
 			continue
 		case err != nil:
