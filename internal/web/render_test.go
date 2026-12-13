@@ -1112,7 +1112,7 @@ var pageScripts = map[string][]string{
 	"user-tokens":          {"htmx.min.js", "local-time.js", "dialog-commands.js"},
 	"currency":             {"htmx.min.js"},
 	"items":                {"htmx.min.js", "combobox.js"},
-	"item":                 {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js"},
+	"item":                 {"htmx.min.js", "local-time.js", "time-zone.js", "dialog-commands.js", "file-limit.js"},
 	"item-form":            {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
 	"audit":                {"htmx.min.js", "local-time.js", "feed.js"},
 	"audit-effects":        {"htmx.min.js", "local-time.js", "feed.js"},
@@ -1148,8 +1148,8 @@ var sampleScripts = map[string][]string{
 	"users with a new key":          {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
 	"currency":                      {"htmx.min.js", "toast-close.js"},
 	"items":                         {"htmx.min.js", "combobox.js", "toast-close.js"},
-	"item":                          {"htmx.min.js", "local-time.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
-	"item archived":                 {"htmx.min.js", "local-time.js", "dialog-commands.js"},
+	"item":                          {"htmx.min.js", "local-time.js", "time-zone.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
+	"item archived":                 {"htmx.min.js", "local-time.js", "time-zone.js", "dialog-commands.js"},
 	"new item":                      {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
 	"edit item":                     {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
 	"audit filtered to nothing":     {"htmx.min.js", "local-time.js", "feed.js", "toast-close.js"},
@@ -1601,6 +1601,7 @@ var staticRef = regexp.MustCompile(`(?:href|src)="(/static/[^"]+)"`)
 
 func TestPageAssetsResolve(t *testing.T) {
 	t.Parallel()
+	routes := newRoutes(t, nil, healthy, discard)
 	for _, tt := range samplePages {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -1609,7 +1610,9 @@ func TestPageAssetsResolve(t *testing.T) {
 				t.Fatal("page links no static files")
 			}
 			for _, ref := range refs {
-				if rec := serveStatic(t, ref[1], ""); rec.Code != http.StatusOK {
+				rec := httptest.NewRecorder()
+				routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ref[1], nil))
+				if rec.Code != http.StatusOK {
 					t.Errorf("GET %s = %d, want 200", ref[1], rec.Code)
 				}
 			}

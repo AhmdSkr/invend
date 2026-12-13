@@ -344,6 +344,12 @@ func TestListItemLedgerShowsWasteAsAnOutgoingRowWithNoCost(t *testing.T) {
 	if rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger?view=corrected"); len(rows) != 1 || voided.VoidedAt.IsZero() {
 		t.Errorf("corrected rows = %v, want the waste gone once voided", rows)
 	}
+	if rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger"); len(rows) != 1 {
+		t.Errorf("rows without a view = %v, want the corrected ones", rows)
+	}
+	if rows, _ := s.ledgerRows(itemPath(s.a.ID) + "/ledger?view=recorded"); len(rows) != 3 {
+		t.Errorf("recorded rows = %v, want the waste, its undoing and the purchase", rows)
+	}
 }
 
 func TestListItemLedgerShowsStocktakeRowsWithNoCost(t *testing.T) {

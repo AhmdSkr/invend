@@ -485,8 +485,9 @@ func withChoice(choices []string, current string) []string {
 }
 
 // itemPage shows one item and the changes that can be made to it, with what
-// it has on hand and a page of its stock movements. NeedsCurrency and Toasts
-// are as on itemsPage. IsFragment says htmx asked for the movements alone.
+// it has on hand, its history's figures and a page of its stock movements.
+// Views are the links that choose the view. NeedsCurrency and Toasts are as on
+// itemsPage. IsFragment says htmx asked for the movements alone.
 type itemPage struct {
 	viewer
 	prices
@@ -494,6 +495,8 @@ type itemPage struct {
 	Stock         ledger.ItemStockInfo
 	Movements     []movementRow
 	View          ledger.View
+	Views         []choiceLink
+	Figures       itemFigures
 	Pager         pager
 	NeedsCurrency bool
 	Toasts        []toast

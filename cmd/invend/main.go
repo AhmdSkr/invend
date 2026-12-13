@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // so time zone names resolve on a system without the database
 
 	"github.com/AhmdSkr/invend/internal/api"
 	"github.com/AhmdSkr/invend/internal/audit"

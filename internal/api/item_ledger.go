@@ -67,7 +67,7 @@ func (a *api) getItemStock(w http.ResponseWriter, r *http.Request) error {
 }
 
 // listItemLedger pages through an item's ledger rows, newest first, from the
-// recorded view or, with view=corrected, the corrected one. The request is
+// corrected view or, with view=recorded, the recorded one. The request is
 // checked before anything is read. The store has no error for an item it
 // doesn't know, so an empty first page is the one case that asks whether the
 // item exists.
@@ -132,7 +132,7 @@ func (a *api) listItemLedger(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, page[ledgerRowBody]{Items: bodies, Next: kept.Next})
 }
 
-// readView reads view from r's query: recorded when it is left out, and a 400
+// readView reads view from r's query: corrected when it is left out, and a 400
 // problem for anything but recorded or corrected given once.
 func readView(r *http.Request) (ledger.View, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -141,7 +141,7 @@ func readView(r *http.Request) (ledger.View, error) {
 	}
 	values, ok := q["view"]
 	if !ok {
-		return ledger.Recorded, nil
+		return ledger.Corrected, nil
 	}
 	switch {
 	case len(values) != 1:

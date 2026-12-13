@@ -88,24 +88,24 @@ func (s *site) listItems(w http.ResponseWriter, r *http.Request) {
 // viewParam is the query parameter that picks the view of an item's ledger.
 const viewParam = "view"
 
-// ledgerView is the view of the ledger r asks for: corrected when it says
-// view=corrected, else recorded, as an unreadable page is the first.
+// ledgerView is the view of the ledger r asks for: recorded when it says
+// view=recorded, else corrected, as an unreadable page is the first.
 func ledgerView(r *http.Request) ledger.View {
-	if r.URL.Query().Get(viewParam) == "corrected" {
-		return ledger.Corrected
+	if r.URL.Query().Get(viewParam) == "recorded" {
+		return ledger.Recorded
 	}
-	return ledger.Recorded
+	return ledger.Corrected
 }
 
 // IsCorrected says the ledger shows stock as corrected rather than as
 // recorded.
 func (p itemPage) IsCorrected() bool { return p.View == ledger.Corrected }
 
-// showItem shows one item, with its stock and a page of its stock movements,
-// in the view the query picks, and why a change to it was refused in a
-// toast when one waits to be shown.
+// showItem shows one item, with its stock, its totals and figures over time
+// and a page of its stock movements, in the view the query picks, and why a
+// change to it was refused in a toast when one waits to be shown.
 // htmx turning the movements' pages gets the movements alone, which reads
-// neither the stock nor the waiting toast.
+// neither the stock, the figures nor the waiting toast.
 func (s *site) showItem(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, ok := s.itemID(w, r)
@@ -126,7 +126,13 @@ func (s *site) showItem(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	p.Figures = figureControls(r)
+	p.Views = viewLinks(r, ledgerAnchor)
 	if !p.IsFragment {
+		if err := s.readFigures(r, id, &p); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		if p.Stock, err = s.purchases.ItemStock(ctx, id); err != nil {
 			s.fail(w, r, err)
 			return

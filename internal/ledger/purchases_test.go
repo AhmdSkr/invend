@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -18,9 +19,38 @@ import (
 	"github.com/AhmdSkr/invend/internal/idempotency"
 )
 
+// migrated is the bytes of a new, migrated database, built once: migrating one
+// for every test is most of what the tests cost under the race detector.
+var migrated = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "invend-template-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "invend.db")
+	d, err := db.Open(context.Background(), path)
+	if err != nil {
+		return nil, err
+	}
+	// Closing folds the write-ahead log into the file, so it is the whole database.
+	if err := d.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+// openDB opens a copy of the migrated database that belongs to t alone.
 func openDB(t *testing.T) *db.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
+	template, err := migrated()
+	if err != nil {
+		t.Fatalf("build the template database: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "invend.db")
+	if err := os.WriteFile(path, template, 0o600); err != nil {
+		t.Fatalf("copy the template database: %v", err)
+	}
+	d, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

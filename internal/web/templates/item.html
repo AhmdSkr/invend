@@ -1,7 +1,7 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "bar-title"}}Items{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if not .Item.IsArchived}}<script src="{{asset "file-limit.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "time-zone.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if not .Item.IsArchived}}<script src="{{asset "file-limit.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* One item: every field, its image, and the changes that can be made to
      it. Archive, unarchive, uploading an image and removing it each open a
@@ -175,18 +175,108 @@
   </div>
 </div>
 
+{{/* The lifetime totals, the same in both views. */}}
+<section class="card bg-base-100 border border-base-300 shadow-sm mb-6" aria-label="Lifetime totals">
+  <div class="p-4 border-b border-base-300">
+    <h3 class="text-lg font-semibold">Lifetime totals</h3>
+  </div>
+  <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Total figures">
+    <table class="table table-sm">
+      <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+        <tr><th>Total</th><th class="text-right">Units</th><th class="text-right">Money{{with $.CurrencyCode}} ({{.}}){{end}}</th></tr>
+      </thead>
+      <tbody>
+        {{range $.Figures.Totals}}
+        <tr class="row-hover">
+          <th class="font-medium">{{.Name}}</th>
+          <td class="text-right tabular-nums">{{if .Units}}{{.Units}}{{template "unit" $.Item.Unit}}{{end}}</td>
+          <td class="text-right tabular-nums">{{template "price" .Money}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{{/* The figures over time, newest first. Each table scrolls in a box of its
+     own, so the movements below stay in reach. time-zone.js reads the zone
+     they are dated in. */}}
+<section id="figures" class="card bg-base-100 border border-base-300 shadow-sm mb-6 scroll-mt-20" aria-label="Figures over time" data-time-zone="{{$.Figures.Zone}}">
+  <div class="p-4 border-b border-base-300 flex flex-col gap-3">
+    <div>
+      <h3 class="text-lg font-semibold">Figures over time</h3>
+      <p class="text-sm opacity-60">Quantity and value are shown as {{$.Figures.View}}; prices and costs are always corrected. Newest first.{{if $.Figures.IsGrouped}} Periods are counted in {{$.Figures.Zone}}.{{end}}</p>
+    </div>
+    {{template "figure-controls" $}}
+    {{with $.Figures.Coarsened}}<p class="text-sm">Grouped by {{.Used}}, as grouping by {{.Chosen}} would give more than 500 points.</p>{{end}}
+  </div>
+  {{if or $.Figures.Stock $.Figures.Prices}}
+  <h4 class="px-4 pt-4 pb-2 font-semibold">Stock</h4>
+  <div class="max-h-96 overflow-auto" tabindex="0" role="region" aria-label="Stock figures">
+    <table class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
+      <thead class="text-xs uppercase tracking-wide">
+        <tr>
+          <th>Date</th>
+          <th class="text-right">Quantity</th>
+          <th class="text-right">Value{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          {{if $.Figures.IsGrouped}}<th class="text-right">Changes</th>{{end}}
+        </tr>
+      </thead>
+      <tbody>
+        {{range $.Figures.Stock}}
+        <tr class="row-hover">
+          <td>{{template "figure-date" .Date}}{{if .Unfinished}} <span class="text-base-content/60">so far</span>{{end}}</td>
+          <td class="text-right tabular-nums">{{.Quantity}}{{template "unit" $.Item.Unit}}</td>
+          <td class="text-right tabular-nums">{{template "price" .Value}}</td>
+          {{if $.Figures.IsGrouped}}<td class="text-right tabular-nums">{{.Changes}}</td>{{end}}
+        </tr>
+        {{else}}
+        <tr><td colspan="{{if $.Figures.IsGrouped}}4{{else}}3{{end}}" class="text-center text-base-content/60">No stock figures.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <h4 class="px-4 pt-4 pb-2 font-semibold border-t border-base-300">Price and cost per unit</h4>
+  <div class="max-h-96 overflow-auto" tabindex="0" role="region" aria-label="Price figures">
+    <table class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
+      <thead class="text-xs uppercase tracking-wide">
+        <tr>
+          <th>Date</th>
+          <th class="text-right">Sale price{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          <th class="text-right">Purchase cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          <th class="text-right">Average cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $.Figures.Prices}}
+        <tr class="row-hover">
+          <td>{{template "figure-date" .Date}}{{if .Unfinished}} <span class="text-base-content/60">so far</span>{{end}}</td>
+          <td class="text-right tabular-nums">{{template "price" .SalePrice}}</td>
+          <td class="text-right tabular-nums">{{template "price" .PurchaseCost}}</td>
+          <td class="text-right tabular-nums">{{template "price" .AverageCost}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="4" class="text-center text-base-content/60">No price figures.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="text-center text-base-content/60 py-12 px-4">Nothing to chart yet.</p>
+  {{end}}
+</section>
+
 {{/* The item's stock movements, newest first, as recorded or as
-     corrected. The switch is two plain links, so the view is in the address
+     corrected. The switch is plain links, so the view is in the address
      and the pager keeps it. */}}
-<section class="card bg-base-100 border border-base-300 shadow-sm" aria-label="Stock movements">
+<section id="ledger" class="card bg-base-100 border border-base-300 shadow-sm scroll-mt-20" aria-label="Stock movements">
   <div class="p-4 border-b border-base-300 flex justify-between items-start flex-wrap gap-3">
     <div class="min-w-0 flex-1 basis-64">
       <h3 class="text-lg font-semibold">Stock movements</h3>
       <p class="text-sm opacity-60">Recorded shows every change as it was entered, in the order entered; corrected shows each document's current lines at its date. Newest first; times show in your own time zone.</p>
     </div>
     <nav class="join shrink-0" aria-label="Ledger view">
-      <a href="/items/{{.ID}}" class="btn btn-sm join-item{{if not $.IsCorrected}} btn-primary{{end}}"{{if not $.IsCorrected}} aria-current="page"{{end}}>Recorded</a>
-      <a href="/items/{{.ID}}?view=corrected" class="btn btn-sm join-item{{if $.IsCorrected}} btn-primary{{end}}"{{if $.IsCorrected}} aria-current="page"{{end}}>Corrected</a>
+      {{range $.Views}}{{template "choice-link" .}}{{end}}
     </nav>
   </div>
   <div id="table-ledger" class="scroll-mt-20">{{template "table-ledger" $}}</div>
@@ -225,7 +315,32 @@
   </table>
   </div>
 {{template "pager" .Pager}}
+{{/* A page turn changes the address the figures' switches must keep. */}}
+{{if .IsFragment}}{{template "figure-controls" .}}{{end}}
 {{end}}
+
+{{/* figure-controls picks the figures' range, grouping and view, by plain
+     links. It sits above the movements, and comes with their fragment out of
+     band. */}}
+{{define "figure-controls"}}<div id="figure-controls" class="flex flex-wrap gap-x-6 gap-y-3"{{if .IsFragment}} hx-swap-oob="true"{{end}}>
+  <div class="flex flex-col gap-1">
+    <span class="text-xs uppercase font-semibold tracking-wide opacity-60">Range</span>
+    <nav class="join" aria-label="Range">{{range .Figures.Ranges}}{{template "choice-link" .}}{{end}}</nav>
+  </div>
+  <div class="flex flex-col gap-1">
+    <span class="text-xs uppercase font-semibold tracking-wide opacity-60">Group by</span>
+    <nav class="join max-[22.5rem]:[&>*]:px-1" aria-label="Group by">{{range .Figures.Groups}}{{template "choice-link" .}}{{end}}</nav>
+  </div>
+  <div class="flex flex-col gap-1">
+    <span class="text-xs uppercase font-semibold tracking-wide opacity-60">View</span>
+    <nav class="join" aria-label="View">{{range .Figures.Views}}{{template "choice-link" .}}{{end}}</nav>
+  </div>
+</div>{{end}}
+
+{{define "choice-link"}}<a href="{{.URL}}" class="btn btn-sm join-item{{if .Current}} btn-primary{{end}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+
+{{/* figure-date is a moment for local-time.js, or a period's plain date. */}}
+{{define "figure-date"}}{{if .At.IsZero}}{{.Text}}{{else}}<time datetime="{{rfc3339 .At}}">{{.Text}}</time>{{end}}{{end}}
 
 {{/* item-badge shows a category or a tag, wrapping when long. */}}
 {{define "item-badge"}}<span class="badge badge-soft badge-neutral h-auto max-w-full py-1 whitespace-normal break-words text-left">{{.}}</span>{{end}}

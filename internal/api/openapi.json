@@ -3671,14 +3671,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "`recorded` (the default) or `corrected`. Anything else gets 400.",
+            "description": "`corrected` (the default) or `recorded`. Anything else gets 400.",
             "schema": {
               "type": "string",
               "enum": [
                 "recorded",
                 "corrected"
               ],
-              "default": "recorded"
+              "default": "corrected"
             }
           }
         ],
@@ -3695,6 +3695,133 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/series": {
+      "get": {
+        "operationId": "getItemSeries",
+        "summary": "An item's chart figures",
+        "description": "The item's stock and price figures, oldest first, not paged. A series has at most 500 points: where `group` would give more, the next coarser grouping that doesn't is used, and the answer's `group` says which. Prices and costs are always the corrected ones, whatever the view. An item with no rows has empty lists. An unknown item gets 404, a value the route doesn't know 400, and an archived item is read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "description": "How far back the series reaches. It ends now, or at the item's newest document when that is dated later. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "1y",
+                "all"
+              ],
+              "default": "90d"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "What one point stands for: each change, or a day, a week from Monday, a month or a year. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "each",
+                "day",
+                "week",
+                "month",
+                "year"
+              ],
+              "default": "each"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "The view the stock points follow. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "corrected",
+                "recorded"
+              ],
+              "default": "corrected"
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "description": "An IANA time zone name, whose days, weeks, months and years the periods are. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "default": "UTC"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item's series.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemSeries"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/items/{id}/totals": {
+      "get": {
+        "operationId": "getItemTotals",
+        "summary": "An item's totals",
+        "description": "The item's figures over its whole life, the same in both views. Voided documents and removed lines count nowhere. An item with no rows has zeros. An unknown item gets 404 and an archived one is read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/itemID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item's totals.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemTotals"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -7184,6 +7311,165 @@
           "next": {
             "type": "string",
             "description": "The path and query of the next page. Absent on the last page."
+          }
+        }
+      },
+      "ItemSeries": {
+        "type": "object",
+        "required": [
+          "group",
+          "stock",
+          "prices"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "enum": [
+              "each",
+              "day",
+              "week",
+              "month",
+              "year"
+            ],
+            "description": "The grouping used."
+          },
+          "stock": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockPoint"
+            }
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PricePoint"
+            }
+          }
+        }
+      },
+      "StockPoint": {
+        "type": "object",
+        "required": [
+          "at",
+          "quantity",
+          "value"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the point is: the change's time, the start of the range, or the start of the period in `tz`."
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Units held then, or at the end of the period."
+          },
+          "value": {
+            "type": "string",
+            "description": "Their cost, a decimal string in the stored currency."
+          },
+          "changes": {
+            "type": "integer",
+            "description": "How many documents have rows in the period. Present only when grouped by a period."
+          },
+          "unfinished": {
+            "type": "boolean",
+            "description": "Whether the period has not ended. Present only when grouped by a period."
+          }
+        }
+      },
+      "PricePoint": {
+        "type": "object",
+        "required": [
+          "at",
+          "sale_price",
+          "purchase_cost",
+          "average_cost"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the point is: the change's time, the start of the range, or the start of the period in `tz`."
+          },
+          "sale_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit price sold at, or the period's average weighted by units sold less refunded, a decimal string, or null when there is none."
+          },
+          "purchase_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit cost bought at, or the period's average weighted by units bought less returned, a decimal string, or null when there is none."
+          },
+          "average_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The average cost of the units held, a decimal string, or null while there are none."
+          }
+        }
+      },
+      "TotalsAmount": {
+        "type": "object",
+        "required": [
+          "units",
+          "money"
+        ],
+        "properties": {
+          "units": {
+            "type": "integer"
+          },
+          "money": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          }
+        }
+      },
+      "ItemTotals": {
+        "type": "object",
+        "description": "The money of `bought`, `returned` and `wasted` is cost, that of `sold` and `refunded` is price. `stocktake` is the net of what stocktakes found, negative when they took out more than they put in.",
+        "required": [
+          "bought",
+          "returned",
+          "sold",
+          "refunded",
+          "cost_of_goods_sold",
+          "wasted",
+          "stocktake",
+          "gross_profit"
+        ],
+        "properties": {
+          "bought": {
+            "$ref": "#/components/schemas/TotalsAmount"
+          },
+          "returned": {
+            "$ref": "#/components/schemas/TotalsAmount"
+          },
+          "sold": {
+            "$ref": "#/components/schemas/TotalsAmount"
+          },
+          "refunded": {
+            "$ref": "#/components/schemas/TotalsAmount"
+          },
+          "cost_of_goods_sold": {
+            "type": "string",
+            "description": "Net of refunds, a decimal string."
+          },
+          "wasted": {
+            "$ref": "#/components/schemas/TotalsAmount"
+          },
+          "stocktake": {
+            "$ref": "#/components/schemas/TotalsAmount"
+          },
+          "gross_profit": {
+            "type": "string",
+            "description": "Sales money less refunded money less the cost of goods sold, a decimal string, negative for a loss."
           }
         }
       }
