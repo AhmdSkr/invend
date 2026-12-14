@@ -44,8 +44,10 @@ jobs:
       - name: Shellcheck
         run: sh scripts/lint.sh
 
+      # SQLite and what is under it are built without the detector, as
+      # scripts/race.sh does and explains.
       - name: Race detector
-        run: go test -race -count=1 $(go list ./... | grep -v /internal/tools/)
+        run: go test -race -count=1 -gcflags=modernc.org/...=-race=false $(go list ./... | grep -v /internal/tools/)
 
       - name: Known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...

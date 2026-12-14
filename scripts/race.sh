@@ -22,8 +22,12 @@ echo "== go test -race"
 # Tests' temporary files stay in memory, so their database writes don't wait for
 # the disk; exec because a test runs a binary it builds there. GOTMPDIR keeps
 # Go's own build files out of memory.
-# -timeout 60m because the web tests take most of Go's default 10 minutes under
-# the detector, and a slow machine pushes them over.
+# -gcflags builds SQLite and the libraries under it, all from modernc.org, without
+# the detector: it is a database engine translated to Go, and checking its memory
+# accesses took most of the run. Our own code is still checked. A race inside
+# those libraries goes unreported.
+# -timeout 60m leaves room beyond Go\'s default 10 minutes: under the detector a
+# busy or slow machine runs the tests several times slower than a quiet one.
 # shellcheck disable=SC2016 # expanded inside the container
 docker run --rm --init --pull missing \
 	--env TINI_KILL_PROCESS_GROUP=1 \
@@ -33,6 +37,6 @@ docker run --rm --init --pull missing \
 	--volume invend-go-build:/root/.cache/go-build \
 	--tmpfs /testtmp:exec --env TMPDIR=/testtmp --env GOTMPDIR=/tmp \
 	--workdir /src \
-	golang:1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e sh -c 'go test -json -race -count=1 -timeout 60m $(go list ./... | grep -v /internal/tools/)'
+	golang:1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e sh -c 'go test -json -race -count=1 -timeout 60m -gcflags=modernc.org/...=-race=false $(go list ./... | grep -v /internal/tools/)'
 
 echo "== race check passed"
