@@ -2,22 +2,18 @@ package catalog
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/currency"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/dbtest"
 )
 
 func openDB(t *testing.T) *db.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	t.Cleanup(func() { d.Close() })
-	_, err = d.ExecContext(t.Context(),
+	d := dbtest.Open(t)
+	_, err := d.ExecContext(t.Context(),
 		"INSERT INTO users (id, name, key_hash, is_root, created_at, key_issued_at) VALUES (1, 'root', zeroblob(32), 1, 0, 0)")
 	if err != nil {
 		t.Fatalf("add user: %v", err)

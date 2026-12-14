@@ -3,20 +3,16 @@ package db_test
 import (
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/dbtest"
 )
 
 func TestUserDeactivationAndKeyVersionAreChecked(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	_, err = d.ExecContext(t.Context(), `
+	d := dbtest.Open(t)
+	_, err := d.ExecContext(t.Context(), `
 		INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('root', randomblob(32), 1, 0, 0);
 		INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('ann', randomblob(32), 0, 0, 0);`)
 	if err != nil {
@@ -44,12 +40,8 @@ func TestUserDeactivationAndKeyVersionAreChecked(t *testing.T) {
 }
 
 func TestNoUserBecomesRootOrStopsBeingRoot(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	_, err = d.ExecContext(t.Context(), `
+	d := dbtest.Open(t)
+	_, err := d.ExecContext(t.Context(), `
 		INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('root', randomblob(32), 1, 0, 0);
 		INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES ('ann', randomblob(32), 0, 0, 0);`)
 	if err != nil {
@@ -100,11 +92,7 @@ func TestNoUserBecomesRootOrStopsBeingRoot(t *testing.T) {
 // (KIT-2), neither priced, then runs each statement of setup.
 func openItems(t *testing.T, setup ...string) *db.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
+	d := dbtest.Open(t)
 	stmts := append([]string{
 		"INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (1, 'KIT-1', 'Kit', 0, 0)",
 		"INSERT INTO items (id, sku, name, created_at, updated_at) VALUES (2, 'KIT-2', 'Kit', 0, 0)",

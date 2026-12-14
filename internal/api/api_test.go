@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/auth"
 	"github.com/AhmdSkr/invend/internal/catalog"
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/dbtest"
 	"github.com/AhmdSkr/invend/internal/ledger"
 	"github.com/AhmdSkr/invend/internal/problem"
 )
@@ -43,11 +43,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	t.Cleanup(func() { d.Close() })
+	d := dbtest.Open(t)
 	f := &fixture{
 		t:               t,
 		db:              d,

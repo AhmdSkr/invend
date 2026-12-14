@@ -3,23 +3,19 @@ package idempotency
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/dbtest"
 )
 
 func openDB(t *testing.T) *db.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	t.Cleanup(func() { d.Close() })
+	d := dbtest.Open(t)
 	for _, name := range []string{"first", "second"} {
-		_, err = d.ExecContext(t.Context(),
+		_, err := d.ExecContext(t.Context(),
 			"INSERT INTO users (name, key_hash, is_root, created_at, key_issued_at) VALUES (?, randomblob(32), 0, 0, 0)", name)
 		if err != nil {
 			t.Fatalf("add user: %v", err)

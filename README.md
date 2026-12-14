@@ -58,7 +58,7 @@ Logic lives in Go under `internal/tools`, which never ships in the binary. `scri
 | `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/ ./cmd/invend` | `make build` | Builds a static binary for this machine into `dist/` |
 | `docker build --build-arg VERSION=$(git rev-parse --short HEAD) --tag invend .` | `make image` | Builds the image as `invend`, versioned with the current commit |
 
-CI runs on every push to `main`: `check.sh`, the stylesheet check, shellcheck, the race detector, `govulncheck` and the image check.
+CI runs on every push to `main`: `check.sh`, the stylesheet check, shellcheck, the race detector, `govulncheck` and the image check. Neither `check.sh` nor `checkcommits` runs the five after `check.sh`, so a commit can pass both and fail on `main`. To run them first: `make css-check`, `make lint`, `make race`, `go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...` and `make image-check`.
 
 `checkcommits` and `imagecheck` log to `dist/check-commits.log` and `dist/image-check.log`. `make check` and `make race` log to `dist/check.log` and `dist/race.log`; the scripts run directly only print.
 

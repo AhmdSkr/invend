@@ -10,15 +10,12 @@ import (
 	"testing"
 
 	"github.com/AhmdSkr/invend/internal/db"
+	"github.com/AhmdSkr/invend/internal/dbtest"
 )
 
 func openStockDB(t *testing.T) *db.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "invend.db"))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	t.Cleanup(func() { d.Close() })
+	d := dbtest.Open(t)
 	for _, sku := range []string{"A", "B"} {
 		_, err := d.ExecContext(t.Context(),
 			"INSERT INTO items (sku, name, created_at, updated_at) VALUES (?, ?, 0, 0)", sku, sku)
