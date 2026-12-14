@@ -610,7 +610,7 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 // here: scripts and their requests stay on this origin, and nothing is inline.
 func TestContentSecurityPolicy(t *testing.T) {
 	t.Parallel()
-	const want = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+	const want = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; " +
 		"connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 	if contentSecurityPolicy != want {
 		t.Errorf("CSP = %q, want %q", contentSecurityPolicy, want)

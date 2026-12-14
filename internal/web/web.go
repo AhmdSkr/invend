@@ -135,6 +135,8 @@ func buildSite(ctx context.Context, o Options) (*site, error) {
 	m := s.mux
 	m.Handle("GET /health", health(o.Check, o.Logger))
 	m.Handle("GET "+staticPrefix, siteStatic)
+	m.HandleFunc("GET "+faviconPath, siteStatic.favicon)
+	m.HandleFunc("GET "+manifestPath, siteStatic.manifest)
 	m.HandleFunc("GET /setup", s.setupForm)
 	m.HandleFunc("POST /setup", s.setupSubmit)
 	m.HandleFunc("GET /sign-in", s.signInForm)
@@ -286,9 +288,9 @@ func servedBeforeSetup(path string) bool {
 }
 
 // isDataPath reports whether path is answered as plain data, never as a
-// page: the health check and the static files.
+// page: the health check, the static files and the icon paths.
 func isDataPath(path string) bool {
-	return path == "/health" || strings.HasPrefix(path, staticPrefix)
+	return path == "/health" || path == faviconPath || path == manifestPath || strings.HasPrefix(path, staticPrefix)
 }
 
 // allowedMethods lists the methods some route serves r's path under, as an
@@ -315,7 +317,7 @@ func (s *site) allowedMethods(r *http.Request) []string {
 // origin, and the only requests they may make go back to it: htmx fetching
 // part of a page. img-src takes data: because the compiled daisyUI stylesheet
 // draws its tooltip arrow with a data: SVG mask.
-const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; " +
 	"connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 func securityHeaders(next http.Handler) http.Handler {

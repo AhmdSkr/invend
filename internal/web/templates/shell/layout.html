@@ -12,7 +12,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · Invend</title>
-  <link rel="icon" type="image/png" href="{{asset "logo-mark.png"}}">
+  <link rel="icon" href="{{asset "favicon.ico"}}" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" href="{{asset "apple-touch-icon.png"}}">
+  <link rel="manifest" href="/site.webmanifest">
   <link rel="stylesheet" href="{{asset "app.css"}}">
   {{/* htmx only turns pages of a table in place; every link still works
        without it. The config keeps it within the CSP and off the browser's
