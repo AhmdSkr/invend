@@ -2,7 +2,7 @@
    a narrower roll and a little smaller type. Linked after it, for printing
    only, when the receipt's address says paper=58. */
 @page {
-  size: 58mm auto;
+  size: 58mm 297mm;
   margin: 0;
 }
 

@@ -5,7 +5,7 @@
    toasts are hidden. The page's own "Invend" heading starts the receipt, and
    it has no footer. */
 @page {
-  size: 80mm auto;
+  size: 80mm 297mm;
   margin: 0;
 }
 
@@ -55,7 +55,7 @@ main {
 }
 
 .receipt .card-body {
-  padding: 4mm 0 !important;
+  padding: 6mm 0 !important;
 }
 
 .receipt-brand {

@@ -738,12 +738,12 @@ func TestThePrintFilesSuitThermalPaper(t *testing.T) {
 	t.Parallel()
 	base := string(embeddedFile(t, "receipt-print.css"))
 	narrow := string(embeddedFile(t, "receipt-print-58.css"))
-	for _, want := range []string{"size: 80mm auto", "margin: 0", ".navbar", ".drawer-side", "footer", ".no-print", "display: none !important", "color: #000 !important", "background: #fff !important"} {
+	for _, want := range []string{"size: 80mm 297mm", "margin: 0", ".navbar", ".drawer-side", "footer", ".no-print", "display: none !important", "color: #000 !important", "background: #fff !important"} {
 		if !strings.Contains(base, want) {
 			t.Errorf("receipt-print.css is missing %q", want)
 		}
 	}
-	if !strings.Contains(narrow, "size: 58mm auto") {
+	if !strings.Contains(narrow, "size: 58mm 297mm") {
 		t.Error("receipt-print-58.css does not set 58 mm paper")
 	}
 	for name, css := range map[string]string{"receipt-print.css": base, "receipt-print-58.css": narrow} {
