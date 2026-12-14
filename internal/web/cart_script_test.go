@@ -28,7 +28,7 @@ import (
 // costing rules and the form's reading of a quantity), so a rule changed on one
 // side and not the other fails here.
 
-// cartJob is one call of an exported function of cart.js.
+// cartJob is one call of an exported function of a script.
 type cartJob struct {
 	Fn   string `json:"fn"`
 	Args []any  `json:"args"`
@@ -37,19 +37,25 @@ type cartJob struct {
 // big is a whole number as the driver reads it, so it keeps all its digits.
 func big(n int64) map[string]string { return map[string]string{"big": strconv.FormatInt(n, 10)} }
 
-// runCart runs the jobs under node and returns each job's JSON answer. The
-// test is skipped where node is not installed.
+// runCart runs the jobs on cart.js, as runScript does.
 func runCart(t *testing.T, jobs []cartJob) []json.RawMessage {
+	t.Helper()
+	return runScript(t, "cart.js", jobs)
+}
+
+// runScript runs the jobs on the static script name under node and returns each
+// job's JSON answer. The test is skipped where node is not installed.
+func runScript(t *testing.T, name string, jobs []cartJob) []json.RawMessage {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not on the PATH, so the cart script's figures are not checked against the server's")
+		t.Skip("node is not on the PATH, so " + name + " is not checked")
 	}
 	driver, err := filepath.Abs(filepath.Join("testdata", "cart-check.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	script, err := filepath.Abs(filepath.Join("static", "cart.js"))
+	script, err := filepath.Abs(filepath.Join("static", name))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,6 @@
-// Run by node from a Go test (cart_script_test.go) with the path of cart.js as
-// its argument. It reads a list of jobs, {"fn": name, "args": [...]}, from
-// standard input, runs each on the cart script's figures and writes the list
+// Run by node from a Go test (cart_script_test.go) with the path of a script,
+// such as cart.js, as its argument. It reads a list of jobs, {"fn": name, "args": [...]}, from
+// standard input, runs each on the script's figures and writes the list
 // of results as JSON. A whole number too big for a JSON number goes in and out
 // as {"big": "123"} in, and as a string out.
 const fs = require("fs");

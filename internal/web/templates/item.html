@@ -1,7 +1,7 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "bar-title"}}Items{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "time-zone.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if not .Item.IsArchived}}<script src="{{asset "file-limit.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "time-zone.js"}}" defer></script>{{if or .Figures.Stock .Figures.Prices}}<script src="{{asset "chart.umd.min.js"}}" defer></script>{{end}}<script src="{{asset "item-charts.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if not .Item.IsArchived}}<script src="{{asset "file-limit.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* One item: every field, its image, and the changes that can be made to
      it. Archive, unarchive, uploading an image and removing it each open a
@@ -198,9 +198,11 @@
   </div>
 </section>
 
-{{/* The figures over time, newest first. Each table scrolls in a box of its
-     own, so the movements below stay in reach. time-zone.js reads the zone
-     they are dated in. */}}
+{{/* The figures over time: charts, then the tables, newest first. Each table
+     scrolls in a box of its own, so the movements below stay in reach.
+     time-zone.js reads the zone they are dated in. item-charts.js draws the
+     charts, with Chart.js, from the tables' rows, then folds the tables away; without script
+     there are no charts and the tables show. */}}
 <section id="figures" class="card bg-base-100 border border-base-300 shadow-sm mb-6 scroll-mt-20" aria-label="Figures over time" data-time-zone="{{$.Figures.Zone}}">
   <div class="p-4 border-b border-base-300 flex flex-col gap-3">
     <div>
@@ -211,9 +213,12 @@
     {{with $.Figures.Coarsened}}<p class="text-sm">Grouped by {{.Used}}, as grouping by {{.Chosen}} would give more than 500 points.</p>{{end}}
   </div>
   {{if or $.Figures.Stock $.Figures.Prices}}
+  {{template "figure-charts" $}}
+  <details data-figure-tables open>
+  <summary hidden class="cursor-pointer border-t border-base-300 px-4 py-3 font-semibold print:hidden">Show figures</summary>
   <h4 class="px-4 pt-4 pb-2 font-semibold">Stock</h4>
-  <div class="max-h-96 overflow-auto" tabindex="0" role="region" aria-label="Stock figures">
-    <table class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
+  <div class="max-h-96 overflow-auto print:max-h-none print:overflow-visible" tabindex="0" role="region" aria-label="Stock figures">
+    <table data-figures="stock" class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
       <thead class="text-xs uppercase tracking-wide">
         <tr>
           <th>Date</th>
@@ -224,7 +229,7 @@
       </thead>
       <tbody>
         {{range $.Figures.Stock}}
-        <tr class="row-hover">
+        <tr class="row-hover" data-at="{{rfc3339 .Date.Instant}}"{{if not .Date.Until.IsZero}} data-until="{{rfc3339 .Date.Until}}"{{end}}{{if .Unfinished}} data-unfinished{{end}} data-quantity="{{.Quantity}}"{{with .ValueData}} data-value="{{.}}"{{end}}>
           <td>{{template "figure-date" .Date}}{{if .Unfinished}} <span class="text-base-content/60">so far</span>{{end}}</td>
           <td class="text-right tabular-nums">{{.Quantity}}{{template "unit" $.Item.Unit}}</td>
           <td class="text-right tabular-nums">{{template "price" .Value}}</td>
@@ -237,8 +242,8 @@
     </table>
   </div>
   <h4 class="px-4 pt-4 pb-2 font-semibold border-t border-base-300">Price and cost per unit</h4>
-  <div class="max-h-96 overflow-auto" tabindex="0" role="region" aria-label="Price figures">
-    <table class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
+  <div class="max-h-96 overflow-auto print:max-h-none print:overflow-visible" tabindex="0" role="region" aria-label="Price figures">
+    <table data-figures="prices" class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
       <thead class="text-xs uppercase tracking-wide">
         <tr>
           <th>Date</th>
@@ -249,7 +254,7 @@
       </thead>
       <tbody>
         {{range $.Figures.Prices}}
-        <tr class="row-hover">
+        <tr class="row-hover" data-at="{{rfc3339 .Date.Instant}}"{{if not .Date.Until.IsZero}} data-until="{{rfc3339 .Date.Until}}"{{end}}{{if .Unfinished}} data-unfinished{{end}}{{with .SaleData}} data-sale="{{.}}"{{end}}{{with .CostData}} data-purchase="{{.}}"{{end}}{{with .AverageData}} data-average="{{.}}"{{end}}>
           <td>{{template "figure-date" .Date}}{{if .Unfinished}} <span class="text-base-content/60">so far</span>{{end}}</td>
           <td class="text-right tabular-nums">{{template "price" .SalePrice}}</td>
           <td class="text-right tabular-nums">{{template "price" .PurchaseCost}}</td>
@@ -261,6 +266,7 @@
       </tbody>
     </table>
   </div>
+  </details>
   {{else}}
   <p class="text-center text-base-content/60 py-12 px-4">Nothing to chart yet.</p>
   {{end}}
@@ -338,6 +344,38 @@
 </div>{{end}}
 
 {{define "choice-link"}}<a href="{{.URL}}" class="btn btn-sm join-item{{if .Current}} btn-primary{{end}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+
+{{/* figure-charts is the frame item-charts.js fills: it draws a canvas into
+     each [data-plot], writes each latest figure from the tables' cells, and hides a chart or a series that has no figures. All classes are
+     here, as the stylesheet is built from the templates alone. */}}
+{{define "figure-charts"}}<div data-charts data-decimals="{{.Figures.Decimals}}" data-end="{{rfc3339 .Figures.End}}" hidden class="grid grid-cols-1 gap-6 p-4 md:grid-cols-2">
+  <div data-chart="quantity" data-name="Quantity" class="min-w-0">
+    <h4 class="font-semibold">Stock quantity</h4>
+    <p class="text-sm break-words">Latest: <span data-latest="quantity" class="tabular-nums"></span></p>
+    {{template "chart-plot" "h-44"}}
+  </div>
+  <div data-chart="value" data-name="Value" class="min-w-0">
+    <h4 class="font-semibold">Stock value{{with .CurrencyCode}} ({{.}}){{end}}</h4>
+    <p class="text-sm break-words">Latest: <span data-latest="value" class="tabular-nums"></span></p>
+    {{template "chart-plot" "h-44"}}
+  </div>
+  <div data-chart="price" class="min-w-0 md:col-span-2">
+    <h4 class="font-semibold">Price and cost per unit{{with .CurrencyCode}} ({{.}}){{end}}</h4>
+    <p class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <span>Latest:</span>
+      <span data-series="sale" data-name="Sale price">Sale price <span data-latest="sale" class="tabular-nums"></span></span>
+      <span data-series="purchase" data-name="Purchase cost">Purchase cost <span data-latest="purchase" class="tabular-nums"></span></span>
+      <span data-series="average" data-name="Average cost">Average cost <span data-latest="average" class="tabular-nums"></span></span>
+    </p>
+    {{template "chart-plot" "h-56"}}
+  </div>
+</div>{{end}}
+
+{{/* chart-plot is where a chart is drawn, as tall as the class given. Its
+     canvas shows a point's date and figures, so they are also said here, out of
+     sight, for a screen reader. On paper the canvas shrinks to fit. */}}
+{{define "chart-plot"}}<div data-plot tabindex="0" role="group" class="relative mt-2 {{.}} w-full cursor-crosshair touch-pan-y rounded-field focus-visible:outline-2 focus-visible:outline-primary print:[&>canvas]:h-auto! print:[&>canvas]:max-w-full"></div>
+    <p aria-live="polite" class="sr-only"><span data-when></span> <span data-what></span></p>{{end}}
 
 {{/* figure-date is a moment for local-time.js, or a period's plain date. */}}
 {{define "figure-date"}}{{if .At.IsZero}}{{.Text}}{{else}}<time datetime="{{rfc3339 .At}}">{{.Text}}</time>{{end}}{{end}}

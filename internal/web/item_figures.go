@@ -125,7 +125,11 @@ type itemFigures struct {
 	// View names the view quantity and value follow.
 	View string
 	// Zone is the time zone the figures are dated in.
-	Zone      string
+	Zone string
+	// End is where the charts end: now, or the newest figure when that is
+	// later. Decimals is the currency's, for the charts' money axes.
+	End       time.Time
+	Decimals  int
 	IsGrouped bool
 	// Coarsened names the grouping used and the one asked for when they
 	// differ.
@@ -139,10 +143,14 @@ type itemFigures struct {
 type coarsened struct{ Used, Chosen string }
 
 // figureDate is when a figure is from. At is zero for a period, which is
-// named by its first day alone, so that no script moves it to another.
+// named by its first day alone, so that no script moves it to another. Instant
+// is the moment the figure or its period starts, and Until where its period
+// ends, zero grouped by each change. They place the figure on a chart.
 type figureDate struct {
-	At   time.Time
-	Text string
+	At      time.Time
+	Text    string
+	Instant time.Time
+	Until   time.Time
 }
 
 type stockFigure struct {
@@ -151,6 +159,9 @@ type stockFigure struct {
 	Value      *shownPrice
 	Changes    int
 	Unfinished bool
+	// ValueData is Value as a plain number for the charts, empty when there is
+	// none, as are the price figure's.
+	ValueData string
 }
 
 type priceFigure struct {
@@ -159,6 +170,9 @@ type priceFigure struct {
 	PurchaseCost *shownPrice
 	AverageCost  *shownPrice
 	Unfinished   bool
+	SaleData     string
+	CostData     string
+	AverageData  string
 }
 
 // totalRow is one lifetime total. Units is empty for a total of money alone.
@@ -178,17 +192,42 @@ func groupName(g ledger.Group) string {
 
 // figureDateOf is at as a figure of grouping g shows it, in at's time zone.
 func figureDateOf(at time.Time, g ledger.Group) figureDate {
+	d := figureDate{Instant: at}
 	switch g {
 	case ledger.GroupEach:
-		return figureDate{At: at, Text: at.Format("2 Jan 2006, 15:04 MST")}
+		d.At, d.Text = at, at.Format("2 Jan 2006, 15:04 MST")
 	case ledger.GroupWeek:
-		return figureDate{Text: "Week of " + at.Format("2 Jan 2006")}
+		d.Text = "Week of " + at.Format("2 Jan 2006")
 	case ledger.GroupMonth:
-		return figureDate{Text: at.Format("Jan 2006")}
+		d.Text = at.Format("Jan 2006")
 	case ledger.GroupYear:
-		return figureDate{Text: at.Format("2006")}
+		d.Text = at.Format("2006")
+	default:
+		d.Text = at.Format("2 Jan 2006")
 	}
-	return figureDate{Text: at.Format("2 Jan 2006")}
+	return d
+}
+
+// periodEnd is where on a chart the period starting at at ends: where next, the
+// one after it, starts, or now while it is still running, as it is when next is
+// zero or ahead of now. A period ahead of now ends where it starts.
+func periodEnd(at, next, now time.Time) time.Time {
+	if !next.IsZero() && !next.After(now) {
+		return next
+	}
+	if now.Before(at) {
+		return at
+	}
+	return now
+}
+
+// plainMoney is minor units of the stored currency as a bare decimal number,
+// empty when there is no price to show.
+func (p prices) plainMoney(minorUnits *int64) string {
+	if minorUnits == nil || p.setting == nil {
+		return ""
+	}
+	return p.setting.Currency.Format(*minorUnits)
 }
 
 // figureControls is the figures' switches as r has them, with no figure read.
@@ -224,30 +263,55 @@ func (s *site) readFigures(r *http.Request, id int64, p *itemPage) error {
 	f.View = viewName(p.View)
 	f.Zone = q.Location.String()
 	f.IsGrouped = series.Group != ledger.GroupEach
+	f.End = q.Now
+	if p.setting != nil {
+		f.Decimals = max(p.setting.Currency.Exponent, 0)
+	}
 	if series.Group != q.Group {
 		f.Coarsened = &coarsened{Used: groupName(series.Group), Chosen: groupName(q.Group)}
 	}
 	// A price point has no flag of its own: its period is unfinished when the
 	// stock point of the same period is.
 	unfinished := map[int64]bool{}
+	// The points are walked newest first, so next is the period after.
+	var next time.Time
+	dateOf := func(at time.Time) figureDate {
+		d := figureDateOf(at, series.Group)
+		if f.IsGrouped {
+			d.Until = periodEnd(at, next, q.Now)
+			next = at
+		}
+		return d
+	}
 	for _, point := range slices.Backward(series.Stock) {
 		unfinished[point.At.Unix()] = point.Unfinished
 		f.Stock = append(f.Stock, stockFigure{
-			Date:       figureDateOf(point.At, series.Group),
+			Date:       dateOf(point.At),
 			Quantity:   point.Quantity,
 			Value:      p.Money(point.Value),
 			Changes:    point.Changes,
 			Unfinished: point.Unfinished,
+			ValueData:  p.plainMoney(&point.Value),
 		})
+		if point.At.After(f.End) {
+			f.End = point.At
+		}
 	}
+	next = time.Time{}
 	for _, point := range slices.Backward(series.Prices) {
 		f.Prices = append(f.Prices, priceFigure{
-			Date:         figureDateOf(point.At, series.Group),
+			Date:         dateOf(point.At),
 			SalePrice:    p.Price(point.SalePrice),
 			PurchaseCost: p.Price(point.PurchaseCost),
 			AverageCost:  p.Price(point.AverageCost),
 			Unfinished:   unfinished[point.At.Unix()],
+			SaleData:     p.plainMoney(point.SalePrice),
+			CostData:     p.plainMoney(point.PurchaseCost),
+			AverageData:  p.plainMoney(point.AverageCost),
 		})
+		if point.At.After(f.End) {
+			f.End = point.At
+		}
 	}
 	f.Totals = totalRows(p.prices, totals)
 	return nil

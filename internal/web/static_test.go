@@ -246,7 +246,7 @@ func TestScriptsAreServedHashedAsJavaScript(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "feed.js", "receipt-print.js", "cart.js", "zxing.min.js", "time-zone.js"} {
+	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "feed.js", "receipt-print.js", "cart.js", "zxing.min.js", "time-zone.js", "chart.umd.min.js"} {
 		if _, ok := siteStatic.urls[name]; !ok {
 			t.Errorf("%s is not served", name)
 		}
@@ -299,6 +299,53 @@ func TestZXingAndItsLicenceAreServedUnchanged(t *testing.T) {
 	}{
 		{name: "the reader", file: "zxing.min.js", pattern: `^/static/zxing\.min\.[0-9a-f]{12}\.js$`, contentType: "text/javascript; charset=utf-8", sum: zxingSHA256},
 		{name: "its licence", file: "zxing-license.txt", pattern: `^/static/zxing-license\.[0-9a-f]{12}\.txt$`, contentType: "text/plain; charset=utf-8", sum: zxingLicenseSHA256},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			url, err := siteStatic.url(tt.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !regexp.MustCompile(tt.pattern).MatchString(url) {
+				t.Errorf("url = %q, want it to match %s", url, tt.pattern)
+			}
+			rec := serveStatic(t, url, "")
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			sum := sha256.Sum256(rec.Body.Bytes())
+			if got := hex.EncodeToString(sum[:]); got != tt.sum {
+				t.Errorf("served %s has SHA-256 %s, want %s", tt.file, got, tt.sum)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tt.contentType {
+				t.Errorf("Content-Type = %q, want %q", got, tt.contentType)
+			}
+		})
+	}
+}
+
+// The chart library is chart.js 4.6.3's dist/chart.umd.min.js as published on
+// npm, unchanged. @kurkle/color 0.6.6 is bundled inside it. Each licence file
+// is the licence of its package (MIT), unchanged.
+const (
+	chartjsSHA256            = "aa7281a46b2bee72d57d87f710ff7d4e085b6c44681b0eb79556dd2513c96ea8"
+	chartjsLicenseSHA256     = "41a84aa2caba645f966a18d9c2056b73e6d3a81d80bc0046bc0011a2634d4cce"
+	kurkleColorLicenseSHA256 = "89ba0032731489153d552db918b727feb05128cf9eca20092875a9ad14147671"
+)
+
+func TestChartJSAndItsLicencesAreServedUnchanged(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		file        string
+		pattern     string
+		contentType string
+		sum         string
+	}{
+		{name: "the library", file: "chart.umd.min.js", pattern: `^/static/chart\.umd\.min\.[0-9a-f]{12}\.js$`, contentType: "text/javascript; charset=utf-8", sum: chartjsSHA256},
+		{name: "its licence", file: "chartjs-license.txt", pattern: `^/static/chartjs-license\.[0-9a-f]{12}\.txt$`, contentType: "text/plain; charset=utf-8", sum: chartjsLicenseSHA256},
+		{name: "the bundled colour library's licence", file: "kurkle-color-license.txt", pattern: `^/static/kurkle-color-license\.[0-9a-f]{12}\.txt$`, contentType: "text/plain; charset=utf-8", sum: kurkleColorLicenseSHA256},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

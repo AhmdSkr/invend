@@ -176,6 +176,81 @@ func TestTheItemPageTablesItsFigures(t *testing.T) {
 	})
 }
 
+func TestTheItemPageGivesItsChartsTheTablesFigures(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	path := itemPath(s.datedLamps(t).ID)
+	figures := func(t *testing.T, query string) string {
+		t.Helper()
+		return pagePart(t, s.do(t, http.MethodGet, path+query, nil, root).Body.String(), "Figures over time")
+	}
+
+	t.Run("each row carries its moment and its numbers", func(t *testing.T) {
+		part := figures(t, "?range=all")
+		for _, want := range []string{
+			`<table data-figures="stock" `,
+			`<tr class="row-hover" data-at="2025-04-02T12:00:00Z" data-quantity="18" data-value="110.00">`,
+			`<table data-figures="prices" `,
+			`<tr class="row-hover" data-at="2025-04-02T12:00:00Z" data-purchase="7.00" data-average="6.11">`,
+			`<tr class="row-hover" data-at="2025-03-31T23:00:00Z" data-sale="8.00" data-average="5.00">`,
+		} {
+			if !strings.Contains(part, want) {
+				t.Errorf("the figures are missing %q", want)
+			}
+		}
+	})
+	t.Run("a period's row carries where it starts and ends", func(t *testing.T) {
+		part := figures(t, "?range=all&group=month")
+		for _, want := range []string{
+			`data-at="2025-04-01T00:00:00Z" data-until="2025-05-01T00:00:00Z" data-quantity="18" data-value="110.00">`,
+			`data-at="2025-04-01T00:00:00Z" data-until="2025-05-01T00:00:00Z" data-purchase="7.00" data-average="6.11">`,
+		} {
+			if !strings.Contains(part, want) {
+				t.Errorf("the figures are missing %q", want)
+			}
+		}
+		// The running month ends now, in the stock table and the price table.
+		running := regexp.MustCompile(`data-until="([^"]+)" data-unfinished `)
+		found := running.FindAllStringSubmatch(part, -1)
+		if len(found) != 2 {
+			t.Fatalf("%d rows are unfinished, want 2", len(found))
+		}
+		for _, m := range found {
+			if until, err := time.Parse(time.RFC3339, m[1]); err != nil || time.Since(until).Abs() > time.Minute {
+				t.Errorf("the unfinished month ends %q, want now", m[1])
+			}
+		}
+	})
+	t.Run("Chart.js is loaded ahead of the script that draws with it", func(t *testing.T) {
+		body := s.do(t, http.MethodGet, path+"?range=all", nil, root).Body.String()
+		library := strings.Index(body, `<script src="`+mustURL(t, "chart.umd.min.js")+`" defer></script>`)
+		if library < 0 || strings.Index(body, `<script src="`+mustURL(t, "item-charts.js")+`" defer></script>`) < library {
+			t.Error("the page does not load chart.umd.min.js and then item-charts.js")
+		}
+	})
+	t.Run("the charts wait for their script, above the tables", func(t *testing.T) {
+		part := figures(t, "?range=all")
+		frame := regexp.MustCompile(`<div data-charts data-decimals="2" data-end="[0-9T:-]+Z" hidden `)
+		at := frame.FindStringIndex(part)
+		tables := strings.Index(part, `<details data-figure-tables open>`)
+		if at == nil || tables < at[0] {
+			t.Fatal("the page has no hidden charts above its tables")
+		}
+		for _, want := range []string{
+			`data-chart="quantity"`, `data-chart="value"`, `data-chart="price"`, "Stock quantity", "Stock value (USD)",
+			`data-series="sale"`, `data-series="purchase"`, `data-series="average"`, "<summary hidden ", "Show figures</summary>",
+		} {
+			if !strings.Contains(part, want) {
+				t.Errorf("the figures are missing %q", want)
+			}
+		}
+		if strings.Contains(part, "style=") {
+			t.Error("the charts have a style attribute, which the content security policy refuses")
+		}
+	})
+}
+
 func TestTheItemPageKeepsItsFigureChoicesInTheAddress(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
@@ -261,6 +336,12 @@ func TestAnItemWithNoMovementsHasNothingToChart(t *testing.T) {
 	body := s.do(t, http.MethodGet, itemPath(item.ID), nil, root).Body.String()
 	if !strings.Contains(pagePart(t, body, "Figures over time"), "Nothing to chart yet.") {
 		t.Error("the page does not say there is nothing to chart")
+	}
+	if strings.Contains(body, "data-charts") || strings.Contains(body, "<details data-figure-tables") {
+		t.Error("the page has charts with nothing to draw")
+	}
+	if strings.Contains(body, "/static/chart.umd.min.") {
+		t.Error("the page loads Chart.js with nothing to chart")
 	}
 	got := joinRows(tableRows(strings.ReplaceAll(pagePart(t, body, "Lifetime totals"), "<bdi>$</bdi>", "$")))
 	for _, want := range []string{"Bought|0 pcs|$ 0.00", "Stocktake changes|0 pcs|$ 0.00", "Gross profit||$ 0.00"} {
