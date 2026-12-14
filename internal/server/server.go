@@ -156,14 +156,16 @@ func (s *Server) warnStuck() {
 
 // forceStop cuts off whatever is still running, then gives handlers a moment
 // to return, because Close drops their connections without waiting for them.
+// The connections are dropped before the requests are cancelled, so that a
+// handler returning at once can't still send what looks like a whole response.
 // The requests are listed first: handlers that obey the cancellation disappear
 // from the registry at once, but they were still cut off.
 func (s *Server) forceStop(reason string) {
 	cutOff := s.requests.snapshot()
-	s.cancelRequests()
 	if err := s.http.Close(); err != nil {
 		s.logger.Error("close server", "error", err)
 	}
+	s.cancelRequests()
 	s.logger.Warn("forcing shutdown", "reason", reason, "cut_off", len(cutOff))
 	s.logRunning("request cut off", cutOff)
 	s.requests.wait(time.After(handlerExitWait))
