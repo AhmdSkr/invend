@@ -14,7 +14,9 @@ import (
 
 // WriteXLSX writes the document as a one-sheet Excel workbook with the same
 // layout as the CSV: settings, totals, a blank row, a bold header, the rows.
-// Numbers are numeric cells, text is inline strings, absent values are blank
+// Numbers are numeric cells, but one a spreadsheet would round (a whole number
+// past 2^53, a decimal of over 15 digits) is text, so none of its digits is lost;
+// text is inline strings, absent values are blank
 // cells. The bytes depend only on the document.
 func WriteXLSX(w io.Writer, d Document) error {
 	if err := check(d); err != nil {
@@ -99,6 +101,36 @@ func stylesXML(places []int) string {
 		`</styleSheet>`
 }
 
+// maxExactInt is the largest whole number a spreadsheet keeps exactly.
+const maxExactInt = 1 << 53
+
+// maxSignificantDigits is how many digits of a number a spreadsheet keeps.
+const maxSignificantDigits = 15
+
+// keepsExactly says a spreadsheet would hold the number cell v
+// without rounding it. A number it would round is written as text instead, so
+// every digit survives.
+func keepsExactly(v any) bool {
+	switch v := v.(type) {
+	case int:
+		return int64(v) >= -maxExactInt && int64(v) <= maxExactInt
+	case int64:
+		return v >= -maxExactInt && v <= maxExactInt
+	case Decimal:
+		return significantDigits(string(v)) <= maxSignificantDigits
+	}
+	return true
+}
+
+// significantDigits counts the digits of a plain decimal from its first one
+// that is not 0, those after the point included.
+func significantDigits(s string) int {
+	s = strings.TrimPrefix(s, "-")
+	whole, frac, _ := strings.Cut(s, ".")
+	all := strings.TrimLeft(whole+frac, "0")
+	return len(all)
+}
+
 // decimalPlaces is the count of digits after the point of a plain decimal.
 func decimalPlaces(s string) int {
 	if _, frac, ok := strings.Cut(s, "."); ok {
@@ -134,7 +166,7 @@ func numberStyles(d Document) []int {
 	}
 	for _, row := range d.Sheet.Rows {
 		for _, v := range row {
-			if dec, ok := v.(Decimal); ok {
+			if dec, ok := v.(Decimal); ok && keepsExactly(dec) {
 				seen[decimalPlaces(string(dec))] = true
 			}
 		}
@@ -282,6 +314,12 @@ func sheetXML(d Document) string {
 			s, kind, _ := cell(v)
 			switch kind {
 			case kindNumber:
+				if !keepsExactly(v) {
+					// A number is not protected against reading as a formula,
+					// a negative one included.
+					b.WriteString(`<c r="` + ref + `" t="inlineStr"><is><t xml:space="preserve">` + escape(s) + `</t></is></c>`)
+					break
+				}
 				style := ""
 				if _, ok := v.(Decimal); ok {
 					style = ` s="` + strconv.Itoa(styleOf[decimalPlaces(s)]) + `"`

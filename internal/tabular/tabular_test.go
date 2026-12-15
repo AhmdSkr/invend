@@ -479,3 +479,35 @@ func TestXLSXMoneyInTheSettingsAndTotalsGetsTheNumberFormatOfItsDecimalPlaces(t 
 		}
 	}
 }
+
+func TestXLSXWritesNumbersASpreadsheetWouldRoundAsTextWithEveryDigit(t *testing.T) {
+	d := Document{Sheet: Sheet{
+		Name:    "Numbers",
+		Columns: []Column{{Key: "a", Label: "A"}, {Key: "b", Label: "B"}, {Key: "c", Label: "C"}, {Key: "d", Label: "D"}},
+		Rows: [][]any{
+			{int64(9007199254740993), Decimal("12345678901234567.89"), Decimal("-1234567890123456"), int64(-9007199254740993)},
+			{int64(9007199254740992), Decimal("123456789012345"), Decimal("-0.00123456789012345"), 7},
+		},
+	}}
+	parts, _ := xlsxOf(t, d)
+	var sd sheetDoc
+	if err := xml.Unmarshal([]byte(parts["xl/worksheets/sheet1.xml"]), &sd); err != nil {
+		t.Fatal(err)
+	}
+	big := sd.Rows[1].Cells
+	for i, want := range []string{"9007199254740993", "12345678901234567.89", "-1234567890123456", "-9007199254740993"} {
+		if big[i].Type != "inlineStr" || big[i].T != want || big[i].V != "" {
+			t.Errorf("cell %d = %+v, want the text %q with no apostrophe", i, big[i], want)
+		}
+	}
+	exact := sd.Rows[2].Cells
+	for i, want := range []string{"9007199254740992", "123456789012345", "-0.00123456789012345", "7"} {
+		if exact[i].Type != "" || exact[i].V != want {
+			t.Errorf("cell %d = %+v, want the number %q", i, exact[i], want)
+		}
+	}
+	// CSV is as it was.
+	if got := csvOf(t, d); !strings.Contains(got, "9007199254740993,12345678901234567.89,-1234567890123456,-9007199254740993\r\n") {
+		t.Errorf("csv = %q", got)
+	}
+}
