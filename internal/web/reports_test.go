@@ -590,3 +590,85 @@ func TestAReportWithRowsThatNetToZeroDoesNotSayItIsEmpty(t *testing.T) {
 		}
 	}
 }
+
+func TestReportPagesLoadTheTimeZoneScriptAndNameTheZoneTheirDaysAreCountedIn(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	// Straight after sign-in or set-up there is no zone cookie yet: the page is
+	// in UTC and carries the zone, so the script can load it once more.
+	for _, target := range []string{"/reports", "/reports/profit", "/reports/stock-value"} {
+		body := s.getAs(t, target, root, "").Body.String()
+		if !strings.Contains(body, `<script src="/static/time-zone.`) {
+			t.Errorf("%s does not load time-zone.js", target)
+		}
+		if !strings.Contains(body, `data-time-zone="UTC"`) {
+			t.Errorf("%s does not say its days are counted in UTC", target)
+		}
+	}
+	body := s.getAs(t, "/reports/profit", root, "Asia/Tokyo").Body.String()
+	if !strings.Contains(body, `data-time-zone="Asia/Tokyo"`) {
+		t.Error("a report with the cookie does not say its days are counted in Asia/Tokyo")
+	}
+}
+
+func TestANegativeFigureShowsInRedWithATrueMinusOnThePageAndThePrintViewButPlainInFiles(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	loss := s.addItem(t, catalog.NewItem{SKU: "LOSS", Name: "Loss maker"})
+	s.buy(t, s.actor(t), ledger.NewPurchase{Lines: []ledger.NewLine{line(loss, 10, "5.00")}})
+	s.sell(t, s.actor(t), ledger.NewSale{Lines: []ledger.NewSaleLine{saleLine(loss, 2, "3.00")}})
+
+	for _, target := range []string{"/reports/profit?group=item", "/reports/profit/print?group=item"} {
+		body := s.getAs(t, target, root, "").Body.String()
+		row := strings.Join(rowFor(t, body, "Loss maker"), "|")
+		if row != "Loss maker|LOSS|1|2|6.00|10.00|−4.00|−66.7%" {
+			t.Errorf("%s: row = %q", target, row)
+		}
+		for _, want := range []string{`text-error">−4.00<`, `text-error">−66.7%<`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no cell %q in red", target, want)
+			}
+		}
+		if strings.Contains(body, `text-error">6.00<`) || strings.Contains(body, `text-error">2<`) {
+			t.Errorf("%s: a positive figure is in red", target)
+		}
+		if foot := strings.Join(footRow(t, body), "|"); !strings.Contains(foot, "−4.00") {
+			t.Errorf("%s: totals = %q, want the true minus", target, foot)
+		}
+	}
+	move := s.getAs(t, "/reports/stock-movement", root, "").Body.String()
+	if row := strings.Join(rowFor(t, move, "Loss maker"), "|"); row != "Loss maker|LOSS|0|+10|−2|0|8" {
+		t.Errorf("stock movement row = %q", row)
+	}
+	if !strings.Contains(move, `href="`+itemPath(loss.ID)+`" class="link link-primary">Loss maker`) {
+		t.Error("the item name in stock movement does not lead to the item")
+	}
+
+	csv := s.getAs(t, "/reports/profit.csv?group=item", root, "").Body.String()
+	if !strings.Contains(csv, ",-4.00,-66.7") || strings.Contains(csv, "−") {
+		t.Errorf("the CSV does not keep plain hyphens: %q", csv)
+	}
+}
+
+func TestTheProfitReportTakesACategoryAndShowsItInTheSettings(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	s.colaAndChips(t)
+
+	body := s.getAs(t, "/reports/profit?group=item&category=Drinks", root, "").Body.String()
+	if got := tableRows(body); len(got) != 1 || got[0][0] != "Cola" {
+		t.Errorf("rows = %v, want Cola only", got)
+	}
+	if got := strings.Join(footRow(t, body), "|"); got != "Total, all rows|–|1|4|10.00|4.00|6.00|60.0%" {
+		t.Errorf("totals = %q", got)
+	}
+	if !strings.Contains(body, "Category: <span") || !strings.Contains(body, `id="report-category"`) {
+		t.Error("the page lacks the category filter or its settings line")
+	}
+	if csv := s.getAs(t, "/reports/profit.csv?group=item&category=Drinks", root, "").Body.String(); strings.Contains(csv, "Chips") || !strings.Contains(csv, "Category,Drinks") {
+		t.Errorf("the file ignores the category: %q", csv)
+	}
+}

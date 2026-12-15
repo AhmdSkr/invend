@@ -53,6 +53,9 @@ const NoCategory = "No category"
 type ProfitQuery struct {
 	Period ReportPeriod
 	Group  ProfitGroup
+	// Category, when not blank, keeps only the items whose category is exactly
+	// it, in every grouping and in the totals.
+	Category string
 }
 
 // ProfitFigures are the figures of a group, in minor units, from the corrected
@@ -158,10 +161,18 @@ type profitItem struct {
 
 // profitReader adds the lines of a read to the groups of a report.
 type profitReader struct {
-	group  ProfitGroup
-	cal    calendar
-	accs   map[profitKey]*profitAcc
-	totals profitAcc
+	group ProfitGroup
+	// category is the category kept, when filtered is set.
+	category string
+	filtered bool
+	cal      calendar
+	accs     map[profitKey]*profitAcc
+	totals   profitAcc
+}
+
+// skips says the filter leaves the item out.
+func (r *profitReader) skips(item profitItem) bool {
+	return r.filtered && item.category != r.category
 }
 
 // acc returns the group of a line made at at for item.
@@ -209,6 +220,7 @@ func (s *Purchases) ProfitReport(ctx context.Context, q ProfitQuery) (ProfitRepo
 	defer tx.Rollback() // nothing was written, so there is nothing to commit
 
 	r := &profitReader{group: q.Group, accs: map[profitKey]*profitAcc{}}
+	r.category, r.filtered = categoryArg(q.Category).(string)
 	from, to := q.Period.From.UnixMilli(), q.Period.To.UnixMilli()
 	if q.Group == ProfitByDay || q.Group == ProfitByWeek || q.Group == ProfitByMonth {
 		r.cal, _, _ = q.Period.calendarOf(Group(q.Group))
@@ -236,6 +248,9 @@ func (r *profitReader) addSales(ctx context.Context, q db.Querier, from, to int6
 		var item profitItem
 		if err := rows.Scan(&saleID, &at, &item.id, &item.sku, &item.name, &item.category, &quantity, &price, &cost); err != nil {
 			return fmt.Errorf("read sales: %w", err)
+		}
+		if r.skips(item) {
+			continue
 		}
 		r.acc(at, item).sell(saleID, quantity, price, cost)
 		r.totals.sell(saleID, quantity, price, cost)
@@ -268,7 +283,7 @@ func (r *profitReader) addRefunds(ctx context.Context, q db.Querier, from, to in
 			return fmt.Errorf("share of a refund of sale line %d: %w", saleLineID, err)
 		}
 		refunded[saleLineID] += quantity
-		if at < from || at >= to {
+		if at < from || at >= to || r.skips(item) {
 			continue
 		}
 		r.acc(at, item).refund(quantity, quantity*price, share)

@@ -32,13 +32,13 @@
       </thead>
       <tbody>
         {{range .Rows}}
-        <tr>{{range $i, $c := .Cells}}<td class="break-words{{if $c.IsRight}} text-right tabular-nums{{end}}">{{$c.Text}}</td>{{end}}</tr>
+        <tr>{{range $i, $c := .Cells}}<td class="break-words{{if $c.IsRight}} text-right tabular-nums{{end}}{{if $c.IsNegative}} text-error{{end}}">{{$c.Text}}</td>{{end}}</tr>
         {{else}}
         <tr><td colspan="{{len .Columns}}" class="text-center py-8">{{.Empty}}</td></tr>
         {{end}}
       </tbody>
       <tfoot class="font-semibold">
-        <tr>{{range $i, $c := .Totals}}<td{{if $c.IsRight}} class="text-right tabular-nums"{{end}}>{{if eq $i 0}}Total, all rows{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
+        <tr>{{range $i, $c := .Totals}}<td{{if $c.IsRight}} class="text-right tabular-nums{{if $c.IsNegative}} text-error{{end}}"{{end}}>{{if eq $i 0}}Total, all rows{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
       </tfoot>
     </table>
     </div>

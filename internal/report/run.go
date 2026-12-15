@@ -163,7 +163,7 @@ func (r *Result) setTotals(lead int, cells ...Cell) {
 
 func (r *Result) profit(ctx context.Context, p *ledger.Purchases) error {
 	g := ledger.ProfitGroup(r.Params.Group)
-	rep, err := p.ProfitReport(ctx, ledger.ProfitQuery{Period: r.Params.Period(), Group: g})
+	rep, err := p.ProfitReport(ctx, ledger.ProfitQuery{Period: r.Params.Period(), Group: g, Category: r.Params.Category})
 	if err != nil {
 		return err
 	}
@@ -241,13 +241,13 @@ func (r *Result) movement(ctx context.Context, p *ledger.Purchases) error {
 	if err != nil {
 		return err
 	}
-	r.Columns = []Column{{"sku", "SKU", Text}, {"item", "Item", Text}, {"opening", "Opening", Count},
+	r.Columns = []Column{{"item", "Item", Text}, {"sku", "SKU", Text}, {"opening", "Opening", Count},
 		{"bought", "Bought", Quantity}, {"sold", "Sold", Quantity}, {"other", "Other", Quantity}, {"closing", "Closing", Count}}
 	figures := func(f ledger.StockMovementRow) []Cell {
 		return []Cell{num(Count, f.Opening), num(Quantity, f.Bought), num(Quantity, f.Sold), num(Quantity, f.Other), num(Count, f.Closing)}
 	}
 	for _, row := range rep.Rows {
-		r.addRow(itemLink(row.ItemID), append([]Cell{text(row.SKU), text(row.Name)}, figures(row)...)...)
+		r.addRow(itemLink(row.ItemID), append([]Cell{text(row.Name), text(row.SKU)}, figures(row)...)...)
 	}
 	r.setTotals(2, figures(rep.Totals)...)
 	return nil

@@ -418,8 +418,8 @@ func TestEachReportHasColumnsRowsAndTotalsThatLineUp(t *testing.T) {
 			"Cola | COLA | 6 | $ 48.00 | 10 | $ 50.00",
 		}, "– | – | 10 | $ 60.00 | 20 | $ 70.00"},
 		{StockMovement, "", []string{
-			"CHIP | Chips | 0 | +10 | -4 | 0 | 6",
-			"COLA | Cola | 0 | +10 | -6 | 0 | 4",
+			"Chips | CHIP | 0 | +10 | -4 | 0 | 6",
+			"Cola | COLA | 0 | +10 | -6 | 0 | 4",
 		}, "– | – | 0 | +20 | -10 | 0 | 10"},
 		{StockValue, "item", []string{"Chips | CHIP | 6 | $ 12.00 | %s", "Cola | COLA | 4 | $ 20.00 | %s"}, "– | – | 10 | $ 32.00 | –"},
 		{StockValue, "category", []string{"Drinks | 4 | $ 20.00 | %s", "Snacks | 6 | $ 12.00 | %s"}, "– | 10 | $ 32.00 | –"},
@@ -643,5 +643,69 @@ func TestPrintLimitIsTwoThousand(t *testing.T) {
 	t.Parallel()
 	if PrintLimit != 2000 {
 		t.Errorf("PrintLimit = %d", PrintLimit)
+	}
+}
+
+func TestEveryReportThatListsItemsPutsTheNameFirstAndTheSKUSecond(t *testing.T) {
+	t.Parallel()
+	s := newShop(t, "Cola")
+	for _, c := range []struct {
+		name  Name
+		group string
+	}{{Profit, "item"}, {SalesAndPurchases, "item"}, {StockMovement, ""}, {StockValue, "item"}, {Losses, "item"}} {
+		r := run(t, s, c.name, c.group)
+		if len(r.Columns) < 2 || r.Columns[0].Key != "item" || r.Columns[1].Key != "sku" {
+			t.Errorf("%s: leading columns are %v, want Item then SKU", c.name, r.Columns)
+		}
+		for i, link := range r.Links {
+			if link == "" {
+				t.Errorf("%s: row %d does not lead to its item", c.name, i)
+			}
+		}
+	}
+}
+
+func TestProfitTakesACategoryAndSaysSoInItsSettings(t *testing.T) {
+	t.Parallel()
+	s := newShop(t, "Cola")
+	if !mustDef(t, Profit).HasCategory {
+		t.Fatal("the profit report has no category filter")
+	}
+	p := window()
+	p.Group, p.Category = "item", "Drinks"
+	r, err := Run(t.Context(), s.purchases, mustDef(t, Profit), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRows(t, r, []string{"Cola | COLA | 1 | 6 | $ 48.00 | $ 30.00 | $ 18.00 | 37.5%"}, "– | – | 1 | 6 | $ 48.00 | $ 30.00 | $ 18.00 | 37.5%")
+	if last := r.Settings[len(r.Settings)-1]; last != [2]string{"Category", "Drinks"} {
+		t.Errorf("settings = %v", r.Settings)
+	}
+	params, errs := parse(t, mustDef(t, Profit), "category=+Drinks+", time.Now(), time.UTC)
+	if len(errs) > 0 || params.Category != "Drinks" {
+		t.Errorf("category parsed as %q with errors %v", params.Category, errs)
+	}
+}
+
+func TestANegativeFigureStaysAPlainHyphenNumberInTheDocument(t *testing.T) {
+	t.Parallel()
+	r := Result{
+		Def:     Def{Title: "T"},
+		Columns: []Column{{"money", "Money", Money}, {"qty", "Quantity", Quantity}, {"margin", "Margin", Percent}},
+		Rows:    [][]Cell{{num(Money, -450), num(Quantity, -3), num(Percent, -125)}},
+		Totals:  []Cell{num(Money, -450), num(Quantity, -3), num(Percent, -125)},
+	}
+	doc, err := r.Document(usd, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{tabular.Decimal("-4.50"), int64(-3), tabular.Decimal("-12.5")}
+	if !reflect.DeepEqual(doc.Sheet.Rows[0], want) {
+		t.Errorf("row = %#v, want %#v", doc.Sheet.Rows[0], want)
+	}
+	for _, tot := range doc.Totals {
+		if !strings.HasPrefix(tot[1], "-") || strings.Contains(tot[1], "−") {
+			t.Errorf("total %v is not a plain hyphen number", tot)
+		}
 	}
 }

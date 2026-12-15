@@ -553,3 +553,70 @@ func TestProfitAgreesWithTotalsAfterRandomChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestProfitCategoryFilterKeepsOnlyThatCategoryInEveryGroupingAndTheTotals(t *testing.T) {
+	t.Parallel()
+	d, purchases := openShop(t)
+	exec(t, d, "UPDATE items SET category = 'Drinks', version = version + 1 WHERE id IN (1, 2)")
+	exec(t, d, "UPDATE items SET category = 'drinks', version = version + 1 WHERE id = 3")
+	day := func(n int) int64 { return utc(time.June, n, 10).UnixMilli() }
+	first := soldAt(t, d, day(2), soldLine{itemID: 1, quantity: 4, cost: 400}, soldLine{itemID: 3, quantity: 2, cost: 200}, soldLine{itemID: 2, quantity: 1, cost: 100})
+	soldAt(t, d, day(9), soldLine{itemID: 2, quantity: 3, cost: 300}, soldLine{itemID: 3, quantity: 5, cost: 500})
+	refundedAt(t, d, day(3), first, 1, 1)
+	refundedAt(t, d, day(10), first, 2, 1)
+	all := ReportPeriod{Location: time.UTC, From: utc(time.June, 1, 0), To: utc(time.June, 30, 0)}
+
+	filtered := func(g ProfitGroup, category string) ProfitReport {
+		t.Helper()
+		got, err := purchases.ProfitReport(t.Context(), ProfitQuery{Period: all, Group: g, Category: category})
+		if err != nil {
+			t.Fatalf("ProfitReport(%s, %q) = %v", g, category, err)
+		}
+		return got
+	}
+
+	byItem := filtered(ProfitByItem, "Drinks")
+	if len(byItem.Rows) != 2 || byItem.Rows[0].ItemID == 3 || byItem.Rows[1].ItemID == 3 {
+		t.Errorf("by item rows = %v, want items 1 and 2 only", profitLines(byItem.Rows))
+	}
+	byDay := filtered(ProfitByDay, "Drinks")
+	if got := len(tradedProfitRows(byDay.Rows)); got != 3 {
+		t.Errorf("%d days trade in Drinks, want 3 (two sale days, one refund day)", got)
+	}
+	if byDay.Totals.Sales != 2 {
+		t.Errorf("Drinks totals count %d sales, want 2", byDay.Totals.Sales)
+	}
+	// The totals of the category equal the sum of its items, in every grouping.
+	var want ProfitFigures
+	for _, id := range []int64{1, 2} {
+		row := itemRow(t, filtered(ProfitByItem, "").Rows, id)
+		want.NetQuantity += row.NetQuantity
+		want.NetSales += row.NetSales
+		want.CostOfSold += row.CostOfSold
+		want.GrossProfit += row.GrossProfit
+	}
+	for _, g := range []ProfitGroup{ProfitByItem, ProfitByCategory, ProfitByDay, ProfitByWeek, ProfitByMonth} {
+		got := filtered(g, "Drinks")
+		quantity, netSales, cost, profit := sumOfRows(got.Rows)
+		if got.Totals.NetQuantity != want.NetQuantity || got.Totals.NetSales != want.NetSales || got.Totals.CostOfSold != want.CostOfSold || got.Totals.GrossProfit != want.GrossProfit {
+			t.Errorf("by %s: Drinks totals = %+v, want the items' sum %+v", g, got.Totals, want)
+		}
+		if quantity != want.NetQuantity || netSales != want.NetSales || cost != want.CostOfSold || profit != want.GrossProfit {
+			t.Errorf("by %s: Drinks rows add up to %d, %d, %d, %d, want %+v", g, quantity, netSales, cost, profit, want)
+		}
+	}
+	if rows := filtered(ProfitByCategory, "Drinks").Rows; len(rows) != 1 || rows[0].Label != "Drinks" {
+		t.Errorf("by category with a filter = %v, want only Drinks", profitLines(rows))
+	}
+	// The match is exact: capitals count, a blank filter is none, and nothing
+	// matches the items with no category.
+	if got := filtered(ProfitByItem, "drinks").Rows; len(got) != 1 || got[0].ItemID != 3 {
+		t.Errorf("drinks matched %v, want item 3 only", profitLines(got))
+	}
+	if got := filtered(ProfitByItem, "  ").Rows; len(got) != 3 {
+		t.Errorf("a blank category left %d rows, want all 3", len(got))
+	}
+	if got := filtered(ProfitByItem, "Nothing"); len(got.Rows) != 0 || got.Totals.Sales != 0 || got.Totals.NetSales != 0 {
+		t.Errorf("an unknown category gave %v and totals %+v, want none", profitLines(got.Rows), got.Totals)
+	}
+}

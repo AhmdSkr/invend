@@ -36,6 +36,8 @@ type reportsPage struct {
 	viewer
 	Defs     []report.Def
 	From, To string
+	// Zone is the time zone the default period is counted in.
+	Zone string
 }
 
 func (reportsPage) templateName() string { return "reports" }
@@ -46,6 +48,9 @@ func (reportsPage) Section() string      { return "reports" }
 type reportCell struct {
 	Text    string
 	IsRight bool
+	// IsNegative says the figure is below zero, which the page shows in the
+	// error colour with a true minus sign.
+	IsNegative bool
 }
 
 // reportRow is one row of the table, with the page its first cell leads to,
@@ -128,9 +133,11 @@ func (p prices) zoneCurrency() currency.Currency {
 }
 
 func (s *site) reportsIndex(w http.ResponseWriter, r *http.Request) {
-	today := time.Now().In(readerZone(r))
+	zone := readerZone(r)
+	today := time.Now().In(zone)
 	s.show(w, r, http.StatusOK, reportsPage{
 		viewer: viewerOf(r.Context()),
+		Zone:   zone.String(),
 		Defs:   report.Defs(),
 		From:   today.AddDate(0, 0, -29).Format("2006-01-02"),
 		To:     today.Format("2006-01-02"),
@@ -262,6 +269,10 @@ func (run reportRun) fill(r *http.Request) reportPage {
 	return p
 }
 
+// minusSign is the true minus sign that negative figures show on a page; the
+// files keep the plain hyphen.
+const minusSign = "\u2212"
+
 // cell words one cell of the result. Money is the amount alone: its column
 // heading names the currency, as the other tables do.
 func (run reportRun) cell(c report.Cell) reportCell {
@@ -272,7 +283,17 @@ func (run reportRun) cell(c report.Cell) reportCell {
 	} else {
 		text = run.result.Format(c, cur)
 	}
-	return reportCell{Text: text, IsRight: c.Kind != report.Text && c.Kind != report.Day}
+	cell := reportCell{Text: text, IsRight: c.Kind != report.Text && c.Kind != report.Day}
+	switch c.Kind {
+	case report.Count, report.Money, report.Quantity, report.Percent:
+		if !c.Absent && c.Int < 0 {
+			// Only money and margin are red: a column of units that are always
+			// negative, such as stock sold, would be red on every row.
+			cell.IsNegative = c.Kind == report.Money || c.Kind == report.Percent
+			cell.Text = minusSign + strings.TrimPrefix(text, "-")
+		}
+	}
+	return cell
 }
 
 func (run reportRun) columns() []reportColumn {

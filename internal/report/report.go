@@ -33,7 +33,7 @@ var defs = []Def{
 	{
 		Name: Profit, Title: "Profit",
 		Blurb:     "How much you earned on what you sold, after the cost of the goods.",
-		HasPeriod: true, Groups: []string{"day", "week", "month", "item", "category"},
+		HasPeriod: true, Groups: []string{"day", "week", "month", "item", "category"}, HasCategory: true,
 	},
 	{
 		Name: SalesAndPurchases, Title: "Sales and purchases",

@@ -453,3 +453,29 @@ func TestANegativeNumberInTheSettingsAndTotalsIsNotChanged(t *testing.T) {
 		t.Errorf("text starting with a minus was not protected: %q", got)
 	}
 }
+
+func TestXLSXMoneyInTheSettingsAndTotalsGetsTheNumberFormatOfItsDecimalPlaces(t *testing.T) {
+	d := Document{
+		Settings: [][2]string{{"Limit", "25"}, {"Rate", "1.125"}},
+		Totals:   [][2]string{{"Total Net sales", "296.00"}, {"Total Margin", "37.5"}, {"Total Count", "4"}},
+		Sheet:    Sheet{Columns: []Column{{"a", "A"}}, Rows: [][]any{{Decimal("5.00")}}},
+	}
+	parts, _ := xlsxOf(t, d)
+	var sd sheetDoc
+	if err := xml.Unmarshal([]byte(parts["xl/worksheets/sheet1.xml"]), &sd); err != nil {
+		t.Fatal(err)
+	}
+	st := parts["xl/styles.xml"]
+	for _, want := range []string{`formatCode="0.0"`, `formatCode="0.000"`, `numFmtId="2"`} {
+		if !strings.Contains(st, want) {
+			t.Errorf("styles lack %s: %s", want, st)
+		}
+	}
+	// Styles come one for each count of decimal places, ascending: 1, 2, 3.
+	for i, want := range map[int][2]string{0: {"", "25"}, 1: {"4", "1.125"}, 2: {"3", "296.00"}, 3: {"2", "37.5"}, 4: {"", "4"}} {
+		c := sd.Rows[i].Cells[1]
+		if c.S != want[0] || c.V != want[1] {
+			t.Errorf("row %d: style %q value %q, want style %q value %q", i, c.S, c.V, want[0], want[1])
+		}
+	}
+}

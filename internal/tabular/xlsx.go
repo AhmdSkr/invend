@@ -120,9 +120,18 @@ func plainNumber(s string) bool {
 	return len(s) <= 15
 }
 
-// numberStyles lists, ascending, the decimal places of every Decimal cell.
+// numberStyles lists, ascending, the decimal places of every Decimal cell and
+// of every settings or totals value that is written as a number with a
+// fraction.
 func numberStyles(d Document) []int {
 	seen := map[int]bool{}
+	for _, ps := range [][][2]string{d.Settings, d.Totals} {
+		for _, p := range ps {
+			if plainNumber(p[1]) && decimalPlaces(p[1]) > 0 {
+				seen[decimalPlaces(p[1])] = true
+			}
+		}
+	}
 	for _, row := range d.Sheet.Rows {
 		for _, v := range row {
 			if dec, ok := v.(Decimal); ok {
@@ -234,7 +243,11 @@ func sheetXML(d Document) string {
 	}
 	value := func(ref, s string) {
 		if plainNumber(s) {
-			b.WriteString(`<c r="` + ref + `"><v>` + s + `</v></c>`)
+			style := ""
+			if n := decimalPlaces(s); n > 0 {
+				style = ` s="` + strconv.Itoa(styleOf[n]) + `"`
+			}
+			b.WriteString(`<c r="` + ref + `"` + style + `><v>` + s + `</v></c>`)
 			return
 		}
 		text(ref, s, 0)

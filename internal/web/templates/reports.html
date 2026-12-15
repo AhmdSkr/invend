@@ -1,8 +1,9 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "bar-icon"}}<span class="size-7 shrink-0">{{template "icon" "print"}}</span>{{end}}
+{{define "scripts"}}<script src="{{asset "time-zone.js"}}" defer></script>{{end}}
 {{define "content"}}
 <div class="dot-grid" aria-hidden="true"><span></span></div>
-<section aria-labelledby="reports-list" class="mb-6">
+<section aria-labelledby="reports-list" class="mb-6" data-time-zone="{{.Zone}}">
   <h2 id="reports-list" class="sr-only">Reports</h2>
   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
     {{range .Defs}}

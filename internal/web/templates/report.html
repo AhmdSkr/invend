@@ -1,8 +1,10 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "bar-icon"}}<span class="size-7 shrink-0">{{template "icon" "print"}}</span>{{end}}
+{{define "scripts"}}<script src="{{asset "time-zone.js"}}" defer></script>{{end}}
 {{define "content"}}
 <div class="dot-grid" aria-hidden="true"><span></span></div>
-<div class="card bg-base-100 border border-base-300 shadow-sm">
+{{/* time-zone.js reads the zone the days are counted in, and loads the page once more when the reader's zone is another. */}}
+<div class="card bg-base-100 border border-base-300 shadow-sm" data-time-zone="{{.Zone}}">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4">
     <div>
       <h2 class="text-lg font-semibold">{{.Def.Title}}</h2>
@@ -71,13 +73,13 @@
     </thead>
     <tbody>
       {{range .Rows}}
-      <tr class="row-hover">{{$href := .Href}}{{range $i, $c := .Cells}}<td class="{{if $c.IsRight}}text-right tabular-nums{{end}}">{{if and (eq $i 0) $href}}<a href="{{$href}}" class="link link-primary">{{$c.Text}}</a>{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
+      <tr class="row-hover">{{$href := .Href}}{{range $i, $c := .Cells}}<td class="{{if $c.IsRight}}text-right tabular-nums{{end}}{{if $c.IsNegative}} text-error{{end}}">{{if and (eq $i 0) $href}}<a href="{{$href}}" class="link link-primary">{{$c.Text}}</a>{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
       {{else}}
       <tr><td colspan="{{len .Columns}}" class="text-center text-base-content/60 py-12">{{.Empty}}</td></tr>
       {{end}}
     </tbody>
     <tfoot class="font-semibold">
-      <tr>{{range $i, $c := .Totals}}<td{{if $c.IsRight}} class="text-right tabular-nums"{{end}}>{{if eq $i 0}}Total, all rows{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
+      <tr>{{range $i, $c := .Totals}}<td{{if $c.IsRight}} class="text-right tabular-nums{{if $c.IsNegative}} text-error{{end}}"{{end}}>{{if eq $i 0}}Total, all rows{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
     </tfoot>
   </table>
   </div>

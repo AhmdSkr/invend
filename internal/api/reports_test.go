@@ -120,6 +120,23 @@ func TestGetReportProfitByItemCategoryAndDay(t *testing.T) {
 	}
 }
 
+func TestGetReportProfitTakesACategory(t *testing.T) {
+	t.Parallel()
+	s, _, _ := colaAndChips(t, "Cola")
+
+	body := readJSON(t, s.get(reportsPath+"profit?group=item&category=Drinks", s.secret))
+	if settings, _ := body["settings"].(map[string]any); settings["category"] != "Drinks" {
+		t.Errorf("settings = %v, want the category", settings)
+	}
+	rows := reportItems(t, body, "item")
+	if len(rows) != 1 || rows["Cola"]["gross_profit"] != "18.00" {
+		t.Errorf("rows = %v, want Cola only", rows)
+	}
+	if got := body["totals"].(map[string]any)["gross_profit"]; got != "18.00" {
+		t.Errorf("totals profit = %v, want 18.00", got)
+	}
+}
+
 func TestGetReportStockMovementRowsAddUp(t *testing.T) {
 	t.Parallel()
 	s, _, _ := colaAndChips(t, "Cola")
