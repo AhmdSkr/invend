@@ -1,7 +1,7 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "bar-title"}}Audit{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script><script src="{{asset "filter-focus.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* One action's effects, oldest first, under the action's own row as the
      audit shows it. */}}
@@ -27,7 +27,7 @@
   <form method="get" action="{{.Path}}" role="search" aria-label="Filter the effects"
         class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40">
     <label class="select select-sm w-full sm:w-52"><span class="label">Resource</span>
-      <select name="resource" aria-label="Resource">{{range .Resources}}<option value="{{.Value}}"{{if eq .Value $.Filter.Resource}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <select id="effects-resource" name="resource" aria-label="Resource">{{range .Resources}}<option value="{{.Value}}"{{if eq .Value $.Filter.Resource}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     </label>
     <label class="input input-sm w-full sm:w-36"><span class="label">ID</span>
       <input type="text" name="resource_id" value="{{.Filter.ResourceIDValue}}" inputmode="numeric" pattern="[0-9]*" placeholder="Any" aria-label="Resource ID" autocomplete="off">

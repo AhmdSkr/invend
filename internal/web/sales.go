@@ -41,7 +41,7 @@ func (salesPage) Section() string      { return "sales" }
 func (p salesPage) IsFiltered() bool { return len(p.Filter.query()) > 0 }
 
 // Badges are the filters in use, each with the link that drops it.
-func (p salesPage) Badges() []filterBadge { return p.Filter.badges(salesPath, p.Users) }
+func (p salesPage) Badges() []filterBadge { return p.Filter.badges(salesPath, "sales", p.Users) }
 
 // BadgeRow is the filters in use, as the shared badges row shows them.
 func (p salesPage) BadgeRow() filterBadges {

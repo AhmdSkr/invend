@@ -246,7 +246,7 @@ func TestScriptsAreServedHashedAsJavaScript(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "feed.js", "receipt-print.js", "cart.js", "zxing.min.js", "time-zone.js", "chart.umd.min.js"} {
+	for _, name := range []string{"local-time.js", "copy-key.js", "dialog-commands.js", "toast-close.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "feed.js", "receipt-print.js", "cart.js", "zxing.min.js", "time-zone.js", "chart.umd.min.js", "filter-focus.js"} {
 		if _, ok := siteStatic.urls[name]; !ok {
 			t.Errorf("%s is not served", name)
 		}

@@ -31,9 +31,9 @@ const (
 )
 
 // listItems shows a page of the items the query picks: q searches SKU and
-// name, category narrows to one category, and archived=include lists
-// archived items too. htmx searching or turning pages gets the results
-// alone. A search too long to run is dropped, and a toast says so.
+// name, category narrows to one category, archived=include lists
+// archived items too, and low_stock=true narrows to the items low on stock.
+// htmx searching or turning pages gets the results alone. A search too long to run is dropped, and a toast says so.
 func (s *site) listItems(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	p := itemsPage{
@@ -42,6 +42,7 @@ func (s *site) listItems(w http.ResponseWriter, r *http.Request) {
 			Q:               query.Get("q"),
 			Category:        query.Get("category"),
 			IncludeArchived: query.Get("archived") == "include",
+			LowStock:        query.Get("low_stock") == "true",
 		},
 		IsFragment: wantsTable(r, itemsTable),
 	}
@@ -82,7 +83,31 @@ func (s *site) listItems(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.Items = items
+	if p.OnHand, err = s.onHand(r.Context(), items); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.showTables(w, r, http.StatusOK, p, itemsTable)
+}
+
+// onHand reads what each of items that can be low has on hand, by ID, in one
+// statement for them all.
+func (s *site) onHand(ctx context.Context, items []catalog.Item) (map[int64]int64, error) {
+	ids := []int64{}
+	for _, item := range items {
+		if !item.IsArchived() && item.LowStockThreshold != nil {
+			ids = append(ids, item.ID)
+		}
+	}
+	stocked, err := s.purchases.CartItems(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	quantities := make(map[int64]int64, len(stocked))
+	for _, item := range stocked {
+		quantities[item.ID] = item.Quantity
+	}
+	return quantities, nil
 }
 
 // viewParam is the query parameter that picks the view of an item's ledger.

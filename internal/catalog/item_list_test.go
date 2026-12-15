@@ -348,8 +348,8 @@ func TestAPageOfItemsAndTheirTagsIsOneStatement(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{"by name", listItemsSQL, []any{nil, nil, false, 10, 0}},
-		{"by ID", listItemsAfterSQL, []any{nil, nil, false, 0, 10}},
+		{"by name", listItemsSQL, []any{nil, nil, false, false, 10, 0}},
+		{"by ID", listItemsAfterSQL, []any{nil, nil, false, false, 0, 10}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			q := &countingQuerier{Querier: d}

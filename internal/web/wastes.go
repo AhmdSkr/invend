@@ -47,7 +47,7 @@ func (wastesPage) Section() string      { return "waste" }
 func (p wastesPage) IsFiltered() bool { return len(p.Filter.query()) > 0 }
 
 // Badges are the filters in use, each with the link that drops it.
-func (p wastesPage) Badges() []filterBadge { return p.Filter.badges(wasteListPath, p.Users) }
+func (p wastesPage) Badges() []filterBadge { return p.Filter.badges(wasteListPath, "waste", p.Users) }
 
 // BadgeRow is the filters in use, as the shared badges row shows them.
 func (p wastesPage) BadgeRow() filterBadges {

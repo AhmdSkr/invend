@@ -85,6 +85,13 @@ html:has([data-item-form]) {
   scroll-padding-bottom: 5.0625rem;
 }
 
+/* Removing a filter badge leads to that filter's control (the link's
+   fragment), which is scrolled to and focused: keep it clear of the top
+   bar. */
+[role="search"] :is(input, select) {
+  scroll-margin-top: 5rem;
+}
+
 /* Page messages (shell/toasts.html). The stack sits at the bottom end, away
    from the top bar's buttons, clear of the home indicator and any notch,
    above every bar and list the pages have (the top bar is 10; the opened

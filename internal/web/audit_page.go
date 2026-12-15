@@ -211,7 +211,7 @@ func auditBadges(f auditFilter, users []auth.User) []filterBadge {
 		}
 		rest := f
 		rest.UserID = 0
-		out = append(out, filterBadge{Label: "User", Value: name, Href: rest.href()})
+		out = append(out, filterBadge{Label: "User", Value: name, Href: rest.href(), Control: "audit-user"})
 	}
 	if f.Resource != "" {
 		value := f.Resource
@@ -219,7 +219,7 @@ func auditBadges(f auditFilter, users []auth.User) []filterBadge {
 			value += " #" + strconv.FormatInt(f.ResourceID, 10)
 		}
 		rest := auditFilter{UserID: f.UserID}
-		out = append(out, filterBadge{Label: "Resource", Value: value, Href: rest.href(), Mono: true})
+		out = append(out, filterBadge{Label: "Resource", Value: value, Href: rest.href(), Mono: true, Control: "audit-resource"})
 	}
 	return out
 }

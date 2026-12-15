@@ -15,18 +15,20 @@ import (
 
 // The field names a ValidationError reports, as the API spells them.
 const (
-	FieldSKU          = "sku"
-	FieldName         = "name"
-	FieldDescription  = "description"
-	FieldUnit         = "unit"
-	FieldCategory     = "category"
-	FieldTags         = "tags"
-	FieldSellingPrice = "selling_price"
+	FieldSKU               = "sku"
+	FieldName              = "name"
+	FieldDescription       = "description"
+	FieldUnit              = "unit"
+	FieldCategory          = "category"
+	FieldTags              = "tags"
+	FieldSellingPrice      = "selling_price"
+	FieldLowStockThreshold = "low_stock_threshold"
 )
 
 const (
-	maxTags   = 20
-	maxTagLen = 50
+	maxTags              = 20
+	maxTagLen            = 50
+	maxLowStockThreshold = 1_000_000_000
 )
 
 // errPriceNeedsCurrency refuses a price while no currency is set.
@@ -54,6 +56,9 @@ type NewItem struct {
 	// SellingPrice is the price as typed, read in the stored currency; nil
 	// is no price. An empty string is not a price and is refused.
 	SellingPrice *string
+	// LowStockThreshold is the stock on hand at or below which the item is
+	// low; nil is no threshold.
+	LowStockThreshold *int64
 	// Image is the item's image, stored with it; nil is none.
 	Image []byte
 }
@@ -81,13 +86,14 @@ func Clear[T any]() Change[T] {
 // is refused; a present Tags replaces every tag, and clearing it or setting it
 // empty removes them. SellingPrice is the price as typed, as on NewItem.
 type Patch struct {
-	SKU          Change[string]
-	Name         Change[string]
-	Description  Change[string]
-	Unit         Change[string]
-	Category     Change[string]
-	Tags         Change[[]string]
-	SellingPrice Change[string]
+	SKU               Change[string]
+	Name              Change[string]
+	Description       Change[string]
+	Unit              Change[string]
+	Category          Change[string]
+	Tags              Change[[]string]
+	SellingPrice      Change[string]
+	LowStockThreshold Change[int64]
 }
 
 var (
@@ -149,6 +155,15 @@ func checkPrice(s string, cur currency.Currency, hasCurrency bool) (int64, error
 		return 0, errPriceNeedsCurrency
 	}
 	return cur.Parse(s)
+}
+
+// checkLowStockThreshold refuses a threshold outside 0 to
+// maxLowStockThreshold.
+func checkLowStockThreshold(n int64) error {
+	if n < 0 || n > maxLowStockThreshold {
+		return errors.New("a low-stock threshold is a whole number from 0 to 1000000000")
+	}
+	return nil
 }
 
 // compareFold orders strings ignoring ASCII case only, as SQLite's NOCASE

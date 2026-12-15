@@ -3,7 +3,7 @@
      htmx replaces out of band, so a dropped filter says so without the page
      reloading. */}}
 {{define "page-toasts"}}<div id="purchases-toasts">{{template "toasts" .Toasts}}</div>{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "filter-focus.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 <div class="dot-grid" aria-hidden="true"><span></span></div>
 <div class="card bg-base-100 border border-base-300 shadow-sm">

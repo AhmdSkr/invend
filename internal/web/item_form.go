@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/AhmdSkr/invend/internal/catalog"
@@ -40,6 +41,7 @@ type itemFields struct {
 	Category    string
 	Tags        string
 	Price       string
+	Threshold   string
 }
 
 // newItemForm shows the new item form, empty but for its unit, with why the
@@ -80,6 +82,8 @@ func (s *site) createItem(w http.ResponseWriter, r *http.Request) {
 		Unit:        f.Unit,
 		Category:    f.Category,
 		Tags:        splitTags(f.Tags),
+
+		LowStockThreshold: thresholdOf(f.Threshold),
 	}
 	if strings.TrimSpace(f.Price) != "" {
 		in.SellingPrice = &f.Price
@@ -259,6 +263,7 @@ func itemFieldsFrom(r *http.Request) itemFields {
 		Category:    pickedOrNew(r, catalog.FieldCategory),
 		Tags:        strings.Join(splitTags(r.PostFormValue(catalog.FieldTags)), ", "),
 		Price:       r.PostFormValue(catalog.FieldSellingPrice),
+		Threshold:   r.PostFormValue(catalog.FieldLowStockThreshold),
 	}
 }
 
@@ -292,6 +297,8 @@ func patchOf(f itemFields, isPriceSent bool) catalog.Patch {
 		Unit:        catalog.Set(f.Unit),
 		Category:    optionalChange(f.Category),
 		Tags:        catalog.Set(splitTags(f.Tags)),
+
+		LowStockThreshold: thresholdChange(f.Threshold),
 	}
 	if isPriceSent {
 		p.SellingPrice = optionalChange(f.Price)
@@ -307,6 +314,31 @@ func optionalChange(v string) catalog.Change[string] {
 	return catalog.Set(v)
 }
 
+// thresholdOf is the threshold typed, nil when nothing was. What is not a
+// whole number that fits, or leads with a plus sign, reads as -1, which the
+// catalog refuses, so it is said why in the catalog's own sentence, along
+// with any other field's.
+func thresholdOf(typed string) *int64 {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return nil
+	}
+	n, err := strconv.ParseInt(typed, 10, 64)
+	if err != nil || strings.HasPrefix(typed, "+") {
+		n = -1
+	}
+	return &n
+}
+
+// thresholdChange sets the threshold to the one typed, or clears it when
+// nothing was.
+func thresholdChange(typed string) catalog.Change[int64] {
+	if n := thresholdOf(typed); n != nil {
+		return catalog.Set(*n)
+	}
+	return catalog.Clear[int64]()
+}
+
 // storedFields are item's fields as the edit form fills them, the price
 // ungrouped as the form reads it back.
 func storedFields(item catalog.Item, pr prices) itemFields {
@@ -320,6 +352,9 @@ func storedFields(item catalog.Item, pr prices) itemFields {
 	}
 	if item.SellingPrice != nil && pr.setting != nil {
 		f.Price = pr.setting.Currency.Format(*item.SellingPrice)
+	}
+	if item.LowStockThreshold != nil {
+		f.Threshold = strconv.FormatInt(*item.LowStockThreshold, 10)
 	}
 	return f
 }

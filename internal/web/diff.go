@@ -93,6 +93,7 @@ func itemChanges(prev, cur *catalog.Item, money prices) []fieldChange {
 			New:   priceText(money, cur.SellingPrice),
 		})
 	}
+	out = appendText(out, "Low-stock threshold", thresholdText(prev.LowStockThreshold), thresholdText(cur.LowStockThreshold))
 	out = appendText(out, "Description", prev.Description, cur.Description)
 	if c, ok := tagChange(prev.Tags, cur.Tags); ok {
 		out = append(out, c)
@@ -206,6 +207,14 @@ func priceText(money prices, minorUnits *int64) string {
 		return strconv.FormatInt(*minorUnits, 10)
 	}
 	return p.Symbol + noBreakSpace + p.Amount
+}
+
+// thresholdText is a low-stock threshold in digits; empty for none.
+func thresholdText(n *int64) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.FormatInt(*n, 10)
 }
 
 func imageOf(it *catalog.Item) int64 {

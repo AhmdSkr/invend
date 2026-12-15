@@ -359,9 +359,9 @@ func TestTheItemsBadgesEachDropOnlyTheirFilter(t *testing.T) {
 	body := s.do(t, http.MethodGet, "/items?q=lamp&category=Lamps&archived=include", nil, root).Body.String()
 	for _, want := range []string{
 		"Showing:",
-		`<a href="/items?archived=include&amp;category=Lamps" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Search lamp">`,
-		`<a href="/items?archived=include&amp;q=lamp" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Category Lamps">`,
-		`<a href="/items?category=Lamps&amp;q=lamp" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Archived Included">`,
+		`<a href="/items?archived=include&amp;category=Lamps" data-filter-control="items-q" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Search lamp">`,
+		`<a href="/items?archived=include&amp;q=lamp" data-filter-control="items-category-box" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Category Lamps">`,
+		`<a href="/items?category=Lamps&amp;q=lamp" data-filter-control="items-archived" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Archived Included">`,
 		`<a href="/items" class="btn btn-ghost btn-xs">Clear all</a>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -373,8 +373,39 @@ func TestTheItemsBadgesEachDropOnlyTheirFilter(t *testing.T) {
 	}
 	// Alone, a badge links to the plain list.
 	body = s.do(t, http.MethodGet, "/items?q=lamp", nil, root).Body.String()
-	if !strings.Contains(body, `<a href="/items" class="badge badge-soft`) || strings.Count(body, `aria-label="Remove filter:`) != 1 {
+	if !strings.Contains(body, `<a href="/items" data-filter-control="items-q" class="badge badge-soft`) || strings.Count(body, `aria-label="Remove filter:`) != 1 {
 		t.Errorf("a lone badge does not link to the plain list: %s", body)
+	}
+}
+
+// Removing a badge by keyboard puts the focus back on its filter's control,
+// which the badge names.
+func TestEveryFilterBadgeNamesAControlOnItsList(t *testing.T) {
+	t.Parallel()
+	s := newSite(t).withStocktakes().withWastes()
+	_, root := s.setUp(t)
+	s.addItem(t, catalog.NewItem{SKU: "b", Name: "Bulb"})
+	const documents = "?q=a&item=b&made_by=1&from=2026-03-01&to=2026-03-09&voided=include"
+	links := regexp.MustCompile(`<a href="[^"#]*" data-filter-control="([^"]*)" class="badge badge-soft[^"]*" aria-label="Remove filter:`)
+	for path, badges := range map[string]int{
+		"/items?q=a&category=b&archived=include&low_stock=true": 4,
+		"/purchases" + documents:                                6,
+		"/sales" + documents:                                    6,
+		"/waste" + documents:                                    6,
+		"/stocktakes" + documents:                               6,
+		"/audit?user=1&resource=items":                          2,
+		"/audit/1/effects?resource=users":                       1,
+	} {
+		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
+		found := links.FindAllStringSubmatch(body, -1)
+		if len(found) != badges {
+			t.Errorf("%s: %d badges, want %d", path, len(found), badges)
+		}
+		for _, link := range found {
+			if control := link[1]; control == "" || !strings.Contains(body, `id="`+control+`"`) {
+				t.Errorf("%s: a badge names %q, which is no control on the page", path, control)
+			}
+		}
 	}
 }
 

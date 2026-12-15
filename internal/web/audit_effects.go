@@ -159,7 +159,7 @@ func effectBadges(id int64, f auditFilter) []filterBadge {
 	if f.ResourceID != 0 {
 		value += " #" + strconv.FormatInt(f.ResourceID, 10)
 	}
-	return append(out, filterBadge{Label: "Resource", Value: value, Href: auditEffectsPath(id), Mono: true})
+	return append(out, filterBadge{Label: "Resource", Value: value, Href: auditEffectsPath(id), Mono: true, Control: "effects-resource"})
 }
 
 // effectLines are effects as the table shows them, each named as the feed

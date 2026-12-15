@@ -3,7 +3,7 @@
      htmx replaces out of band, so a refused search says so without the page
      reloading. */}}
 {{define "page-toasts"}}<div id="items-toasts">{{template "toasts" .Toasts}}</div>{{end}}
-{{define "scripts"}}<script src="{{asset "combobox.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "combobox.js"}}" defer></script><script src="{{asset "filter-focus.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 <div class="dot-grid" aria-hidden="true"><span></span></div>
 {{template "currency-banner" .}}
@@ -25,7 +25,7 @@
        choices, whose pick sets the select and sends its change. */}}
   <form method="get" action="/items" role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"
         hx-get="/items" hx-target="#table-items" hx-swap="innerHTML" hx-push-url="true" hx-sync="this:replace"
-        hx-trigger="input changed delay:300ms from:#items-q, change from:#items-category, change from:#items-archived">
+        hx-trigger="input changed delay:300ms from:#items-q, change from:#items-category, change from:#items-archived, change from:#items-low-stock">
     <label class="input input-sm w-full sm:w-72"><span class="label">Search</span>
       <input type="search" id="items-q" name="q" value="{{.Filter.Q}}" maxlength="200" placeholder="Search SKU or name"
              aria-label="Search SKU or name" autocomplete="off" spellcheck="false" class="grow">
@@ -44,6 +44,10 @@
       <label class="flex items-center gap-2 cursor-pointer text-sm">
         <input type="checkbox" id="items-archived" name="archived" value="include"{{if .Filter.IncludeArchived}} checked{{end}} class="toggle toggle-sm">
         Include archived
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer text-sm">
+        <input type="checkbox" id="items-low-stock" name="low_stock" value="true"{{if .Filter.LowStock}} checked{{end}} class="toggle toggle-sm">
+        Low stock
       </label>
       <noscript><button type="submit" class="btn btn-sm">Search</button></noscript>
     </div>
@@ -66,7 +70,8 @@
 {{/* The results and their pager, also answered alone to htmx searching or
      turning pages; that answer carries the toasts, the category choices
      and the filter badges out of band, as a live search can start or end
-     the filtering. An archived item's data cells take the lighter tone and
+     the filtering. An item low or out of stock says so beside its name, as
+     its page does. An archived item's data cells take the lighter tone and
      its thumbnail fades, while its SKU link keeps its colour; a corner
      ribbon, faded to the grey it had in the original, marks it over the
      thumbnail. The thumbnail is the stored image itself, sized here, and is
@@ -109,7 +114,9 @@
           </div>
         </td>
         <td class="max-w-40 truncate"><a href="/items/{{.ID}}" title="{{.SKU}}" class="link link-primary font-mono font-semibold">{{.SKU}}</a></td>
-        <td class="max-w-xs truncate{{if .IsArchived}} text-base-content/70{{end}}" title="{{.Name}}">{{.Name}}</td>
+        <td class="max-w-xs truncate{{if .IsArchived}} text-base-content/70{{end}}" title="{{.Name}}">
+          {{- if $.IsLow .}}<div class="flex items-center gap-2"><span class="truncate">{{.Name}}</span>{{if $.IsOut .}}<span class="badge badge-error badge-soft badge-sm shrink-0">Out of stock</span>{{else}}<span class="badge badge-warning badge-soft badge-sm shrink-0">Low stock</span>{{end}}</div>
+          {{- else}}{{.Name}}{{end}}</td>
         <td class="max-w-40 truncate{{if .IsArchived}} text-base-content/70{{end}}"{{with .Category}} title="{{.}}"{{end}}>{{or .Category "—"}}</td>
         <td class="max-w-36 truncate text-right tabular-nums{{if .IsArchived}} text-base-content/70{{end}}">{{template "price" ($.Price .SellingPrice)}}</td>
       </tr>

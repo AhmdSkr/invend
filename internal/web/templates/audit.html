@@ -1,6 +1,6 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "feed.js"}}" defer></script><script src="{{asset "filter-focus.js"}}" defer></script>{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 <div class="dot-grid" aria-hidden="true"><span></span></div>
 <div class="card bg-base-100 border border-base-300 shadow-sm">
@@ -16,10 +16,10 @@
   <form method="get" action="/audit" role="search" aria-label="Filter the audit"
         class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40">
     <label class="select select-sm w-full sm:w-52"><span class="label">User</span>
-      <select name="user" aria-label="User">{{range .Users}}<option value="{{.Value}}"{{if eq .Value $.Filter.UserValue}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <select id="audit-user" name="user" aria-label="User">{{range .Users}}<option value="{{.Value}}"{{if eq .Value $.Filter.UserValue}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     </label>
     <label class="select select-sm w-full sm:w-52"><span class="label">Resource</span>
-      <select name="resource" aria-label="Resource">{{range .Resources}}<option value="{{.Value}}"{{if eq .Value $.Filter.Resource}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <select id="audit-resource" name="resource" aria-label="Resource">{{range .Resources}}<option value="{{.Value}}"{{if eq .Value $.Filter.Resource}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     </label>
     <label class="input input-sm w-full sm:w-36"><span class="label">ID</span>
       <input type="text" name="resource_id" value="{{.Filter.ResourceIDValue}}" inputmode="numeric" pattern="[0-9]*" placeholder="Any" aria-label="Resource ID" autocomplete="off">

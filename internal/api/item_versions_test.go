@@ -132,7 +132,8 @@ func TestItemVersionsCarryNoAddressSessionOrToken(t *testing.T) {
 	}
 
 	wantKeys := []string{"action", "archived_at", "category", "created_at", "currency", "description",
-		"has_image", "id", "image_id", "name", "selling_price", "sku", "tags", "unit", "updated_at", "version"}
+		"has_image", "id", "image_id", "low_stock_threshold", "name", "selling_price", "sku", "tags", "unit",
+		"updated_at", "version"}
 	wantActionKeys := []string{"action", "at", "user_id", "via"}
 	check := func(t *testing.T, raw string, v map[string]any) {
 		t.Helper()

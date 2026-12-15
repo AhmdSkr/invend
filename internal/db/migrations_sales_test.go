@@ -335,7 +335,7 @@ func TestMigratingToSalesGivesEveryItemAUnitAndKeepsItsRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := db.Open(t.Context(), path)
+	d, err := db.OpenWith(t.Context(), path, migrationsThrough(t, "0003_sales.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

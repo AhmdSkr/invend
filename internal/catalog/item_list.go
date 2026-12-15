@@ -43,6 +43,9 @@ type Filter struct {
 	Category string
 	// IncludeArchived lists archived items too.
 	IncludeArchived bool
+	// LowStock lists only the items that are low: not archived, with a
+	// low-stock threshold and no more than it on hand.
+	LowStock bool
 }
 
 // args are the filter's parameters to the list queries, in order.
@@ -58,7 +61,7 @@ func (f Filter) args() ([]any, error) {
 	if c := strings.TrimSpace(f.Category); c != "" {
 		category = c
 	}
-	return []any{pattern, category, f.IncludeArchived}, nil
+	return []any{pattern, category, f.IncludeArchived, f.LowStock}, nil
 }
 
 // List returns a page of the items f picks, by name ignoring ASCII case,

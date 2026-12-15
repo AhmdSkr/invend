@@ -282,6 +282,11 @@ func TestItemChangesListOnlyWhatChanged(t *testing.T) {
 			want: []fieldChange{{Label: "Selling price", Kind: changeInline, Old: "$" + noBreakSpace + "1.50"}},
 		},
 		{
+			name: "a threshold set",
+			edit: func(it *catalog.Item) { it.LowStockThreshold = ptr(0) },
+			want: []fieldChange{{Label: "Low-stock threshold", Kind: changeInline, New: "0"}},
+		},
+		{
 			name: "the image replaced",
 			edit: func(it *catalog.Item) { it.ImageID = ptr(9) },
 			want: []fieldChange{{Label: "Image", Kind: changeImage, OldImage: 3, NewImage: 9}},
@@ -314,9 +319,9 @@ func TestItemChangesListOnlyWhatChanged(t *testing.T) {
 	t.Run("every field in order", func(t *testing.T) {
 		prev, cur := baseItem(), catalog.Item{
 			SKU: "CRATE-2", Name: "Crate", Description: "Wood.", Unit: "set", Category: "Storage",
-			Tags: []string{"pine"}, SellingPrice: ptr(9), ArchivedAt: time.Now(),
+			Tags: []string{"pine"}, SellingPrice: ptr(9), LowStockThreshold: ptr(2), ArchivedAt: time.Now(),
 		}
-		want := []string{"Name", "SKU", "Category", "Unit", "Selling price", "Description", "Tags", "Image", "Status"}
+		want := []string{"Name", "SKU", "Category", "Unit", "Selling price", "Low-stock threshold", "Description", "Tags", "Image", "Status"}
 		if got := labels(itemChanges(&prev, &cur, usd)); !reflect.DeepEqual(got, want) {
 			t.Errorf("labels = %q, want %q", got, want)
 		}

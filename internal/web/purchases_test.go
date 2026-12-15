@@ -431,20 +431,20 @@ func TestThePurchasesBadgesEachDropOnlyTheirFilter(t *testing.T) {
 	all := url.Values{
 		"q": {"acme"}, "item": {"LMP-1"}, "made_by": {userID}, "from": {"2026-03-01"}, "to": {"2026-03-09"}, "voided": {"include"},
 	}
-	badge := func(drop, label, value string) string {
+	badge := func(drop, control, label, value string) string {
 		rest := url.Values{}
 		for k, v := range all {
 			if k != drop {
 				rest[k] = v
 			}
 		}
-		return `<a href="/purchases?` + strings.ReplaceAll(rest.Encode(), "&", "&amp;") + `" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: ` + label + " " + value + `">`
+		return `<a href="/purchases?` + strings.ReplaceAll(rest.Encode(), "&", "&amp;") + `" data-filter-control="purchases-` + control + `" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: ` + label + " " + value + `">`
 	}
 	body := s.do(t, http.MethodGet, "/purchases?"+all.Encode(), nil, root).Body.String()
 	for _, want := range []string{
 		"Showing:",
-		badge("q", "Search", "acme"), badge("item", "Item", "LMP-1"), badge("made_by", "Made by", "clerk"),
-		badge("from", "From", "2026-03-01"), badge("to", "To", "2026-03-09"), badge("voided", "Voided", "included"),
+		badge("q", "q", "Search", "acme"), badge("item", "item", "Item", "LMP-1"), badge("made_by", "made-by", "Made by", "clerk"),
+		badge("from", "from", "From", "2026-03-01"), badge("to", "to", "To", "2026-03-09"), badge("voided", "voided", "Voided", "included"),
 		`<a href="/purchases" class="btn btn-ghost btn-xs">Clear all</a>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -456,7 +456,7 @@ func TestThePurchasesBadgesEachDropOnlyTheirFilter(t *testing.T) {
 	}
 	// Alone, a badge links to the plain list.
 	body = s.do(t, http.MethodGet, "/purchases?voided=include", nil, root).Body.String()
-	if !strings.Contains(body, `<a href="/purchases" class="badge badge-soft`) || strings.Count(body, `aria-label="Remove filter:`) != 1 {
+	if !strings.Contains(body, `<a href="/purchases" data-filter-control="purchases-voided" class="badge badge-soft`) || strings.Count(body, `aria-label="Remove filter:`) != 1 {
 		t.Errorf("a lone badge does not link to the plain list: %s", body)
 	}
 	// A user nobody has that ID is named by the ID.

@@ -981,7 +981,8 @@ func versionRow(v catalog.ItemVersion, prev *catalog.Item, itemID int64, money p
 // fieldWords is how a sentence names each field a version changed.
 var fieldWords = map[string]string{
 	"Name": "name", "SKU": "SKU", "Category": "category", "Unit": "unit", "Selling price": "price",
-	"Description": "description", "Tags": "tags", "Image": "image", "Status": "status",
+	"Low-stock threshold": "low-stock threshold",
+	"Description":         "description", "Tags": "tags", "Image": "image", "Status": "status",
 }
 
 // versionSentence says what a version changed, after its maker's name, or
@@ -1041,7 +1042,7 @@ func andList(items []string) string {
 const shortHintValue = 20
 
 // versionHint is a version row's few words: the fields when there are many,
-// else each short value old to new.
+// else each short value old to new, an absent one as "(empty)".
 func versionHint(changes []fieldChange) string {
 	if len(changes) > 3 {
 		return strings.Join(changeLabels(changes), ", ")
@@ -1054,9 +1055,17 @@ func versionHint(changes []fieldChange) string {
 		if max(utf8.RuneCountInString(ch.Old), utf8.RuneCountInString(ch.New)) > shortHintValue {
 			continue
 		}
-		parts = append(parts, ch.Label+" "+ch.Old+" → "+ch.New)
+		parts = append(parts, ch.Label+" "+orEmpty(ch.Old)+" → "+orEmpty(ch.New))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// orEmpty is v, or the words shown for no value.
+func orEmpty(v string) string {
+	if v == "" {
+		return "(empty)"
+	}
+	return v
 }
 
 // cloneItem copies it so a row never shares the caller's slices or values.
@@ -1069,6 +1078,10 @@ func cloneItem(it catalog.Item) *catalog.Item {
 	if it.SellingPrice != nil {
 		p := *it.SellingPrice
 		out.SellingPrice = &p
+	}
+	if it.LowStockThreshold != nil {
+		n := *it.LowStockThreshold
+		out.LowStockThreshold = &n
 	}
 	if it.ImageID != nil {
 		id := *it.ImageID

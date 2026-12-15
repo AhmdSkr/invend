@@ -21,44 +21,47 @@ import (
 // itemBody is an item as the API shows it. Optional text that is absent is
 // null, never "".
 type itemBody struct {
-	ID           int64    `json:"id"`
-	SKU          string   `json:"sku"`
-	Name         string   `json:"name"`
-	Description  *string  `json:"description"`
-	Unit         string   `json:"unit"`
-	Category     *string  `json:"category"`
-	Tags         []string `json:"tags"`
-	SellingPrice *string  `json:"selling_price"`
-	Currency     *string  `json:"currency"`
-	HasImage     bool     `json:"has_image"`
-	ImageID      *int64   `json:"image_id"`
-	ArchivedAt   *string  `json:"archived_at"`
-	CreatedAt    string   `json:"created_at"`
-	UpdatedAt    string   `json:"updated_at"`
+	ID                int64    `json:"id"`
+	SKU               string   `json:"sku"`
+	Name              string   `json:"name"`
+	Description       *string  `json:"description"`
+	Unit              string   `json:"unit"`
+	Category          *string  `json:"category"`
+	Tags              []string `json:"tags"`
+	SellingPrice      *string  `json:"selling_price"`
+	Currency          *string  `json:"currency"`
+	LowStockThreshold *int64   `json:"low_stock_threshold"`
+	HasImage          bool     `json:"has_image"`
+	ImageID           *int64   `json:"image_id"`
+	ArchivedAt        *string  `json:"archived_at"`
+	CreatedAt         string   `json:"created_at"`
+	UpdatedAt         string   `json:"updated_at"`
 }
 
 // newItemRequest is the body that creates an item. A missing sku, name or
 // unit reaches the store as "", which it refuses as required.
 type newItemRequest struct {
-	SKU          string   `json:"sku"`
-	Name         string   `json:"name"`
-	Description  string   `json:"description"`
-	Unit         string   `json:"unit"`
-	Category     string   `json:"category"`
-	Tags         []string `json:"tags"`
-	SellingPrice *string  `json:"selling_price"`
+	SKU               string   `json:"sku"`
+	Name              string   `json:"name"`
+	Description       string   `json:"description"`
+	Unit              string   `json:"unit"`
+	Category          string   `json:"category"`
+	Tags              []string `json:"tags"`
+	SellingPrice      *string  `json:"selling_price"`
+	LowStockThreshold *int64   `json:"low_stock_threshold"`
 }
 
 // patchItemRequest is the body that changes an item: each field is kept
 // when absent, cleared by null and set by a value.
 type patchItemRequest struct {
-	SKU          change[string]   `json:"sku"`
-	Name         change[string]   `json:"name"`
-	Description  change[string]   `json:"description"`
-	Unit         change[string]   `json:"unit"`
-	Category     change[string]   `json:"category"`
-	Tags         change[[]string] `json:"tags"`
-	SellingPrice change[string]   `json:"selling_price"`
+	SKU               change[string]   `json:"sku"`
+	Name              change[string]   `json:"name"`
+	Description       change[string]   `json:"description"`
+	Unit              change[string]   `json:"unit"`
+	Category          change[string]   `json:"category"`
+	Tags              change[[]string] `json:"tags"`
+	SellingPrice      change[string]   `json:"selling_price"`
+	LowStockThreshold change[int64]    `json:"low_stock_threshold"`
 }
 
 // change is one field of a patch. encoding/json calls UnmarshalJSON only for
@@ -115,11 +118,15 @@ var (
 		Status: http.StatusBadRequest,
 		Detail: "archived takes only the value include, given once.",
 	}
+	errLowStockFilter = &problem.Problem{
+		Status: http.StatusBadRequest,
+		Detail: "low_stock takes only the value true, given once.",
+	}
 	errNoCurrency = &problem.Problem{Status: http.StatusNotFound, Detail: "No currency is set yet."}
 )
 
-// listItems pages through the items by ID, filtered by q, category and
-// archived=include.
+// listItems pages through the items by ID, filtered by q, category,
+// archived=include and low_stock=true.
 func (a *api) listItems(w http.ResponseWriter, r *http.Request) error {
 	p, err := readPage(r)
 	if err != nil {
@@ -155,13 +162,14 @@ func (a *api) createItem(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	item, err := a.o.Items.Create(r.Context(), a.actorOf(r), catalog.NewItem{
-		SKU:          in.SKU,
-		Name:         in.Name,
-		Description:  in.Description,
-		Unit:         in.Unit,
-		Category:     in.Category,
-		Tags:         in.Tags,
-		SellingPrice: in.SellingPrice,
+		SKU:               in.SKU,
+		Name:              in.Name,
+		Description:       in.Description,
+		Unit:              in.Unit,
+		Category:          in.Category,
+		Tags:              in.Tags,
+		SellingPrice:      in.SellingPrice,
+		LowStockThreshold: in.LowStockThreshold,
 	})
 	if err != nil {
 		return itemProblem(err)
@@ -205,13 +213,14 @@ func (a *api) patchItem(w http.ResponseWriter, r *http.Request) error {
 		return errNotFound
 	}
 	item, err := a.o.Items.Patch(r.Context(), a.actorOf(r), id, catalog.Patch{
-		SKU:          in.SKU.c,
-		Name:         in.Name.c,
-		Description:  in.Description.c,
-		Unit:         in.Unit.c,
-		Category:     in.Category.c,
-		Tags:         in.Tags.c,
-		SellingPrice: in.SellingPrice.c,
+		SKU:               in.SKU.c,
+		Name:              in.Name.c,
+		Description:       in.Description.c,
+		Unit:              in.Unit.c,
+		Category:          in.Category.c,
+		Tags:              in.Tags.c,
+		SellingPrice:      in.SellingPrice.c,
+		LowStockThreshold: in.LowStockThreshold.c,
 	}, version)
 	if err != nil {
 		return itemProblem(err)
@@ -301,18 +310,19 @@ func (a *api) currency(ctx context.Context) (*currency.Currency, error) {
 // currency is set.
 func newItemBody(item catalog.Item, cur *currency.Currency) (itemBody, error) {
 	body := itemBody{
-		ID:          item.ID,
-		SKU:         item.SKU,
-		Name:        item.Name,
-		Description: optionalText(item.Description),
-		Unit:        item.Unit,
-		Category:    optionalText(item.Category),
-		Tags:        item.Tags,
-		HasImage:    item.HasImage,
-		ImageID:     item.ImageID,
-		ArchivedAt:  optionalTimestamp(item.ArchivedAt),
-		CreatedAt:   timestamp(item.CreatedAt),
-		UpdatedAt:   timestamp(item.UpdatedAt),
+		ID:                item.ID,
+		SKU:               item.SKU,
+		Name:              item.Name,
+		Description:       optionalText(item.Description),
+		Unit:              item.Unit,
+		Category:          optionalText(item.Category),
+		Tags:              item.Tags,
+		LowStockThreshold: item.LowStockThreshold,
+		HasImage:          item.HasImage,
+		ImageID:           item.ImageID,
+		ArchivedAt:        optionalTimestamp(item.ArchivedAt),
+		CreatedAt:         timestamp(item.CreatedAt),
+		UpdatedAt:         timestamp(item.UpdatedAt),
 	}
 	if body.Tags == nil {
 		body.Tags = []string{}
@@ -338,8 +348,8 @@ func optionalText(s string) *string {
 	return &s
 }
 
-// readFilter reads q, category and archived from r's query, each at most
-// once. readPage has already refused a query that can't be parsed.
+// readFilter reads q, category, archived and low_stock from r's query, each
+// at most once. readPage has already refused a query that can't be parsed.
 func readFilter(r *http.Request) (catalog.Filter, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -363,6 +373,12 @@ func readFilter(r *http.Request) (catalog.Filter, error) {
 			return catalog.Filter{}, errArchivedFilter
 		}
 		f.IncludeArchived = true
+	}
+	if values, ok := q["low_stock"]; ok {
+		if len(values) != 1 || values[0] != "true" {
+			return catalog.Filter{}, errLowStockFilter
+		}
+		f.LowStock = true
 	}
 	return f, nil
 }

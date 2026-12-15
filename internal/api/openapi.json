@@ -154,7 +154,7 @@
       "get": {
         "operationId": "listItems",
         "summary": "Every item",
-        "description": "Items by ID. Archived items are left out unless `archived=include`.",
+        "description": "Items by ID. Archived items are left out unless `archived=include`. `low_stock=true` keeps only the items that are low on stock.",
         "parameters": [
           {
             "$ref": "#/components/parameters/limit"
@@ -190,6 +190,18 @@
               "type": "string",
               "enum": [
                 "include"
+              ]
+            }
+          },
+          {
+            "name": "low_stock",
+            "in": "query",
+            "required": false,
+            "description": "`true` lists only the items that are low on stock: not archived, with a `low_stock_threshold`, and no more units on hand than it. Any other value gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
               ]
             }
           }
@@ -4380,6 +4392,7 @@
           "tags",
           "selling_price",
           "currency",
+          "low_stock_threshold",
           "has_image",
           "image_id",
           "archived_at",
@@ -4430,6 +4443,15 @@
               "null"
             ],
             "description": "The currency's code, or null before one is set."
+          },
+          "low_stock_threshold": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "The item is low when it has this many units on hand or fewer. Null for none."
           },
           "has_image": {
             "type": "boolean"
@@ -4530,6 +4552,15 @@
               "null"
             ],
             "description": "A decimal string in the currency, as `12.50` in USD: digits, then optionally a point and 1 to as many digits as the currency has decimals. No price can be set before a currency is."
+          },
+          "low_stock_threshold": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "The item is low when it has this many units on hand or fewer. Null for none."
           }
         }
       },
@@ -4587,6 +4618,15 @@
               "null"
             ],
             "description": "A decimal string in the currency, as `12.50` in USD: digits, then optionally a point and 1 to as many digits as the currency has decimals. No price can be set before a currency is."
+          },
+          "low_stock_threshold": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "The item is low when it has this many units on hand or fewer. Null for none."
           }
         }
       },

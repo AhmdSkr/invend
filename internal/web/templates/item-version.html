@@ -31,10 +31,10 @@
 
 <div class="flex justify-between items-start flex-wrap gap-3 mb-2">
   <div class="min-w-0 flex-1 basis-64">
-    <h2 dir="auto" class="text-2xl font-bold wrap-anywhere">{{.Item.Name}}{{if .Item.IsArchived}} <span class="badge bg-base-100 border-base-300 align-middle ml-1">archived</span>{{end}}</h2>
+    <h2 dir="auto" class="text-2xl font-bold wrap-anywhere">{{.Item.Name}}{{if .Item.IsArchived}} <span class="badge badge-neutral badge-soft align-middle ml-1">archived</span>{{end}}</h2>
     <p class="font-mono text-sm opacity-60 mt-1 break-all">{{.Item.SKU}}</p>
   </div>
-  <nav class="flex items-center gap-2 flex-wrap shrink-0" aria-label="Versions">
+  <nav class="flex items-center gap-2 flex-wrap" aria-label="Versions">
     <a href="{{.HistoryHref}}" class="btn btn-ghost btn-sm gap-1">{{template "version-chevron" "left"}}Back to history</a>
     <div class="join">
       {{if .PrevHref}}<a href="{{.PrevHref}}" class="btn btn-sm join-item gap-1" rel="prev">{{template "version-chevron" "left"}}Previous <span class="font-mono">v{{.PrevNumber}}</span></a>
@@ -93,6 +93,10 @@
           <div class="min-w-0 flex flex-col gap-1.5">
             <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Unit</dt>
             <dd dir="auto" class="wrap-anywhere">{{or .Item.Unit "—"}}</dd>
+          </div>
+          <div class="min-w-0 flex flex-col gap-1.5 sm:col-span-2">
+            <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Low-stock threshold</dt>
+            <dd class="tabular-nums">{{with .Item.LowStockThreshold}}{{.}}{{else}}—{{end}}</dd>
           </div>
           <div class="min-w-0 flex flex-col gap-1.5 sm:col-span-2">
             <dt class="text-xs uppercase font-semibold tracking-wide opacity-60">Tags{{with .Item.Tags}} ({{len .}}){{end}}</dt>

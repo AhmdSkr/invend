@@ -408,10 +408,12 @@ func (p prices) CurrencyCode() string {
 // ones too while the list includes them. NeedsCurrency shows root the banner that
 // leads to the currency page. Toasts are its messages. IsFragment says htmx
 // asked for the results alone, which then carry the toasts out of band.
+// OnHand is what each listed item that can be low has on hand, by ID.
 type itemsPage struct {
 	viewer
 	prices
 	Items         []catalog.Item
+	OnHand        map[int64]int64
 	Pager         pager
 	Filter        catalog.Filter
 	Categories    []string
@@ -436,24 +438,36 @@ func (p itemsPage) query() url.Values {
 	if p.Filter.IncludeArchived {
 		q.Set("archived", "include")
 	}
+	if p.Filter.LowStock {
+		q.Set("low_stock", "true")
+	}
 	return q
 }
+
+// IsLow says the listed item is low on stock.
+func (p itemsPage) IsLow(item catalog.Item) bool { return isLow(item, p.OnHand[item.ID]) }
+
+// IsOut says the listed item is low and has nothing on hand.
+func (p itemsPage) IsOut(item catalog.Item) bool { return p.IsLow(item) && p.OnHand[item.ID] == 0 }
 
 // Badges are the filters in use, each with the link that drops it.
 func (p itemsPage) Badges() []filterBadge {
 	out := []filterBadge{}
 	q := p.query()
-	add := func(key, label, value string) {
-		out = append(out, filterBadge{Label: label, Value: value, Href: hrefWithout(itemsPath, q, key)})
+	add := func(key, control, label, value string) {
+		out = append(out, filterBadge{Label: label, Value: value, Href: hrefWithout(itemsPath, q, key), Control: control})
 	}
 	if p.Filter.Q != "" {
-		add("q", "Search", p.Filter.Q)
+		add("q", "items-q", "Search", p.Filter.Q)
 	}
 	if p.Filter.Category != "" {
-		add("category", "Category", p.Filter.Category)
+		add("category", "items-category-box", "Category", p.Filter.Category)
 	}
 	if p.Filter.IncludeArchived {
-		add("archived", "Archived", "Included")
+		add("archived", "items-archived", "Archived", "Included")
+	}
+	if p.Filter.LowStock {
+		add("low_stock", "items-low-stock", "Low stock", "")
 	}
 	return out
 }
@@ -516,6 +530,19 @@ func (p itemPage) Average() *shownPrice {
 	}
 	return p.Money(minor)
 }
+
+// isLow says item, with quantity on hand, is low on stock: it is not
+// archived, has a threshold, and has no more than that on hand.
+func isLow(item catalog.Item, quantity int64) bool {
+	threshold := item.LowStockThreshold
+	return !item.IsArchived() && threshold != nil && quantity <= *threshold
+}
+
+// IsLow says the item is low on stock.
+func (p itemPage) IsLow() bool { return isLow(p.Item, p.Stock.Quantity) }
+
+// IsOut says the item is low and has nothing on hand.
+func (p itemPage) IsOut() bool { return p.IsLow() && p.Stock.Quantity == 0 }
 
 // HasNoStock says there is no stock to average and a currency to show it in,
 // so the average reads "No stock" rather than a dash.
@@ -686,6 +713,7 @@ func (p itemFormPage) Reason(field string) string { return p.Reasons[field] }
 var formFields = []string{
 	catalog.FieldName, catalog.FieldSKU, catalog.FieldCategory, catalog.FieldUnit,
 	catalog.FieldTags, catalog.FieldDescription, catalog.FieldSellingPrice,
+	catalog.FieldLowStockThreshold,
 }
 
 // Autofocus says field takes the focus when the form shows: the first
@@ -831,12 +859,15 @@ type choice struct {
 }
 
 // filterBadge is a filter the list is narrowed by, with the link that drops
-// it. Mono shows the value in mono, as an ID is.
+// it. Control is the ID of that filter's control, which filter-focus.js
+// focuses after a removal by keyboard. Value is empty for a filter that is only on or off. Mono shows the value in mono, as an ID is.
 type filterBadge struct {
 	Label string
 	Value string
 	Href  string
 	Mono  bool
+
+	Control string
 }
 
 // hrefWithout is path with the query q less the one key, so a badge's link

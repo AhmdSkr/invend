@@ -159,7 +159,7 @@ func TestAuditFilterKeepsItsParametersAcrossPages(t *testing.T) {
 	for _, want := range []string{
 		`href="/audit?audit.page=2&amp;resource=sessions&amp;user=` + rootID + `"`,
 		`<option value="` + rootID + `" selected>`, `<option value="sessions" selected>Sessions</option>`,
-		"Showing:", `href="/audit?resource=sessions"`, `href="/audit?user=` + rootID + `"`,
+		"Showing:", `href="/audit?resource=sessions" data-filter-control="audit-user"`, `href="/audit?user=` + rootID + `" data-filter-control="audit-resource"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("filtered page is missing %q", want)

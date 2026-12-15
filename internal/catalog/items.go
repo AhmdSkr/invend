@@ -55,6 +55,9 @@ type Item struct {
 	// SellingPrice is in minor units of the stored currency, or nil when the
 	// item has no price. Zero is a price.
 	SellingPrice *int64
+	// LowStockThreshold is the stock on hand at or below which the item is
+	// low, or nil when it has none.
+	LowStockThreshold *int64
 	// ImageID is the item's current image, or nil when it has none.
 	ImageID  *int64
 	HasImage bool
@@ -81,7 +84,8 @@ func NewItems(d *db.DB) *Items { return &Items{db: d} }
 // category is up to 100; up to 20 tags of 1 to 50 characters with no comma, none the same
 // as another ignoring ASCII case; and the price is read in the stored
 // currency. Text is trimmed, must be valid UTF-8 and hold no control
-// character, and lengths count code points. Every refused field is reported
+// character, and lengths count code points. A low-stock threshold is 0 to
+// 1,000,000,000. Every refused field is reported
 // together in a *ValidationError. A SKU in use, ignoring ASCII case, gets
 // ErrSKUTaken. An image is checked first, as SetImage checks one, and
 // refused with ErrImageTooLarge or ErrImageType before anything is written;
@@ -113,6 +117,9 @@ func (s *Items) Create(ctx context.Context, who audit.Actor, in NewItem) (Item, 
 			}
 			price = p
 		}
+		if in.LowStockThreshold != nil {
+			fe.Add(FieldLowStockThreshold, checkLowStockThreshold(*in.LowStockThreshold))
+		}
 		if err := fe.Err(); err != nil {
 			return err
 		}
@@ -138,6 +145,7 @@ func (s *Items) Create(ctx context.Context, who audit.Actor, in NewItem) (Item, 
 			price,
 			time.Now().UnixMilli(),
 			imageID,
+			in.LowStockThreshold,
 		).Scan(&id)
 		if err != nil {
 			return writeRefusal(err)
@@ -204,7 +212,7 @@ func (s *Items) Patch(ctx context.Context, who audit.Actor, id int64, p Patch, v
 		// are rewritten below.
 		res, err := tx.ExecContext(ctx, updateItemSQL,
 			next.SKU, next.Name, nullText(next.Description), next.Unit, nullText(next.Category),
-			next.SellingPrice, time.Now().UnixMilli(), id, version,
+			next.SellingPrice, next.LowStockThreshold, time.Now().UnixMilli(), id, version,
 		)
 		if err != nil {
 			return writeRefusal(err)
@@ -306,7 +314,9 @@ func sameFields(a, b Item) bool {
 	return a.SKU == b.SKU && a.Name == b.Name && a.Description == b.Description &&
 		a.Unit == b.Unit && a.Category == b.Category &&
 		(a.SellingPrice == nil) == (b.SellingPrice == nil) &&
-		(a.SellingPrice == nil || *a.SellingPrice == *b.SellingPrice)
+		(a.SellingPrice == nil || *a.SellingPrice == *b.SellingPrice) &&
+		(a.LowStockThreshold == nil) == (b.LowStockThreshold == nil) &&
+		(a.LowStockThreshold == nil || *a.LowStockThreshold == *b.LowStockThreshold)
 }
 
 // sameTags reports whether a and b hold the same tags, spelled the same way,
@@ -348,6 +358,14 @@ func applyPatch(ctx context.Context, tx *sql.Tx, cur Item, p Patch) (Item, error
 				return Item{}, err
 			}
 			next.SellingPrice = price
+		}
+	}
+	if p.LowStockThreshold.IsPresent {
+		next.LowStockThreshold = nil
+		if !p.LowStockThreshold.IsNull {
+			threshold := p.LowStockThreshold.Value
+			fe.Add(FieldLowStockThreshold, checkLowStockThreshold(threshold))
+			next.LowStockThreshold = &threshold
 		}
 	}
 	if err := fe.Err(); err != nil {
@@ -457,11 +475,11 @@ func scanItemTags(row rowScanner) (Item, error) {
 func scanItem(row rowScanner) (Item, error) {
 	item := Item{Tags: []string{}}
 	var description, unit, category sql.NullString
-	var price, archived, imageID sql.NullInt64
+	var price, threshold, archived, imageID sql.NullInt64
 	var created, updated int64
 	err := row.Scan(
 		&item.ID, &item.SKU, &item.Name, &description, &unit, &category, &price,
-		&imageID, &item.Version, &archived, &created, &updated,
+		&threshold, &imageID, &item.Version, &archived, &created, &updated,
 	)
 	if err != nil {
 		return Item{}, err
@@ -469,6 +487,9 @@ func scanItem(row rowScanner) (Item, error) {
 	item.Description, item.Unit, item.Category = description.String, unit.String, category.String
 	if price.Valid {
 		item.SellingPrice = &price.Int64
+	}
+	if threshold.Valid {
+		item.LowStockThreshold = &threshold.Int64
 	}
 	if imageID.Valid {
 		item.ImageID, item.HasImage = &imageID.Int64, true

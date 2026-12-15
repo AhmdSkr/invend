@@ -922,3 +922,14 @@ func TestEffectsHintCountsEachKindOfRecostedDocument(t *testing.T) {
 		})
 	}
 }
+
+func TestAVersionHintSaysWhenAValueIsEmpty(t *testing.T) {
+	t.Parallel()
+	got := versionHint([]fieldChange{
+		{Label: "Low-stock threshold", Kind: changeInline, New: "1000"},
+		{Label: "Category", Kind: changeInline, Old: "Toys"},
+	})
+	if want := "Low-stock threshold (empty) → 1000 · Category Toys → (empty)"; got != want {
+		t.Errorf("hint %q, want %q", got, want)
+	}
+}

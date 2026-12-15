@@ -76,7 +76,7 @@ func TestMigratingToHistoryPricesKeepsDataAndTriggers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := db.Open(t.Context(), path)
+	d, err := db.OpenWith(t.Context(), path, migrationsThrough(t, "0008_currency_history_prices.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

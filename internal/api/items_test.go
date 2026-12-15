@@ -16,7 +16,7 @@ import (
 // itemFields are the keys every item body has.
 var itemFields = []string{
 	"archived_at", "category", "created_at", "currency", "description", "has_image",
-	"id", "image_id", "name", "selling_price", "sku", "tags", "unit", "updated_at",
+	"id", "image_id", "low_stock_threshold", "name", "selling_price", "sku", "tags", "unit", "updated_at",
 }
 
 // sendJSON sends body as JSON, with ifMatch as If-Match unless it is empty.

@@ -8,11 +8,13 @@
      Chip the box is drawn as a labelled select, as the plain select beside it
      is (the label there is the same chip): a name chip in front, and the
      select's own arrow in place of the drawn one. Without one it is the
-     plain input and drawn arrow the item form uses. */}}
+     plain input and drawn arrow the item form uses. A box with a Chip, a
+     list's filter, has its ID with "-box" added, for a filter badge's link
+     to name. */}}
 {{define "combobox"}}
         <div class="relative w-full" data-combobox hidden>
           {{if .Chip}}<label class="select{{if .IsSmall}} select-sm{{end}} w-full{{if .IsInvalid}} select-error{{end}}"><span class="label">{{.Chip}}</span>
-          {{end}}<input type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="{{.ID}}-options"{{with .MaxLength}} maxlength="{{.}}"{{end}}
+          {{end}}<input type="text" role="combobox"{{if .Chip}} id="{{.ID}}-box"{{end}} aria-expanded="false" aria-autocomplete="list" aria-controls="{{.ID}}-options"{{with .MaxLength}} maxlength="{{.}}"{{end}}
                  autocomplete="off" spellcheck="false" placeholder="{{.Placeholder}}" class="{{if .Chip}}w-full min-w-0 cursor-pointer outline-none{{else}}input{{if .IsSmall}} input-sm{{end}} w-full pr-9 cursor-pointer{{end}} placeholder:text-base-content{{if .IsInvalid}} input-error{{end}}">
           {{if .Chip}}</label>{{else}}<span class="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 opacity-60"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg></span>{{end}}
           <ul id="{{.ID}}-options" role="listbox" aria-label="{{.Label}}" hidden

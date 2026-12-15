@@ -234,7 +234,7 @@ func TestTheSalesListSearchesAndFilters(t *testing.T) {
 	}
 	t.Run("the badges link back to the sales list", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, "/sales?q=acme", nil, root).Body.String()
-		if !strings.Contains(body, `<a href="/sales" class="btn btn-ghost btn-xs">Clear all</a>`) || !strings.Contains(body, `<a href="/sales" class="badge`) {
+		if !strings.Contains(body, `<a href="/sales" class="btn btn-ghost btn-xs">Clear all</a>`) || !strings.Contains(body, `<a href="/sales" data-filter-control="sales-q" class="badge`) {
 			t.Error("the badges do not link back to the sales list")
 		}
 	})

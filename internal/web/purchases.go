@@ -119,37 +119,42 @@ func (purchasesPage) Section() string      { return "purchases" }
 func (p purchasesPage) IsFiltered() bool { return len(p.Filter.query()) > 0 }
 
 // Badges are the filters in use, each with the link that drops it.
-func (p purchasesPage) Badges() []filterBadge { return p.Filter.badges(purchasesPath, p.Users) }
+func (p purchasesPage) Badges() []filterBadge {
+	return p.Filter.badges(purchasesPath, "purchases", p.Users)
+}
 
 // badges are the filters in use on the list at path, each with the link that
-// drops it. Users are the choices of the made-by filter.
-func (f purchaseFilter) badges(path string, users []choice) []filterBadge {
+// drops it. The IDs of the list's filter controls start with prefix. Users
+// are the choices of the made-by filter.
+func (f purchaseFilter) badges(path, prefix string, users []choice) []filterBadge {
 	out := []filterBadge{}
 	q := f.query()
-	add := func(key, label, value string) {
-		out = append(out, filterBadge{Label: label, Value: value, Href: hrefWithout(path, q, key)})
+	add := func(key, control, label, value string) {
+		out = append(out, filterBadge{
+			Label: label, Value: value, Href: hrefWithout(path, q, key), Control: prefix + "-" + control,
+		})
 	}
 	if f.Q != "" {
-		add("q", "Search", f.Q)
+		add("q", "q", "Search", f.Q)
 	}
 	if f.Item != "" {
-		add("item", "Item", f.Item)
+		add("item", "item", "Item", f.Item)
 	}
 	if f.MadeBy != 0 {
 		who := "user #" + f.MadeByValue()
 		if i := slices.IndexFunc(users, func(c choice) bool { return c.Value == f.MadeByValue() }); i >= 0 {
 			who = users[i].Label
 		}
-		add("made_by", "Made by", who)
+		add("made_by", "made-by", "Made by", who)
 	}
 	if f.From != "" {
-		add("from", "From", f.From)
+		add("from", "from", "From", f.From)
 	}
 	if f.To != "" {
-		add("to", "To", f.To)
+		add("to", "to", "To", f.To)
 	}
 	if f.IncludeVoided {
-		add("voided", "Voided", "included")
+		add("voided", "voided", "Voided", "included")
 	}
 	return out
 }

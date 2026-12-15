@@ -210,9 +210,17 @@
       else if (fresh) pick({ value: text, isNew: true });
     }
 
+    // Focus that arrives with the page, at the fragment naming a filter's box
+    // after its badge was removed, leaves the list shut.
+    var isArriving = isFilter && location.hash === "#" + input.id;
+
     if (!isText) input.value = current();
     input.addEventListener("focus", function () {
       if (!isText) input.select();
+      if (isArriving) {
+        isArriving = false;
+        return;
+      }
       open("");
     });
     input.addEventListener("click", function () {

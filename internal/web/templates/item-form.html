@@ -12,7 +12,8 @@
      form focuses the name. Category and unit are a select of those in
      use beside a box for a new one, which wins when filled. Tags are one
      comma-separated line. The price is text with a decimal keypad, joined
-     to the currency's code, and disabled until a currency is set. The scripts only make the image, pickers and
+     to the currency's code, and disabled until a currency is set. The
+     low-stock threshold is optional text with a numeric keypad. The scripts only make the image, pickers and
      tags easier to use and submit the same fields; item-form.js adds
      Ctrl+Enter to save and ignores a second submit. */}}
 <div class="mx-auto w-full max-w-3xl">
@@ -111,8 +112,8 @@
       </fieldset>
     </section>
 
-    <section class="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4" aria-label="Price">
-      <fieldset class="fieldset">
+    <section class="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4" aria-label="Price and low-stock threshold">
+      <fieldset class="fieldset content-start">
         <label for="selling_price" class="fieldset-legend">Listed price</label>
         {{if .HasCurrency}}
         <label class="input w-full{{if .Reason "selling_price"}} input-error{{end}}">
@@ -126,6 +127,13 @@
         <p id="price-hint" class="text-xs text-base-content/60">Root hasn't set the currency yet, so no price can be entered.{{if .IsRoot}} <a href="/currency" class="link">Set the currency</a>{{end}}</p>
         {{end}}
         {{with .Reason "selling_price"}}<p id="price-error" class="text-xs text-error">{{.}}</p>{{end}}
+      </fieldset>
+      <fieldset class="fieldset content-start">
+        <label for="low_stock_threshold" class="fieldset-legend">Low-stock threshold</label>
+        <input type="text" id="low_stock_threshold" name="low_stock_threshold" value="{{.Fields.Threshold}}" inputmode="numeric"{{if .Autofocus "low_stock_threshold"}} autofocus{{end}} autocomplete="off" spellcheck="false"
+               class="input w-full font-mono{{if .Reason "low_stock_threshold"}} input-error{{end}}" aria-describedby="low_stock_threshold-hint{{if .Reason "low_stock_threshold"}} low_stock_threshold-error{{end}}"{{if .Reason "low_stock_threshold"}} aria-invalid="true"{{end}}>
+        <p id="low_stock_threshold-hint" class="text-xs text-base-content/60">Optional. The item is marked low at or below this.</p>
+        {{with .Reason "low_stock_threshold"}}<p id="low_stock_threshold-error" class="text-xs text-error">{{.}}</p>{{end}}
       </fieldset>
     </section>
   </div>
