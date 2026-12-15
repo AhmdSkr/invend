@@ -181,7 +181,7 @@ var samplePages = []struct {
 	}},
 	{name: "items, none yet, no currency", page: itemsPage{
 		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Pager: pager{Table: "items", Page: 1, Last: 1},
-	}, want: []string{"No items yet.", `href="/items/new" class="btn btn-sm max-md:btn-md">New item</a>`, `<th scope="col" class="text-right">Selling price</th>`, `href="/currency"`, "No currency is set"}},
+	}, want: []string{"No items yet.", `href="/items/new" class="btn btn-sm max-md:btn-md">New item</a>`, `href="/currency"`, "No currency is set"}},
 	{name: "purchases", page: purchasesPage{
 		viewer: viewer{Username: hostile},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},

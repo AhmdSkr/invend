@@ -13,7 +13,8 @@
 {{if .Total}}
 <nav class="flex flex-col items-center gap-3 px-4 py-3 border-t border-base-300 sm:flex-row sm:justify-between" aria-label="Pagination" hx-boost="true" hx-target="{{.Target}}" hx-swap="innerHTML show:top" hx-push-url="true">
   <span class="text-sm text-base-content/70">Showing {{.From}}–{{.To}} of {{.Total}}</span>
-  <div class="join">
+  {{/* Wraps on a phone, where seven numbered pages are wider than the screen; from sm up the buttons are joined. */}}
+  <div class="flex flex-wrap justify-center gap-1 sm:join sm:flex-nowrap sm:gap-0">
     {{if .PrevURL}}
     <a href="{{.PrevURL}}" id="{{.ID}}-prev" class="btn btn-sm max-md:btn-md join-item" rel="prev">{{template "pager-chevron" "left"}}<span class="max-sm:sr-only">Previous</span></a>
     {{else}}

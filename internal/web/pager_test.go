@@ -460,3 +460,11 @@ func TestPagerControlsKeepTheirIDs(t *testing.T) {
 		t.Errorf("ids %v miss a table's controls", seen)
 	}
 }
+
+func TestPagerButtonsWrapOnPhonesAndJoinFromSmUp(t *testing.T) {
+	t.Parallel()
+	nav := fruitPager(t, "/list?fruit.page=5", 200)
+	if !strings.Contains(nav, `class="flex flex-wrap justify-center gap-1 sm:join sm:flex-nowrap sm:gap-0"`) {
+		t.Errorf("the page buttons do not wrap on a phone: %s", nav)
+	}
+}

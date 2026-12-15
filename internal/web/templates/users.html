@@ -89,77 +89,103 @@
         <td class="hidden md:table-cell text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .KeyIssuedAt}}">{{when .KeyIssuedAt}}</time></td>
         <td class="hidden md:table-cell text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></td>
         <td class="text-right">
+          {{/* Below md the actions sit in an Actions menu, its buttons opening
+               the same dialogs as the full-size buttons; the dialogs below
+               exist once and belong to neither. */}}
           {{if .IsRoot}}
           {{/* Root is never renamed, deactivated or given a key here: its key
                is replaced from its own Account page. */}}
-          <div class="flex flex-wrap items-center justify-end gap-1">
+          <details class="dropdown dropdown-end md:hidden">
+            <summary class="btn btn-sm max-md:btn-md">Actions</summary>
+            <ul class="menu dropdown-content bg-base-100 rounded-box z-1 w-44 shadow-sm">
+              <li><a href="/users/{{.ID}}/tokens">Tokens</a></li>
+              <li><a href="/account">Key on your Account page</a></li>
+            </ul>
+          </details>
+          <div class="hidden md:flex flex-wrap items-center justify-end gap-1">
             <a href="/account" class="link link-hover text-xs text-base-content/60 mr-2">Key on your Account page</a>
-            <a href="/users/{{.ID}}/tokens" class="btn btn-sm max-md:btn-md btn-ghost">Tokens</a>
+            <a href="/users/{{.ID}}/tokens" class="btn btn-sm btn-ghost">Tokens</a>
           </div>
           {{else}}
-          <div class="flex flex-wrap justify-end gap-1">
-            <a href="/users/{{.ID}}/tokens" class="btn btn-sm max-md:btn-md btn-ghost">Tokens</a>
-            {{/* A dialog inherits the cell's nowrap and right alignment, so its
-                 box resets both. Opening rename focuses the name field, which
-                 autofocus names rather than leaving it to the browser's pick. */}}
-            <button type="button" command="show-modal" commandfor="rename-{{.ID}}" class="btn btn-sm max-md:btn-md btn-ghost">Rename</button>
-            <dialog id="rename-{{.ID}}" class="modal" aria-labelledby="rename-{{.ID}}-title">
-              <div class="modal-box whitespace-normal text-left">
-                <h3 id="rename-{{.ID}}-title" class="text-lg font-bold">Rename user</h3>
-                <form method="post" action="/users/{{.ID}}/rename" class="fieldset pt-2">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}">
-                  <label for="rename-{{.ID}}-name" class="fieldset-legend break-words">New name for {{.Name}}</label>
-                  <input type="text" id="rename-{{.ID}}-name" name="username" value="{{.Name}}" autocomplete="off" autocapitalize="none" spellcheck="false"
-                         maxlength="32" required autofocus class="input w-full">
-                  <div class="modal-action">
-                    <button type="button" command="close" commandfor="rename-{{.ID}}" class="btn btn-sm">Cancel</button>
-                    <button type="submit" class="btn btn-primary btn-sm">Save</button>
-                  </div>
-                </form>
-              </div>
-              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-            </dialog>
+          <details class="dropdown dropdown-end md:hidden">
+            <summary class="btn btn-sm max-md:btn-md">Actions</summary>
+            <ul class="menu dropdown-content bg-base-100 rounded-box z-1 w-44 shadow-sm">
+              <li><a href="/users/{{.ID}}/tokens">Tokens</a></li>
+              <li><button type="button" command="show-modal" commandfor="rename-{{.ID}}">Rename</button></li>
+              {{if .Active}}
+              <li><button type="button" command="show-modal" commandfor="confirm-new-key-{{.ID}}">New key</button></li>
+              <li><button type="button" command="show-modal" commandfor="confirm-deactivate-{{.ID}}" class="text-error">Deactivate</button></li>
+              {{else}}
+              <li><button type="button" command="show-modal" commandfor="confirm-reactivate-{{.ID}}">Reactivate</button></li>
+              {{end}}
+            </ul>
+          </details>
+          <div class="hidden md:flex flex-wrap justify-end gap-1">
+            <a href="/users/{{.ID}}/tokens" class="btn btn-sm btn-ghost">Tokens</a>
+            <button type="button" command="show-modal" commandfor="rename-{{.ID}}" class="btn btn-sm btn-ghost">Rename</button>
             {{if .Active}}
-            <button type="button" command="show-modal" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm max-md:btn-md btn-ghost">New key</button>
-            <dialog id="confirm-new-key-{{.ID}}" class="modal" aria-labelledby="confirm-new-key-{{.ID}}-title">
-              <div class="modal-box whitespace-normal text-left">
-                <h3 id="confirm-new-key-{{.ID}}-title" class="text-lg font-bold">Issue a new key</h3>
-                <p class="py-4 break-words">{{.Name}} gets a new key, and their current one stops working and signs them out everywhere. Their API tokens are revoked.</p>
-                <div class="modal-action">
-                  <button type="button" command="close" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm">Cancel</button>
-                  <form method="post" action="/users/{{.ID}}/key">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
-                </div>
-              </div>
-              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-            </dialog>
+            <button type="button" command="show-modal" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm btn-ghost">New key</button>
             {{/* Light red fill, deep red label: the error colour mixed toward
                  black so the text clears contrast on the pink. */}}
-            <button type="button" command="show-modal" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm max-md:btn-md border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Deactivate</button>
-            <dialog id="confirm-deactivate-{{.ID}}" class="modal" aria-labelledby="confirm-deactivate-{{.ID}}-title">
-              <div class="modal-box whitespace-normal text-left">
-                <h3 id="confirm-deactivate-{{.ID}}-title" class="text-lg font-bold">Deactivate user</h3>
-                <p class="py-4 break-words">{{.Name}} is signed out everywhere, their API tokens are revoked, and they can't sign in until reactivated.</p>
-                <div class="modal-action">
-                  <button type="button" command="close" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
-                  <form method="post" action="/users/{{.ID}}/deactivate">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
-                </div>
-              </div>
-              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-            </dialog>
+            <button type="button" command="show-modal" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Deactivate</button>
             {{else}}
-            <button type="button" command="show-modal" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm max-md:btn-md btn-ghost">Reactivate</button>
-            <dialog id="confirm-reactivate-{{.ID}}" class="modal" aria-labelledby="confirm-reactivate-{{.ID}}-title">
-              <div class="modal-box whitespace-normal text-left">
-                <h3 id="confirm-reactivate-{{.ID}}-title" class="text-lg font-bold">Reactivate user</h3>
-                <p class="py-4 break-words">{{.Name}} gets a new key to sign in with. Their old key and their API tokens stay invalid.</p>
-                <div class="modal-action">
-                  <button type="button" command="close" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
-                  <form method="post" action="/users/{{.ID}}/reactivate">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
-                </div>
-              </div>
-              <form method="dialog" class="modal-backdrop"><button>Close</button></form>
-            </dialog>
+            <button type="button" command="show-modal" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm btn-ghost">Reactivate</button>
             {{end}}
           </div>
+          {{/* A dialog inherits the cell's nowrap and right alignment, so its
+               box resets both. Opening rename focuses the name field, which
+               autofocus names rather than leaving it to the browser's pick. */}}
+          <dialog id="rename-{{.ID}}" class="modal" aria-labelledby="rename-{{.ID}}-title">
+            <div class="modal-box whitespace-normal text-left">
+              <h3 id="rename-{{.ID}}-title" class="text-lg font-bold">Rename user</h3>
+              <form method="post" action="/users/{{.ID}}/rename" class="fieldset pt-2">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}">
+                <label for="rename-{{.ID}}-name" class="fieldset-legend break-words">New name for {{.Name}}</label>
+                <input type="text" id="rename-{{.ID}}-name" name="username" value="{{.Name}}" autocomplete="off" autocapitalize="none" spellcheck="false"
+                       maxlength="32" required autofocus class="input w-full">
+                <div class="modal-action">
+                  <button type="button" command="close" commandfor="rename-{{.ID}}" class="btn btn-sm">Cancel</button>
+                  <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                </div>
+              </form>
+            </div>
+            <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+          </dialog>
+          {{if .Active}}
+          <dialog id="confirm-new-key-{{.ID}}" class="modal" aria-labelledby="confirm-new-key-{{.ID}}-title">
+            <div class="modal-box whitespace-normal text-left">
+              <h3 id="confirm-new-key-{{.ID}}-title" class="text-lg font-bold">Issue a new key</h3>
+              <p class="py-4 break-words">{{.Name}} gets a new key, and their current one stops working and signs them out everywhere. Their API tokens are revoked.</p>
+              <div class="modal-action">
+                <button type="button" command="close" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm">Cancel</button>
+                <form method="post" action="/users/{{.ID}}/key">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+              </div>
+            </div>
+            <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+          </dialog>
+          <dialog id="confirm-deactivate-{{.ID}}" class="modal" aria-labelledby="confirm-deactivate-{{.ID}}-title">
+            <div class="modal-box whitespace-normal text-left">
+              <h3 id="confirm-deactivate-{{.ID}}-title" class="text-lg font-bold">Deactivate user</h3>
+              <p class="py-4 break-words">{{.Name}} is signed out everywhere, their API tokens are revoked, and they can't sign in until reactivated.</p>
+              <div class="modal-action">
+                <button type="button" command="close" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
+                <form method="post" action="/users/{{.ID}}/deactivate">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-error btn-sm">Confirm</button></form>
+              </div>
+            </div>
+            <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+          </dialog>
+          {{else}}
+          <dialog id="confirm-reactivate-{{.ID}}" class="modal" aria-labelledby="confirm-reactivate-{{.ID}}-title">
+            <div class="modal-box whitespace-normal text-left">
+              <h3 id="confirm-reactivate-{{.ID}}-title" class="text-lg font-bold">Reactivate user</h3>
+              <p class="py-4 break-words">{{.Name}} gets a new key to sign in with. Their old key and their API tokens stay invalid.</p>
+              <div class="modal-action">
+                <button type="button" command="close" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm">Cancel</button>
+                <form method="post" action="/users/{{.ID}}/reactivate">{{template "users-page-field" $.Pager.Page}}<input type="hidden" name="version" value="{{.Version}}"><button type="submit" class="btn btn-primary btn-sm">Confirm</button></form>
+              </div>
+            </div>
+            <form method="dialog" class="modal-backdrop"><button>Close</button></form>
+          </dialog>
+          {{end}}
           {{end}}
         </td>
       </tr>

@@ -80,7 +80,8 @@
 {{if .IsFragment}}<div id="items-toasts" hx-swap-oob="true">{{template "toasts" .Toasts}}</div>
 <select id="items-category" hx-swap-oob="innerHTML">{{template "category-options" .}}</select>
 <div id="items-badges" hx-swap-oob="innerHTML">{{template "filter-badges" .BadgeRow}}</div>{{end}}
-  <div class="overflow-x-auto{{if .Items}} min-h-[50vh]{{end}}">
+  {{if .Items}}
+  <div class="overflow-x-auto min-h-[50vh]">
   <table class="table">
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
@@ -120,9 +121,12 @@
         <td class="hidden sm:table-cell max-w-40 truncate{{if .IsArchived}} text-base-content/70{{end}}"{{with .Category}} title="{{.}}"{{end}}>{{or .Category "—"}}</td>
         <td class="max-w-36 truncate text-right tabular-nums{{if .IsArchived}} text-base-content/70{{end}}">{{template "price" ($.Price .SellingPrice)}}</td>
       </tr>
-      {{else}}
-      {{/* Five columns when the table is wide; narrower ones only hide the category. */}}
-      <tr><td colspan="5" class="p-0 whitespace-normal">
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  {{/* No table at all when there are no rows: its columns would be wider than a phone and clip this. */}}
         <div class="flex flex-col items-center text-center gap-3 px-4 py-14">
           <span class="grid place-items-center size-12 rounded-full bg-base-200 text-base-content/70"><span class="block size-6">{{template "icon" "search"}}</span></span>
           {{if .BadgeRow.Badges}}
@@ -135,10 +139,6 @@
           <a href="/items/new" class="btn btn-sm max-md:btn-md">New item</a>
           {{end}}
         </div>
-      </td></tr>
-      {{end}}
-    </tbody>
-  </table>
-  </div>
+  {{end}}
 {{template "pager" .Pager}}
 {{end}}

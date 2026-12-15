@@ -227,8 +227,7 @@ func TestUsersStatusColumnHasAFixedWidth(t *testing.T) {
 // the dialog holding the form that posts the new name, its field filled with
 // the current one, with Cancel closing the dialog and Save submitting.
 var renameDialog = regexp.MustCompile(
-	`<button type="button" command="show-modal" commandfor="rename-(\d+)" class="btn [^"]*">Rename</button>\s*` +
-		`<dialog id="rename-(\d+)" class="modal" aria-labelledby="rename-(\d+)-title">\s*` +
+	`<dialog id="rename-(\d+)" class="modal" aria-labelledby="rename-(\d+)-title">\s*` +
 		`<div class="modal-box[^"]*">\s*` +
 		`<h3 id="rename-\d+-title" class="[^"]*">Rename user</h3>\s*` +
 		`<form method="post" action="/users/(\d+)/rename"[^>]*><input type="hidden" name="users\.page" value="\d+"><input type="hidden" name="version" value="\d+">\s*` +
@@ -254,24 +253,53 @@ func TestRenamingOpensADialog(t *testing.T) {
 	got := map[string]string{}
 	for _, m := range renameDialog.FindAllStringSubmatch(body, -1) {
 		id := m[1]
-		for _, same := range []string{m[2], m[3], m[4], m[5], m[7], m[9]} {
+		for _, same := range []string{m[2], m[3], m[4], m[6], m[8]} {
 			if same != id {
 				t.Errorf("rename dialog for #%s mixes in #%s", id, same)
 			}
 		}
-		if m[6] != m[8] {
-			t.Errorf("rename dialog for #%s is labelled for %q but filled with %q", id, m[6], m[8])
+		if m[5] != m[7] {
+			t.Errorf("rename dialog for #%s is labelled for %q but filled with %q", id, m[5], m[7])
 		}
-		got[id] = m[8]
+		got[id] = m[7]
 	}
 	want := map[string]string{"7": "alice", "9": "carol"}
 	if !maps.Equal(got, want) {
 		t.Errorf("rename dialogs = %v, want %v: one per user but root", got, want)
 	}
-	for _, absent := range []string{"<details", "dropdown", "min-h-["} {
-		if strings.Contains(body, absent) {
-			t.Errorf("the users page still has %q", absent)
+	if strings.Contains(body, "min-h-[") {
+		t.Error("the users page keeps extra height for a dropdown")
+	}
+	for _, id := range []string{"7", "9"} {
+		if !strings.Contains(body, `<button type="button" command="show-modal" commandfor="rename-`+id+`" class="btn btn-sm btn-ghost">Rename</button>`) {
+			t.Errorf("user %s has no full-size Rename button", id)
 		}
+	}
+}
+
+// Below md each row's actions fold into one Actions menu whose buttons open the
+// same dialogs, so the Actions column never runs off a phone, and no id repeats.
+func TestUserActionsFoldIntoAMenuOnPhones(t *testing.T) {
+	t.Parallel()
+	body := renderPage(t, usersPage{viewer: viewer{Username: rootName, IsRoot: true}, Users: []auth.User{
+		{ID: 1, Name: rootName, IsRoot: true, CreatedAt: signedIn, KeyIssuedAt: signedIn},
+		{ID: 7, Name: "alice", CreatedAt: signedIn, KeyIssuedAt: signedIn},
+	}}).Body.String()
+	if n := strings.Count(body, `<summary class="btn btn-sm max-md:btn-md">Actions</summary>`); n != 2 {
+		t.Errorf("%d Actions menus, want 2 (root and alice)", n)
+	}
+	for _, want := range []string{
+		`<li><button type="button" command="show-modal" commandfor="rename-7">Rename</button></li>`,
+		`<li><button type="button" command="show-modal" commandfor="confirm-deactivate-7" class="text-error">Deactivate</button></li>`,
+		`<li><a href="/users/7/tokens">Tokens</a></li>`,
+		`hidden md:flex`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the users page lacks %q", want)
+		}
+	}
+	if n := strings.Count(body, `id="rename-7"`); n != 1 {
+		t.Errorf("rename-7 appears %d times, want once", n)
 	}
 }
 
@@ -326,7 +354,7 @@ func TestUserChangesAreConfirmedInADialog(t *testing.T) {
 	}
 	// Every user, root too, has a link to their tokens.
 	for _, id := range []int64{1, 7, 8, 9} {
-		if !strings.Contains(body, `<a href="`+userTokensPath(id)+`" class="btn btn-sm max-md:btn-md btn-ghost">Tokens</a>`) {
+		if !strings.Contains(body, `<a href="`+userTokensPath(id)+`" class="btn btn-sm btn-ghost">Tokens</a>`) {
 			t.Errorf("user %d has no Tokens link", id)
 		}
 	}

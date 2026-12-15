@@ -146,6 +146,9 @@ func TestAnEmptyItemsListOffersToClearFiltersOrToAddAnItem(t *testing.T) {
 		}
 	}
 	for name, body := range map[string]string{"filtered": filtered, "plain": plain} {
+		if strings.Contains(body, "<table") {
+			t.Errorf("the %s empty list is drawn inside a table, whose columns clip it on a phone", name)
+		}
 		if strings.Contains(body, "overflow-x-auto min-h-[50vh]") {
 			t.Errorf("the %s empty list still reserves half the screen", name)
 		}
