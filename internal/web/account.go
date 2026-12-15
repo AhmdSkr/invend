@@ -12,10 +12,6 @@ import (
 // the page was loaded.
 const accountStale = "Your account changed since the page was loaded. Check it and try again."
 
-func (s *site) home(w http.ResponseWriter, r *http.Request) {
-	s.show(w, r, http.StatusOK, homePage{viewer: viewerOf(r.Context())})
-}
-
 // account shows the account page, saying why a new token was refused in a
 // toast when one waits to be shown. The refusal is taken only once the
 // tables are read, so a failed read leaves it waiting for the next try.

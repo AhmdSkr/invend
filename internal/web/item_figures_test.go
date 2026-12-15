@@ -225,8 +225,8 @@ func TestTheItemPageGivesItsChartsTheTablesFigures(t *testing.T) {
 	t.Run("Chart.js is loaded ahead of the script that draws with it", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, path+"?range=all", nil, root).Body.String()
 		library := strings.Index(body, `<script src="`+mustURL(t, "chart.umd.min.js")+`" defer></script>`)
-		if library < 0 || strings.Index(body, `<script src="`+mustURL(t, "item-charts.js")+`" defer></script>`) < library {
-			t.Error("the page does not load chart.umd.min.js and then item-charts.js")
+		if library < 0 || strings.Index(body, `<script src="`+mustURL(t, "charts.js")+`" defer></script>`) < library {
+			t.Error("the page does not load chart.umd.min.js and then charts.js")
 		}
 	})
 	t.Run("the charts wait for their script, above the tables", func(t *testing.T) {

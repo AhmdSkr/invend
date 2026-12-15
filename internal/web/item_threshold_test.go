@@ -200,7 +200,7 @@ func TestTheItemsListSaysWhichItemsAreLowOrOut(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	const (
-		low = `<span class="badge badge-warning badge-soft badge-sm shrink-0">Low stock</span>`
+		low = `<span class="badge badge-warning badge-soft text-base-content badge-sm shrink-0">Low stock</span>`
 		out = `<span class="badge badge-error badge-soft badge-sm shrink-0">Out of stock</span>`
 	)
 	tests := []struct {

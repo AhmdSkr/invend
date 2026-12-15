@@ -1,7 +1,7 @@
 {{define "page"}}{{template "layout" .}}{{end}}
 {{define "bar-title"}}Items{{end}}
 {{define "page-toasts"}}{{template "toasts" .Toasts}}{{end}}
-{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "time-zone.js"}}" defer></script>{{if or .Figures.Stock .Figures.Prices}}<script src="{{asset "chart.umd.min.js"}}" defer></script>{{end}}<script src="{{asset "item-charts.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if not .Item.IsArchived}}<script src="{{asset "file-limit.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "time-zone.js"}}" defer></script>{{if or .Figures.Stock .Figures.Prices}}<script src="{{asset "chart.umd.min.js"}}" defer></script>{{end}}<script src="{{asset "charts.js"}}" defer></script><script src="{{asset "dialog-commands.js"}}" defer></script>{{if not .Item.IsArchived}}<script src="{{asset "file-limit.js"}}" defer></script>{{end}}{{if .Toasts}}<script src="{{asset "toast-close.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 {{/* One item: every field, its image, and the changes that can be made to
      it. Archive, unarchive, uploading an image and removing it each open a
@@ -19,7 +19,7 @@
 
 <div class="flex justify-between items-start flex-wrap gap-3 mb-6">
   <div class="min-w-0 flex-1 basis-64">
-    <h2 class="text-2xl font-bold break-words">{{.Name}}{{if .IsArchived}} <span class="badge badge-neutral badge-soft align-middle ml-1">archived</span>{{end}}{{if $.IsOut}} <span class="badge badge-error badge-soft align-middle ml-1">Out of stock</span>{{else if $.IsLow}} <span class="badge badge-warning badge-soft align-middle ml-1">Low stock</span>{{end}}</h2>
+    <h2 class="text-2xl font-bold break-words">{{.Name}}{{if .IsArchived}} <span class="badge badge-neutral badge-soft align-middle ml-1">archived</span>{{end}}{{if $.IsOut}} <span class="badge badge-error badge-soft align-middle ml-1">Out of stock</span>{{else if $.IsLow}} <span class="badge badge-warning badge-soft text-base-content align-middle ml-1">Low stock</span>{{end}}</h2>
     <p class="font-mono text-sm opacity-60 mt-1 break-all">{{.SKU}}</p>
   </div>
   <div class="flex items-center gap-2 flex-wrap shrink-0">
@@ -204,7 +204,7 @@
 
 {{/* The figures over time: charts, then the tables, newest first. Each table
      scrolls in a box of its own, so the movements below stay in reach.
-     time-zone.js reads the zone they are dated in. item-charts.js draws the
+     time-zone.js reads the zone they are dated in. charts.js draws the
      charts, with Chart.js, from the tables' rows, then folds the tables away; without script
      there are no charts and the tables show. */}}
 <section id="figures" class="card bg-base-100 border border-base-300 shadow-sm mb-6 scroll-mt-20" aria-label="Figures over time" data-time-zone="{{$.Figures.Zone}}">
@@ -349,7 +349,7 @@
 
 {{define "choice-link"}}<a href="{{.URL}}" class="btn btn-sm join-item{{if .Current}} btn-primary{{end}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
 
-{{/* figure-charts is the frame item-charts.js fills: it draws a canvas into
+{{/* figure-charts is the frame charts.js fills: it draws a canvas into
      each [data-plot], writes each latest figure from the tables' cells, and hides a chart or a series that has no figures. All classes are
      here, as the stylesheet is built from the templates alone. */}}
 {{define "figure-charts"}}<div data-charts data-decimals="{{.Figures.Decimals}}" data-end="{{rfc3339 .Figures.End}}" hidden class="grid grid-cols-1 gap-6 p-4 md:grid-cols-2">
@@ -374,15 +374,6 @@
     {{template "chart-plot" "h-56"}}
   </div>
 </div>{{end}}
-
-{{/* chart-plot is where a chart is drawn, as tall as the class given. Its
-     canvas shows a point's date and figures, so they are also said here, out of
-     sight, for a screen reader. On paper the canvas shrinks to fit. */}}
-{{define "chart-plot"}}<div data-plot tabindex="0" role="group" class="relative mt-2 {{.}} w-full cursor-crosshair touch-pan-y rounded-field focus-visible:outline-2 focus-visible:outline-primary print:[&>canvas]:h-auto! print:[&>canvas]:max-w-full"></div>
-    <p aria-live="polite" class="sr-only"><span data-when></span> <span data-what></span></p>{{end}}
-
-{{/* figure-date is a moment for local-time.js, or a period's plain date. */}}
-{{define "figure-date"}}{{if .At.IsZero}}{{.Text}}{{else}}<time datetime="{{rfc3339 .At}}">{{.Text}}</time>{{end}}{{end}}
 
 {{/* item-badge shows a category or a tag, wrapping when long. */}}
 {{define "item-badge"}}<span class="badge badge-soft badge-neutral h-auto max-w-full py-1 whitespace-normal break-words text-left">{{.}}</span>{{end}}

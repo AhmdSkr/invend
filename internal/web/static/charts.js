@@ -1,6 +1,7 @@
-// Draws the item page's charts ([data-charts]), with Chart.js, from the rows
-// of the figure tables under them: stock quantity, stock value, and price and
-// cost per unit. Each row carries its moment and its numbers in data-
+// Draws a page's charts ([data-charts]), with Chart.js, from the rows of the
+// figure tables under them: on an item's page stock quantity, stock value, and
+// price and cost per unit, and on the home page each day's net sales and gross
+// profit as two bars. Each row carries its moment and its numbers in data-
 // attributes, and the words shown for a point are the row's own cells, so a
 // chart never says what the table doesn't. A point's money is formatted by the
 // server alone; only the axis ticks are written here, the server's way. The
@@ -106,6 +107,8 @@
     sale: "var(--color-success)",
     purchase: "var(--color-info)",
     average: "var(--color-base-content)",
+    net: "var(--color-info)",
+    gross: "var(--color-success)",
   };
   var TEXT = "var(--color-base-content)";
   var GRID = "var(--color-base-300)";
@@ -185,9 +188,11 @@
     };
   }
 
-  // One chart in box: its series' keys, drawn over the rows from from to to.
-  // finest is the smallest step of its axis, and decimals and isMoney say how
-  // its ticks are written. It answers the Chart, or null when there is none.
+  // One chart in box: its series' keys, drawn over the rows from from to to,
+  // as lines and marks, or with isBars as bars side by side. finest is the
+  // smallest step of its axis, and decimals and isMoney say how its ticks are
+  // written. names, when given, names the series. It answers the Chart, or null
+  // when there is none.
   function drawChart(box, spec) {
     var rows = spec.rows;
     var keys = spec.keys.filter(function (key) {
@@ -206,30 +211,38 @@
     // A series' name, from its latest figure or, with one series, from the
     // chart.
     function nameOf(key) {
+      if (spec.names) return spec.names[key];
       var entry = box.querySelector("[data-series=" + key + "]") || box;
       return entry.getAttribute("data-name");
     }
 
-    // The latest figure of each series: the newest row's, but for a price or a
-    // cost paid, which is the newest row's that has one.
-    var said = keys.map(function (key) {
-      var row = newest;
-      if (SHAPES[key] !== "step") {
-        for (var i = rows.length - 1; i >= 0; i--) {
-          if (rows[i].values[key] !== null) {
-            row = rows[i];
-            break;
+    // Writes the latest figure of each series above the chart, and names the
+    // plot with them: the newest row's, but for a price or a cost paid, which is
+    // the newest row's that has one.
+    function sayLatest() {
+      var said = keys.map(function (key) {
+        var row = newest;
+        if (SHAPES[key] !== "step") {
+          for (var i = rows.length - 1; i >= 0; i--) {
+            if (rows[i].values[key] !== null) {
+              row = rows[i];
+              break;
+            }
           }
         }
-      }
-      var text = textOf(row.cells[key]);
-      box.querySelector("[data-latest=" + key + "]").textContent = text;
-      return keys.length > 1 ? nameOf(key) + " " + text : text;
-    });
-    box.querySelectorAll("[data-series]").forEach(function (entry) {
-      entry.hidden = keys.indexOf(entry.getAttribute("data-series")) < 0;
-    });
-    plot.setAttribute("aria-label", textOf(box.querySelector("h4")) + ", latest " + said.join(", "));
+        var text = textOf(row.cells[key]);
+        box.querySelector("[data-latest=" + key + "]").textContent = text;
+        return keys.length > 1 ? nameOf(key) + " " + text : text;
+      });
+      box.querySelectorAll("[data-series]").forEach(function (entry) {
+        entry.hidden = keys.indexOf(entry.getAttribute("data-series")) < 0;
+      });
+      plot.setAttribute("aria-label", textOf(box.querySelector("h4")) + ", latest " + said.join(", "));
+    }
+
+    // A chart that shows no latest figure is named by its box.
+    if (box.querySelector("[data-latest]")) sayLatest();
+    else plot.setAttribute("aria-label", box.getAttribute("data-name"));
 
     var colours = {};
     keys.forEach(function (key) { colours[key] = colourOf(plot, COLOURS[key]); });
@@ -291,6 +304,25 @@
       };
     }
 
+    // A series as bars, one a row, its colour unchanged while pointed at.
+    function barsOf(key) {
+      var colour = colours[key];
+      return {
+        key: key,
+        label: nameOf(key),
+        colour: colour,
+        rowOf: function (i) { return i; },
+        pointOf: function (row) { return row; },
+        data: rows.map(function (r) { return { x: r.t, y: r.values[key] }; }),
+        backgroundColor: colour,
+        hoverBackgroundColor: colour,
+        borderWidth: 0,
+        pointStyle: "rect",
+        categoryPercentage: 0.8,
+        barPercentage: 0.9,
+      };
+    }
+
     // The row that Chart.js's active points are of, or -1.
     function rowAt(chart, points) {
       return points.length ? chart.data.datasets[points[0].datasetIndex].rowOf(points[0].index) : -1;
@@ -315,9 +347,13 @@
       announce(chart, i);
     }
 
+    // Where the axis's first and last dates stand: the ends of the plot, or
+    // under the first and last bars.
+    var first = spec.isBars ? times[0] : spec.from;
+    var last = spec.isBars ? times[times.length - 1] : spec.to;
     var date = (function () {
       var year = dateFormat(spec.zone, { year: "numeric" });
-      return dateFormat(spec.zone, dateParts(spec.to - spec.from, year.format(spec.from) === year.format(spec.to)));
+      return dateFormat(spec.zone, dateParts(last - first, year.format(first) === year.format(last)));
     })();
     var yTicks = [];
 
@@ -327,7 +363,8 @@
       beforeDatasetsDraw: function (chart) {
         var points = chart.tooltip.getActiveElements();
         if (!points.length) return;
-        var x = points[0].element.x;
+        // Between a row's bars, or through its points.
+        var x = spec.isBars ? chart.scales.x.getPixelForValue(times[rowAt(chart, points)]) : points[0].element.x;
         var ctx = chart.ctx;
         ctx.save();
         ctx.strokeStyle = muted;
@@ -345,8 +382,8 @@
     canvas.setAttribute("aria-hidden", "true");
     plot.appendChild(canvas);
     var chart = new Chart(canvas, {
-      type: "line",
-      data: { datasets: keys.map(datasetOf), times: times },
+      type: spec.isBars ? "bar" : "line",
+      data: { datasets: keys.map(spec.isBars ? barsOf : datasetOf), times: times },
       plugins: [guide],
       options: {
         parsing: false,
@@ -361,13 +398,19 @@
             type: "linear",
             min: spec.from,
             max: spec.to,
+            // A bar chart would leave room outside min and max.
+            offset: false,
             border: { display: false },
             grid: { display: false },
-            // The dates are evenly spaced from end to end, two or three.
+            // The dates are evenly spaced from end to end, two or three, each
+            // under a bar in a bar chart.
             afterBuildTicks: function (scale) {
               var steps = scale.chart.width < 360 ? 1 : 2;
               scale.ticks = [];
-              for (var i = 0; i <= steps; i++) scale.ticks.push({ value: spec.from + ((spec.to - spec.from) * i) / steps });
+              for (var i = 0; i <= steps; i++) {
+                var t = first + ((last - first) * i) / steps;
+                scale.ticks.push({ value: spec.isBars ? times[nearest(times, t)] : t });
+              }
             },
             ticks: {
               color: muted, font: { size: 11 }, align: "inner", autoSkip: false, maxRotation: 0,
@@ -477,20 +520,56 @@
     return chart;
   }
 
+  // The item page's charts, which share one time axis, from the oldest figure
+  // to the range's end.
+  function itemSpecs(section, decimals, money, end) {
+    var stock = rowsOf(section, "stock", ["quantity", "value"]);
+    var prices = rowsOf(section, "prices", ["sale", "purchase", "average"]);
+    var all = stock.concat(prices);
+    if (!all.length) return [];
+    var from = Math.min.apply(null, all.map(function (r) { return r.start; }));
+    var to = Math.max.apply(null, all.map(function (r) { return r.t; }).concat(end));
+    return [
+      { name: "quantity", keys: ["quantity"], rows: stock, withZero: true, finest: 1, decimals: 0, isMoney: false },
+      { name: "value", keys: ["value"], rows: stock, withZero: true, finest: money, decimals: decimals, isMoney: true },
+      { name: "price", keys: ["sale", "purchase", "average"], rows: prices, withZero: false, finest: money, decimals: decimals, isMoney: true, hasLegend: true },
+    ].map(function (spec) {
+      spec.from = from;
+      spec.to = to;
+      return spec;
+    });
+  }
+
+  // The home page's chart of days, its axis from the first day's start to the
+  // last one's end and each day's bars at its middle. The series are named by
+  // their columns.
+  function daySpecs(section, decimals, money) {
+    var keys = ["net", "gross"];
+    var rows = rowsOf(section, "days", keys);
+    if (!rows.length) return [];
+    var from = rows[0].start;
+    var to = rows[rows.length - 1].t;
+    rows.forEach(function (r) { r.t = (r.start + r.t) / 2; });
+    var headings = section.querySelector("table[data-figures=days] thead tr").cells;
+    var names = {};
+    keys.forEach(function (key, i) { names[key] = textOf(headings[i + 1]); });
+    return [{
+      name: "days", keys: keys, names: names, rows: rows, from: from, to: to, isBars: true,
+      withZero: true, finest: money, decimals: decimals, isMoney: true, hasLegend: true,
+    }];
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     var frame = document.querySelector("[data-charts]");
     // Without Chart.js the tables stand, as without any script.
     if (!frame || !window.Chart) return;
     var section = frame.closest("[data-time-zone]");
-    var stock = rowsOf(section, "stock", ["quantity", "value"]);
-    var prices = rowsOf(section, "prices", ["sale", "purchase", "average"]);
-    // The charts share one time axis, from the oldest figure to the range's end.
-    var all = stock.concat(prices);
-    if (!all.length) return;
-    var from = Math.min.apply(null, all.map(function (r) { return r.start; }));
-    var to = Math.max.apply(null, all.map(function (r) { return r.t; }).concat(Date.parse(frame.getAttribute("data-end"))));
     var decimals = Number(frame.getAttribute("data-decimals"));
     var money = Math.pow(10, -decimals);
+    var specs = frame.querySelector("[data-chart=days]")
+      ? daySpecs(section, decimals, money)
+      : itemSpecs(section, decimals, money, Date.parse(frame.getAttribute("data-end")));
+    if (!specs.length) return;
     // A short movement, but none for a reader who asks for less.
     function animation() {
       return matchMedia("(prefers-reduced-motion: reduce)").matches ? false : { duration: 250 };
@@ -499,13 +578,7 @@
     frame.hidden = false;
     Chart.defaults.font.family = getComputedStyle(frame).fontFamily;
     extendChartJS();
-    var charts = [
-      { name: "quantity", keys: ["quantity"], rows: stock, withZero: true, finest: 1, decimals: 0, isMoney: false },
-      { name: "value", keys: ["value"], rows: stock, withZero: true, finest: money, decimals: decimals, isMoney: true },
-      { name: "price", keys: ["sale", "purchase", "average"], rows: prices, withZero: false, finest: money, decimals: decimals, isMoney: true, hasLegend: true },
-    ].map(function (spec) {
-      spec.from = from;
-      spec.to = to;
+    var charts = specs.map(function (spec) {
       spec.zone = section.getAttribute("data-time-zone");
       spec.animation = animation();
       return drawChart(frame.querySelector("[data-chart=" + spec.name + "]"), spec);
@@ -516,8 +589,8 @@
     summary.hidden = false;
     // A reader who opened the tables keeps them open for the tab, as choosing
     // a range, a grouping or a view loads the page again. Where the browser
-    // refuses its storage, they fold each time.
-    var OPEN = "figures-open";
+    // refuses its storage, they fold each time. Each section is kept apart.
+    var OPEN = section.id + "-open";
     var isKept = false;
     try { isKept = sessionStorage.getItem(OPEN) === "yes"; } catch (e) {}
     tables.open = isKept;

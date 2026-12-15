@@ -1,2 +1,113 @@
 {{define "page"}}{{template "layout" .}}{{end}}
-{{define "content"}}{{end}}
+{{define "scripts"}}<script src="{{asset "local-time.js"}}" defer></script><script src="{{asset "time-zone.js"}}" defer></script>{{if .CurrencyCode}}<script src="{{asset "chart.umd.min.js"}}" defer></script><script src="{{asset "charts.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+<div class="grid grid-cols-1 lg:grid-cols-2 items-start gap-4 mb-6">
+  <section class="card bg-base-100 border border-base-300 shadow-sm min-w-0" aria-labelledby="home-low-stock">
+    <div class="p-4 border-b border-base-300 flex items-center justify-between gap-3">
+      <h2 id="home-low-stock" class="text-lg font-semibold">Low stock ({{.LowStockTotal}})</h2>
+      <a href="/items?low_stock=true" class="link link-primary text-sm shrink-0">View all</a>
+    </div>
+    {{if .LowStock}}
+    <ul class="divide-y divide-base-300">
+      {{range .LowStock}}
+      <li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2">
+        <a href="/items/{{.ID}}" class="link link-primary font-semibold min-w-0 break-words"><bdi dir="auto">{{.Name}}</bdi></a>
+        <span class="text-sm tabular-nums text-base-content/70">{{.Stock}} left &middot; threshold {{.Threshold}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="px-4 py-12 text-center text-base-content/60">No items are low on stock.</p>
+    {{end}}
+  </section>
+
+  <section class="card bg-base-100 border border-base-300 shadow-sm min-w-0" aria-labelledby="home-figures">
+    <div class="p-4 border-b border-base-300">
+      <h2 id="home-figures" class="text-lg font-semibold">Figures{{with .CurrencyCode}} ({{.}}){{end}}</h2>
+    </div>
+    <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Period figures">
+      <table class="table table-sm max-sm:text-xs max-sm:[&_:is(th,td)]:px-1 max-sm:[&_:is(th,td)]:whitespace-normal">
+        <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+          <tr><td></td><th class="text-right">Today</th><th class="text-right">7 days</th><th class="text-right">30 days</th></tr>
+        </thead>
+        <tbody>
+          <tr class="row-hover">
+            <th class="font-medium">Sales</th>
+            {{range .SaleCounts}}<td class="text-right tabular-nums">{{.}}</td>{{end}}
+          </tr>
+          {{range .Figures}}
+          <tr class="row-hover">
+            <th class="font-medium">{{.Name}}</th>
+            {{range .Values}}<td class="text-right tabular-nums">{{with .}}{{.Amount}}{{else}}&mdash;{{end}}</td>{{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="border-t border-base-300 px-4 py-3 text-sm">Stock value now: <span class="font-semibold tabular-nums">{{template "price" .StockValue}}</span></p>
+  </section>
+</div>
+
+{{/* Each day's figures: the chart, then its table, newest first. time-zone.js
+     reads the zone the days are counted in. charts.js draws the chart, with
+     Chart.js, from the table's rows, then folds the table away; without script,
+     or while no currency is set, the table shows. */}}
+<section id="days" class="card bg-base-100 border border-base-300 shadow-sm mb-6" aria-labelledby="home-days" data-time-zone="{{.Zone}}">
+  <div class="p-4 border-b border-base-300">
+    <h2 id="home-days" class="text-lg font-semibold">Net sales and gross profit{{with .CurrencyCode}} ({{.}}){{end}}</h2>
+    <p class="text-sm opacity-60">Days are counted in {{.Zone}}.</p>
+  </div>
+  {{if .CurrencyCode}}
+  <div data-charts data-decimals="{{.Decimals}}" hidden class="p-4">
+    <div data-chart="days" data-name="Net sales and gross profit by day" class="min-w-0">
+      {{template "chart-plot" "h-56"}}
+    </div>
+  </div>
+  {{end}}
+  <details data-figure-tables open>
+    <summary hidden class="cursor-pointer border-t border-base-300 px-4 py-3 font-semibold print:hidden">Show figures, newest first</summary>
+    <div class="max-h-96 overflow-auto print:max-h-none print:overflow-visible" tabindex="0" role="region" aria-label="Daily figures, newest first">
+      <table data-figures="days" class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
+        <thead class="text-xs uppercase tracking-wide">
+          <tr><th>Date</th><th class="text-right">Net sales</th><th class="text-right">Gross profit</th></tr>
+        </thead>
+        <tbody>
+          {{range .Days}}
+          <tr class="row-hover" data-at="{{rfc3339 .Date.Instant}}" data-until="{{rfc3339 .Date.Until}}"{{with .NetData}} data-net="{{.}}"{{end}}{{with .GrossData}} data-gross="{{.}}"{{end}}>
+            <td>{{template "figure-date" .Date}}</td>
+            <td class="text-right tabular-nums">{{template "price" .NetSales}}</td>
+            <td class="text-right tabular-nums">{{template "price" .GrossProfit}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+
+<section class="card bg-base-100 border border-base-300 shadow-sm" aria-labelledby="home-latest">
+  <div class="p-4 border-b border-base-300">
+    <h2 id="home-latest" class="text-lg font-semibold">Latest documents</h2>
+  </div>
+  {{if .Latest}}
+  <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Latest documents">
+    <table class="table table-sm max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
+      <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+        <tr><th>Date</th><th>Document</th><th class="text-right">Total{{with .CurrencyCode}} ({{.}}){{end}}</th></tr>
+      </thead>
+      <tbody>
+        {{range .Latest}}
+        <tr class="row-hover">
+          <td><time datetime="{{rfc3339 .At}}">{{when .At}}</time></td>
+          <td><a href="{{.Href}}" class="link link-primary font-semibold whitespace-nowrap{{if .IsVoided}} line-through{{end}}">{{.Label}}&nbsp;{{.Number}}</a>{{if .IsVoided}} <span class="badge badge-error badge-soft badge-sm whitespace-nowrap">Voided</span>{{end}}</td>
+          <td class="text-right tabular-nums whitespace-nowrap!">{{if .HasTotal}}<span{{if .IsVoided}} class="line-through"{{end}}>{{template "price" .Total}}</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="px-4 py-12 text-center text-base-content/60">No documents yet.</p>
+  {{end}}
+</section>
+{{end}}

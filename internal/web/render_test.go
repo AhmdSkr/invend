@@ -48,6 +48,13 @@ var samplePages = []struct {
 		`<a href="/account" class="btn btn-sm btn-primary">Go to Account</a>`, `<a href="/users" class="btn btn-sm">Go to Users</a>`,
 	}},
 	{name: "home", page: homePage{viewer: viewer{Username: hostile}}, want: []string{`action="/sign-out"`, `href="/account"`, "menu-active", "Home · Invend"}},
+	{name: "home with something to show", page: homePage{
+		viewer:        viewer{Username: "clerk"},
+		prices:        prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: "$"}},
+		LowStock:      []catalog.LowStockItem{{ID: 3, Name: hostile, Stock: 4, Threshold: 5}},
+		LowStockTotal: 1,
+		Latest:        []homeDocumentRow{{Label: "Sale", Number: "#0001", Href: "/sales/1", At: signedIn}},
+	}, want: []string{`href="/items/3"`, "&#34;&gt;&lt;script&gt;", "4 left &middot; threshold 5", `href="/sales/1"`, `datetime="2026-03-01T09:30:00Z"`}},
 	{name: "account", page: accountPage{viewer: viewer{Username: hostile}, Sessions: []sessionRow{
 		{ID: 1, Device: hostile, Started: signedIn, LastUsed: signedIn, Current: true},
 		{ID: 42, Device: "Firefox on Linux", Started: signedIn, LastUsed: signedIn.Add(time.Hour)},
@@ -1103,7 +1110,7 @@ var scriptTag = regexp.MustCompile(`<script src="/static/([a-z.-]+)\.[0-9a-f]{12
 // layout loads htmx; a page loads a script of its own only if it uses it.
 // sampleScripts overrides it for a sample that uses more than its page's usual.
 var pageScripts = map[string][]string{
-	"home":                 {"htmx.min.js"},
+	"home":                 {"htmx.min.js", "local-time.js", "time-zone.js", "chart.umd.min.js", "charts.js"},
 	"error":                {"htmx.min.js"},
 	"key":                  {"htmx.min.js", "copy-key.js"},
 	"account":              {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js"},
@@ -1112,7 +1119,7 @@ var pageScripts = map[string][]string{
 	"user-tokens":          {"htmx.min.js", "local-time.js", "dialog-commands.js"},
 	"currency":             {"htmx.min.js"},
 	"items":                {"htmx.min.js", "combobox.js", "filter-focus.js"},
-	"item":                 {"htmx.min.js", "local-time.js", "time-zone.js", "item-charts.js", "dialog-commands.js", "file-limit.js"},
+	"item":                 {"htmx.min.js", "local-time.js", "time-zone.js", "charts.js", "dialog-commands.js", "file-limit.js"},
 	"item-form":            {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js"},
 	"audit":                {"htmx.min.js", "local-time.js", "feed.js", "filter-focus.js"},
 	"audit-effects":        {"htmx.min.js", "local-time.js", "feed.js", "filter-focus.js"},
@@ -1140,16 +1147,18 @@ var pageScripts = map[string][]string{
 }
 
 var sampleScripts = map[string][]string{
-	"account with tokens":           {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js", "toast-close.js"},
-	"users":                         {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
-	"error, signed out":             {},
-	"new refund":                    {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"new return":                    {"htmx.min.js", "local-time.js", "toast-close.js"},
-	"users with a new key":          {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
-	"currency":                      {"htmx.min.js", "toast-close.js"},
-	"items":                         {"htmx.min.js", "combobox.js", "filter-focus.js", "toast-close.js"},
-	"item":                          {"htmx.min.js", "local-time.js", "time-zone.js", "item-charts.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
-	"item archived":                 {"htmx.min.js", "local-time.js", "time-zone.js", "item-charts.js", "dialog-commands.js"},
+	"account with tokens":  {"htmx.min.js", "local-time.js", "feed.js", "dialog-commands.js", "toast-close.js"},
+	"users":                {"htmx.min.js", "local-time.js", "dialog-commands.js", "toast-close.js"},
+	"error, signed out":    {},
+	"new refund":           {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"new return":           {"htmx.min.js", "local-time.js", "toast-close.js"},
+	"users with a new key": {"htmx.min.js", "local-time.js", "dialog-commands.js", "copy-key.js"},
+	"currency":             {"htmx.min.js", "toast-close.js"},
+	"items":                {"htmx.min.js", "combobox.js", "filter-focus.js", "toast-close.js"},
+	"item":                 {"htmx.min.js", "local-time.js", "time-zone.js", "charts.js", "dialog-commands.js", "file-limit.js", "toast-close.js"},
+	"item archived":        {"htmx.min.js", "local-time.js", "time-zone.js", "charts.js", "dialog-commands.js"},
+	// No currency, so no chart to draw.
+	"home":                          {"htmx.min.js", "local-time.js", "time-zone.js"},
 	"new item":                      {"htmx.min.js", "file-limit.js", "combobox.js", "tags-input.js", "item-form.js", "toast-close.js"},
 	"edit item":                     {"htmx.min.js", "combobox.js", "tags-input.js", "item-form.js"},
 	"audit filtered to nothing":     {"htmx.min.js", "local-time.js", "feed.js", "filter-focus.js", "toast-close.js"},

@@ -100,15 +100,6 @@ func (keyPage) templateName() string { return "key" }
 func (keyPage) Title() string        { return "Account" }
 func (keyPage) Section() string      { return "account" }
 
-// homePage is the signed-in start page, empty until there is stock to show.
-type homePage struct {
-	viewer
-}
-
-func (homePage) templateName() string { return "home" }
-func (homePage) Title() string        { return "Home" }
-func (homePage) Section() string      { return "home" }
-
 // accountPage lists the signed-in user's sessions and API tokens. Toasts
 // are its messages. TokenLabel, TokenScope and TokenExpiry fill the new
 // token form: its defaults, or what a refused one sent.

@@ -1,0 +1,8 @@
+{{/* chart-plot is where a chart is drawn, as tall as the class given. Its
+     canvas shows a point's date and figures, so they are also said here, out of
+     sight, for a screen reader. On paper the canvas shrinks to fit. */}}
+{{define "chart-plot"}}<div data-plot tabindex="0" role="group" class="relative mt-2 {{.}} w-full cursor-crosshair touch-pan-y rounded-field focus-visible:outline-2 focus-visible:outline-primary print:[&>canvas]:h-auto! print:[&>canvas]:max-w-full"></div>
+    <p aria-live="polite" class="sr-only"><span data-when></span> <span data-what></span></p>{{end}}
+
+{{/* figure-date is a moment for local-time.js, or a period's plain date. */}}
+{{define "figure-date"}}{{if .At.IsZero}}{{.Text}}{{else}}<time datetime="{{rfc3339 .At}}">{{.Text}}</time>{{end}}{{end}}

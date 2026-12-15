@@ -115,7 +115,7 @@
         </td>
         <td class="max-w-40 truncate"><a href="/items/{{.ID}}" title="{{.SKU}}" class="link link-primary font-mono font-semibold">{{.SKU}}</a></td>
         <td class="max-w-xs truncate{{if .IsArchived}} text-base-content/70{{end}}" title="{{.Name}}">
-          {{- if $.IsLow .}}<div class="flex items-center gap-2"><span class="truncate">{{.Name}}</span>{{if $.IsOut .}}<span class="badge badge-error badge-soft badge-sm shrink-0">Out of stock</span>{{else}}<span class="badge badge-warning badge-soft badge-sm shrink-0">Low stock</span>{{end}}</div>
+          {{- if $.IsLow .}}<div class="flex items-center gap-2"><span class="truncate">{{.Name}}</span>{{if $.IsOut .}}<span class="badge badge-error badge-soft badge-sm shrink-0">Out of stock</span>{{else}}<span class="badge badge-warning badge-soft text-base-content badge-sm shrink-0">Low stock</span>{{end}}</div>
           {{- else}}{{.Name}}{{end}}</td>
         <td class="max-w-40 truncate{{if .IsArchived}} text-base-content/70{{end}}"{{with .Category}} title="{{.}}"{{end}}>{{or .Category "—"}}</td>
         <td class="max-w-36 truncate text-right tabular-nums{{if .IsArchived}} text-base-content/70{{end}}">{{template "price" ($.Price .SellingPrice)}}</td>

@@ -168,6 +168,7 @@ func newAPI(o Options) *api {
 	a.handle("GET /api/v1/items/{id}/ledger", route{}, a.listItemLedger)
 	a.handle("GET /api/v1/items/{id}/series", route{}, a.getItemSeries)
 	a.handle("GET /api/v1/items/{id}/totals", route{}, a.getItemTotals)
+	a.handle("GET /api/v1/dashboard", route{}, a.getDashboard)
 	a.handle("GET /api/v1/audit", route{isRootOnly: true}, a.listAudit)
 	a.handle("GET /api/v1/audit/{id}/effects", route{isRootOnly: true}, a.listAuditEffects)
 	return a

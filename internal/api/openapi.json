@@ -3846,6 +3846,46 @@
           }
         }
       }
+    },
+    "/dashboard": {
+      "get": {
+        "operationId": "getDashboard",
+        "summary": "The dashboard's figures",
+        "description": "Sales, profit, purchases and stock lost today, over the last 7 days and over the last 30, the cost of the stock held now, and each day's net sales and gross profit, all from the corrected ledger with each document counted on its own date. A document dated after today counts in every period. An unknown time zone gets 400. Before a currency is set every amount is `0`.",
+        "parameters": [
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "description": "An IANA time zone name, whose days the periods are. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "default": "UTC"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The figures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7510,6 +7550,94 @@
           "gross_profit": {
             "type": "string",
             "description": "Sales money less refunded money less the cost of goods sold, a decimal string, negative for a loss."
+          }
+        }
+      },
+      "DashboardFigures": {
+        "type": "object",
+        "description": "The figures of one period, over every item. Money is a decimal string in the stored currency.",
+        "required": [
+          "sales",
+          "net_sales",
+          "gross_profit",
+          "net_purchases",
+          "stock_lost"
+        ],
+        "properties": {
+          "sales": {
+            "type": "integer",
+            "description": "How many sales there are."
+          },
+          "net_sales": {
+            "type": "string",
+            "description": "Sales money less refunded money."
+          },
+          "gross_profit": {
+            "type": "string",
+            "description": "Net sales less the cost of the goods sold, net of refunds; negative for a loss."
+          },
+          "net_purchases": {
+            "type": "string",
+            "description": "The cost of purchases less that of returns."
+          },
+          "stock_lost": {
+            "type": "string",
+            "description": "The cost wasted less the net cost stocktakes found, negative when they found more than was lost."
+          }
+        }
+      },
+      "DashboardDay": {
+        "type": "object",
+        "required": [
+          "at",
+          "net_sales",
+          "gross_profit"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The start of the day in `tz`."
+          },
+          "net_sales": {
+            "type": "string",
+            "description": "A decimal string in the stored currency."
+          },
+          "gross_profit": {
+            "type": "string",
+            "description": "A decimal string in the stored currency, negative for a loss."
+          }
+        }
+      },
+      "Dashboard": {
+        "type": "object",
+        "required": [
+          "today",
+          "last_7_days",
+          "last_30_days",
+          "stock_value",
+          "days"
+        ],
+        "properties": {
+          "today": {
+            "$ref": "#/components/schemas/DashboardFigures"
+          },
+          "last_7_days": {
+            "$ref": "#/components/schemas/DashboardFigures"
+          },
+          "last_30_days": {
+            "$ref": "#/components/schemas/DashboardFigures"
+          },
+          "stock_value": {
+            "type": "string",
+            "description": "The cost of the stock held now, a decimal string in the stored currency."
+          },
+          "days": {
+            "type": "array",
+            "description": "The last 30 days, oldest first, running on past today to the newest document dated after it.",
+            "items": {
+              "$ref": "#/components/schemas/DashboardDay"
+            }
           }
         }
       }

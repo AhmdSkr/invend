@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The arithmetic of the item page's charts is in item-charts.js. This test runs
-// it under node.
+// The arithmetic of the pages' charts is in charts.js. This test runs it under
+// node.
 
 func TestTheChartsArithmetic(t *testing.T) {
 	t.Parallel()
@@ -49,7 +49,7 @@ func TestTheChartsArithmetic(t *testing.T) {
 	for i, tt := range tests {
 		jobs[i] = tt.job
 	}
-	for i, raw := range runScript(t, "item-charts.js", jobs) {
+	for i, raw := range runScript(t, "charts.js", jobs) {
 		if got := strings.TrimSpace(string(raw)); got != tests[i].want {
 			t.Errorf("%s: %s%v = %s, want %s", tests[i].name, tests[i].job.Fn, tests[i].job.Args, got, tests[i].want)
 		}

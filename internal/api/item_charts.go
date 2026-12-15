@@ -207,16 +207,29 @@ func readSeriesQuery(r *http.Request) (ledger.SeriesQuery, error) {
 	if query.View, err = readView(r); err != nil {
 		return ledger.SeriesQuery{}, err
 	}
-	// LoadLocation reads "" as UTC and "Local" as the server's own zone,
-	// neither of which is a zone's name.
-	value, ok = one("tz", "UTC")
-	if !ok || value == "" || value == "Local" {
-		return ledger.SeriesQuery{}, errBadTimeZone
-	}
-	if query.Location, err = time.LoadLocation(value); err != nil {
-		return ledger.SeriesQuery{}, errBadTimeZone
+	if query.Location, err = readTimeZone(q); err != nil {
+		return ledger.SeriesQuery{}, err
 	}
 	return query, nil
+}
+
+// readTimeZone reads tz from q, UTC when it is left out. One that is not a
+// zone's name, or given twice, is a 400 problem.
+func readTimeZone(q url.Values) (*time.Location, error) {
+	values, ok := q["tz"]
+	if !ok {
+		return time.UTC, nil
+	}
+	// LoadLocation reads "" as UTC and "Local" as the server's own zone,
+	// neither of which is a zone's name.
+	if len(values) != 1 || values[0] == "" || values[0] == "Local" {
+		return nil, errBadTimeZone
+	}
+	loc, err := time.LoadLocation(values[0])
+	if err != nil {
+		return nil, errBadTimeZone
+	}
+	return loc, nil
 }
 
 // optionalMoney is nil, sent as null, for no amount.
