@@ -3891,7 +3891,7 @@
       "get": {
         "operationId": "getReport",
         "summary": "A report",
-        "description": "One of the reports `profit`, `sales-and-purchases`, `stock-movement`, `stock-value` and `losses`, from the corrected ledger. `from` and `to` are the first and last day of the period, both included, in `tz`; with neither the period is the last 30 days ending today, and `stock-value` has no period. `group`, `category` and `search` apply to the reports that have them and are ignored by the others. An unknown report gets 404. A parameter that can't be read gets 400, its `errors` naming each by a pointer such as `/from`. Without `format` the rows come in pages, ordered as the report orders them, with the settings and totals on every page; with `format` the whole report comes as a file, ignoring `limit` and `cursor`, or 422 when it holds more rows than a file does.",
+        "description": "One of the reports `profit`, `sales-and-purchases`, `stock-movement`, `stock-value` and `losses`, from the corrected ledger. `from` and `to` are the first and last day of the period, both included, in `tz`; with neither the period is the last 30 days ending today, and `stock-value` has no period. `group`, `category` and `search` apply to the reports that have them and are ignored by the others. An unknown report gets 404. A parameter given twice, or that can't be read, gets 400, its `errors` naming each by a pointer such as `/from`. Without `format` the rows come in pages, ordered as the report orders them, with the settings and totals on every page; with `format` the whole report comes as a file, ignoring `limit` and `cursor`, or 422 when it holds more rows than a file does.",
         "parameters": [
           {
             "name": "name",
@@ -3951,7 +3951,7 @@
             "name": "category",
             "in": "query",
             "required": false,
-            "description": "Only the items of this category. Not for `profit`.",
+            "description": "Only the items of this category, matched exactly as given, spaces included. Every report takes it.",
             "schema": {
               "type": "string"
             }
@@ -3989,6 +3989,14 @@
         "responses": {
           "200": {
             "description": "A page of the report, or the file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "For a file: `attachment; filename=\"...\"`, the name of the report or export, with its period when it has one.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -4050,6 +4058,14 @@
         "responses": {
           "200": {
             "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "For a file: `attachment; filename=\"...\"`, the name of the report or export, with its period when it has one.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "text/csv": {
                 "schema": {
@@ -4133,6 +4149,14 @@
         "responses": {
           "200": {
             "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "For a file: `attachment; filename=\"...\"`, the name of the report or export, with its period when it has one.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "text/csv": {
                 "schema": {

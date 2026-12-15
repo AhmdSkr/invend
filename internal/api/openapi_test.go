@@ -183,3 +183,67 @@ func TestOpenAPIDocumentListsEveryAuditResource(t *testing.T) {
 		t.Errorf("resource enum = %v, want %v", got, want)
 	}
 }
+
+// queryParameters are the names of the query parameters the operation
+// documents, a referenced one by the last part of its reference.
+func queryParameters(t *testing.T, doc openAPIDoc, path string) []string {
+	t.Helper()
+	var op struct {
+		Parameters []struct {
+			Name string `json:"name"`
+			In   string `json:"in"`
+			Ref  string `json:"$ref"`
+		} `json:"parameters"`
+	}
+	if err := json.Unmarshal(doc.Paths[path]["get"], &op); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	var names []string
+	for _, p := range op.Parameters {
+		if p.Ref != "" {
+			names = append(names, p.Ref[strings.LastIndex(p.Ref, "/")+1:])
+		} else if p.In == "query" {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+func TestOpenAPIDocumentGivesTheQueryParametersOfReportsAndExports(t *testing.T) {
+	doc := readOpenAPI(t)
+	for path, want := range map[string][]string{
+		"/reports/{name}": {"from", "to", "tz", "group", "category", "search", "limit", "cursor", "format"},
+		"/export/lines":   {"from", "to", "tz", "format"},
+		"/export/items":   {"format"},
+	} {
+		got := queryParameters(t, doc, path)
+		for _, name := range want {
+			if !slices.Contains(got, name) {
+				t.Errorf("%s does not document %s (has %v)", path, name, got)
+			}
+		}
+	}
+}
+
+func TestOpenAPIDocumentGivesTheFileNameHeaderOfEveryDownload(t *testing.T) {
+	doc := readOpenAPI(t)
+	for _, path := range []string{"/reports/{name}", "/export/items", "/export/lines"} {
+		var op struct {
+			Responses map[string]struct {
+				Headers map[string]json.RawMessage `json:"headers"`
+			} `json:"responses"`
+		}
+		if err := json.Unmarshal(doc.Paths[path]["get"], &op); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if _, ok := op.Responses["200"].Headers["Content-Disposition"]; !ok {
+			t.Errorf("%s: the 200 response does not document Content-Disposition", path)
+		}
+	}
+}
+
+func TestOpenAPIDocumentSaysEveryReportTakesACategory(t *testing.T) {
+	if strings.Contains(string(openAPIDocument), "Not for `profit`") {
+		t.Error("the category parameter is still said not to be for profit")
+	}
+}
