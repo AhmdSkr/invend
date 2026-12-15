@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/AhmdSkr/invend/internal/audit"
 	"github.com/AhmdSkr/invend/internal/catalog"
@@ -39,8 +40,8 @@ func (s *site) listItems(w http.ResponseWriter, r *http.Request) {
 	p := itemsPage{
 		viewer: viewerOf(r.Context()),
 		Filter: catalog.Filter{
-			Q:               query.Get("q"),
-			Category:        query.Get("category"),
+			Q:               strings.TrimSpace(query.Get("q")),
+			Category:        strings.TrimSpace(query.Get("category")),
 			IncludeArchived: query.Get("archived") == "include",
 			LowStock:        query.Get("low_stock") == "true",
 		},

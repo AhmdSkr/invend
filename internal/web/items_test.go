@@ -335,6 +335,7 @@ func TestTheFragmentUpdatesTheItemsBadges(t *testing.T) {
 		{"archived included", "/items?archived=include", open + "\n  <div class="},
 		{"no filter", "/items", open + `</div>`},
 		{"an empty filter", "/items?q=&category=", open + `</div>`},
+		{"a blank filter", "/items?q=%20&category=%20", open + `</div>`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -620,5 +621,24 @@ func TestTheItemsListGivesALongNameItsFullTextAsATitle(t *testing.T) {
 	}
 	if strings.Contains(body, "<b>") {
 		t.Error("the name is not escaped")
+	}
+}
+
+func TestABlankSearchOrCategoryShowsNoBadgeAndNoClearLink(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Category: "Lamps"})
+
+	for _, target := range []string{"/items?q=%20", "/items?category=%20", "/items?q=%20&category=+%20"} {
+		body := s.do(t, http.MethodGet, target, nil, root).Body.String()
+		for _, bad := range []string{"Showing:", "Remove filter:", "Clear all"} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s shows %q for a blank filter", target, bad)
+			}
+		}
+		if !strings.Contains(body, "Desk lamp") {
+			t.Errorf("%s does not list the item", target)
+		}
 	}
 }
