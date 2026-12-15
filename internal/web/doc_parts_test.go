@@ -615,16 +615,17 @@ func TestDocFormHeaderDiffersForNewAndEdit(t *testing.T) {
 	t.Parallel()
 	body := renderDocPart(t, "doc-form-header", docFormHeader{Title: "New refund", Context: docFormContext("New refund of")})
 	wantDocMarkup(t, body, []string{
-		`<h2 class="text-2xl font-bold">New refund</h2>`, `New refund of</span>`,
-	}, []string{`<p class="text-sm text-base-content/70"><time`, "Made by"})
+		`New refund of</span>`,
+	}, []string{`<h2`, `<p class="text-sm text-base-content/70"><time`, "Made by"})
 
 	body = renderDocPart(t, "doc-form-header", docFormHeader{
 		Title: "Edit Refund", Number: "#0014", At: docMoment, MadeBy: "Marta Cruz", Context: docFormContext("Refund of"),
 	})
 	wantDocMarkup(t, body, []string{
-		`<h2 class="text-2xl font-bold">Edit Refund&nbsp;#0014</h2>`,
 		`&middot; Made by Marta Cruz</p>`, `<span class="text-base-content/60">Refund of</span>`,
-	}, nil)
+	}, []string{`<h2`})
+
+	wantDocMarkup(t, renderDocPart(t, "doc-form-header", docFormHeader{Title: "New sale"}), nil, []string{`<h2`, `<header`, "New sale"})
 }
 
 func TestDocFormWrapsItsLines(t *testing.T) {

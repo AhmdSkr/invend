@@ -41,7 +41,7 @@ func TestThePurchaseReturnEditFormShowsTheReturnAsItIsNow(t *testing.T) {
 		`<li><a href="/purchases/1">Purchase #0001</a></li>`, `<li><a href="/purchases/1/returns/1">Return #0001</a></li>`, "<li>Edit</li>",
 		`id="quantity_1" name="quantity_1" value="2" min="0" max="5"`, ">damaged</textarea>",
 		`href="/purchases/1/returns/1" class="btn btn-ghost w-full">Cancel`, `class="btn btn-primary btn-lg w-full">Save changes`,
-		"Edit Return&nbsp;#0001", "Made by " + rootName, "Return of",
+		"Made by " + rootName, "Return of",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the edit form is missing %q", want)

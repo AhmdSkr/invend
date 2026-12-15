@@ -216,7 +216,7 @@ func TestControlsGrowOnPhones(t *testing.T) {
 		}
 	}
 	index := s.getAs(t, "/reports", root, "").Body.String()
-	if !strings.Contains(index, `class="btn btn-sm max-md:btn-md w-full">Download items (CSV)`) {
+	if !strings.Contains(index, `class="btn btn-sm max-md:btn-md max-sm:w-full">Download items (CSV)`) {
 		t.Error("the reports page's download buttons do not grow")
 	}
 }
@@ -229,7 +229,7 @@ func TestAReportPageHasPeriodButtonsAPinnedHeaderAndAStrongTotalsRow(t *testing.
 	body := s.getAs(t, "/reports/profit", root, "UTC").Body.String()
 
 	for _, want := range []string{
-		`<div class="join max-w-full flex-wrap">`,
+		`<div class="flex max-w-full flex-wrap gap-1 sm:join sm:gap-0">`,
 		`class="btn btn-sm join-item max-md:btn-md`,
 		`<div class="max-h-[70vh] overflow-auto"`,
 		`<table class="table table-pin-rows">`,
@@ -257,11 +257,11 @@ func TestTheDownloadCardLaysOutBothRowsAsTextAndButton(t *testing.T) {
 	s := newSite(t)
 	_, root := s.setUp(t)
 	body := s.getAs(t, "/reports", root, "").Body.String()
-	if got := strings.Count(body, `md:grid-cols-[1fr_14rem]`); got != 2 {
-		t.Errorf("%d two-column download rows, want 2", got)
+	if got := strings.Count(body, `flex flex-wrap items-center justify-between gap-3">`); got != 2 {
+		t.Errorf("%d download rows with the shared layout, want 2", got)
 	}
-	if got := strings.Count(body, `max-md:btn-md w-full">Download`); got != 2 {
-		t.Errorf("%d equal-width download buttons, want 2", got)
+	if got := strings.Count(body, `max-md:btn-md max-sm:w-full">Download`); got != 2 {
+		t.Errorf("%d phone-wide download buttons, want 2", got)
 	}
 }
 

@@ -99,13 +99,13 @@
 {{define "doc-related-lines"}}{{range .}}<div class="break-words"><bdi dir="auto">{{.Name}}</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">{{.Quantity}}{{template "unit" .Unit}}</span></div>{{end}}{{end}}
 
 {{/* doc-form-header is the heading of a form, given a docFormHeader: a new
-     document has only its title and the context bar, an edit also the date
-     and who made the document. */}}
-{{define "doc-form-header"}}<header class="flex flex-col gap-3">
-  <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h2 class="text-2xl font-bold">{{.Title}}{{with .Number}}&nbsp;{{.}}{{end}}</h2></div>
+     document has only the context bar, an edit also the date and who made
+     the document. The title is not repeated here: the navbar's h1 has it. A
+     form with none of these has no header. */}}
+{{define "doc-form-header"}}{{if or (not .At.IsZero) .Context}}<header class="flex flex-col gap-3">
   {{if not .At.IsZero}}<p class="text-sm text-base-content/70"><time datetime="{{rfc3339 .At}}">{{when .At}}</time>{{with .MadeBy}} &middot; Made by {{.}}{{end}}</p>{{end}}
   {{with .Context}}{{template "doc-context" .}}{{end}}
-</header>{{end}}
+</header>{{end}}{{end}}
 
 {{/* doc-form is the card round a refund or return form, given a docForm:
      the hidden key or version, the heading, one block for each line, the

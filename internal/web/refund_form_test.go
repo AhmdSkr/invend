@@ -58,7 +58,7 @@ func TestTheRefundFormListsWhatIsLeftToRefund(t *testing.T) {
 	for _, want := range []string{
 		"New refund · Invend", `action="/sales/1/refunds/new"`, `<li><a href="/sales/1">Sale #0001</a></li>`, "<li>New refund</li>",
 		`<input type="hidden" name="key" value="`, `<label for="note" class="fieldset-legend">Note</label>`,
-		`<h2 class="text-2xl font-bold">New refund</h2>`, `<span class="text-base-content/60">New refund of</span><a href="/sales/1" class="link font-medium">Sale&nbsp;#0001</a>`,
+		`<h1 class="text-xl font-bold truncate">New refund</h1>`, `<span class="text-base-content/60">New refund of</span><a href="/sales/1" class="link font-medium">Sale&nbsp;#0001</a>`,
 		`<h3 id="refund-lines-title" class="font-semibold">Units to refund</h3>`,
 		`href="/sales/1" class="btn btn-ghost w-full">Cancel`, `class="btn btn-primary btn-lg w-full">Save refund`,
 	} {

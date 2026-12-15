@@ -193,7 +193,7 @@ func TestThePurchaseFormHasOneColumn(t *testing.T) {
 	t.Parallel()
 	body := cartPageBody(t)
 	for _, want := range []string{
-		`class="card bg-base-100 border border-base-300 shadow-sm"`, `<h2 class="text-2xl font-bold">New purchase</h2>`,
+		`class="card bg-base-100 border border-base-300 shadow-sm"`, `<h1 class="text-xl font-bold truncate">New purchase</h1>`,
 		`<h3 id="f-cart" class="font-semibold">Items bought</h3>`, `<h3 id="f-details" class="font-semibold">Details</h3>`,
 		`class="input input-lg w-full"`, `class="btn btn-lg btn-square shrink-0"`, `aria-label="Scan with camera"`,
 		`class="btn btn-primary btn-lg w-full" data-submit>Save purchase</button>`,

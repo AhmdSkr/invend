@@ -41,7 +41,7 @@
   </form>
   {{if .Presets}}
   <nav class="px-4 py-2 border-b border-base-300" aria-label="Periods">
-    <div class="join max-w-full flex-wrap">
+    <div class="flex max-w-full flex-wrap gap-1 sm:join sm:gap-0">
       {{range .Presets}}<a href="{{.Href}}" class="btn btn-sm join-item max-md:btn-md{{if .IsCurrent}} btn-active{{end}}"{{if .IsCurrent}} aria-current="true"{{end}}>{{.Label}}</a>
       {{end}}
     </div>
