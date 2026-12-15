@@ -57,7 +57,7 @@
         <td class="text-right">
           {{if .Live}}
           {{/* Light red fill, deep red label, as End and Deactivate. */}}
-          <button type="button" command="show-modal" commandfor="confirm-revoke-{{.ID}}" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Revoke</button>
+          <button type="button" command="show-modal" commandfor="confirm-revoke-{{.ID}}" class="btn btn-sm max-md:btn-md border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Revoke</button>
           <dialog id="confirm-revoke-{{.ID}}" class="modal" aria-labelledby="confirm-revoke-{{.ID}}-title">
             <div class="modal-box whitespace-normal text-left">
               <h3 id="confirm-revoke-{{.ID}}-title" class="text-lg font-bold">Revoke token</h3>
@@ -70,7 +70,7 @@
             <form method="dialog" class="modal-backdrop"><button>Close</button></form>
           </dialog>
           {{else}}
-          <span class="btn btn-xs invisible" aria-hidden="true">Revoke</span>
+          <span class="btn btn-sm max-md:btn-md invisible" aria-hidden="true">Revoke</span>
           {{end}}
         </td>
       </tr>

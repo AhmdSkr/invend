@@ -104,7 +104,7 @@ func TestArchivedItemThumbnailFades(t *testing.T) {
 // comboboxes have no chip and keep the plain input with the drawn arrow.
 func TestTheCategoryFilterHasAChipAndTheItemFormsPickersDoNot(t *testing.T) {
 	t.Parallel()
-	const chip = `<label class="select select-sm max-md:select-md w-full"><span class="label">Category</span>`
+	const chip = `<label class="select select-sm max-md:select-md max-md:min-h-10 w-full"><span class="label">Category</span>`
 	const nl = "\n          " // the template's line break and indent
 	items := sampleBody(t, "items")
 	if got := strings.Count(items, chip); got != 2 {

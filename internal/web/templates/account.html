@@ -17,7 +17,7 @@
       <p class="text-sm text-base-content/70">The devices signed in to your account.</p>
     </div>
     {{if .HasOtherSessions}}
-    <button type="button" command="show-modal" commandfor="confirm-end-others" class="btn btn-sm ml-auto">End all other sessions</button>
+    <button type="button" command="show-modal" commandfor="confirm-end-others" class="btn btn-sm max-md:btn-md ml-auto">End all other sessions</button>
     <dialog id="confirm-end-others" class="modal" aria-labelledby="confirm-end-others-title">
       <div class="modal-box whitespace-normal text-left">
         <h3 id="confirm-end-others-title" class="text-lg font-bold">End all other sessions</h3>
@@ -61,7 +61,7 @@
           {{if not .Current}}
           {{/* Light red fill, deep red label: the error colour mixed toward black so
                the text clears contrast on the pink. */}}
-          <button type="button" command="show-modal" commandfor="confirm-end-{{.ID}}" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">End</button>
+          <button type="button" command="show-modal" commandfor="confirm-end-{{.ID}}" class="btn btn-sm max-md:btn-md border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">End</button>
           <dialog id="confirm-end-{{.ID}}" class="modal" aria-labelledby="confirm-end-{{.ID}}-title">
             <div class="modal-box whitespace-normal text-left">
               <h3 id="confirm-end-{{.ID}}-title" class="text-lg font-bold">End session</h3>
@@ -95,18 +95,18 @@
     <fieldset class="fieldset min-w-0 sm:flex-1">
       <label for="token-label" class="fieldset-legend">Label</label>
       <input type="text" id="token-label" name="label" value="{{.TokenLabel}}" placeholder="What the token is for"
-             autocomplete="off" spellcheck="false" maxlength="64" required class="input input-sm max-md:input-md w-full">
+             autocomplete="off" spellcheck="false" maxlength="64" required class="input input-sm max-md:input-md max-md:min-h-10 w-full">
     </fieldset>
     <fieldset class="fieldset">
       <label for="token-scope" class="fieldset-legend">Scope</label>
-      <select id="token-scope" name="scope" class="select select-sm max-md:select-md w-full sm:w-40">
+      <select id="token-scope" name="scope" class="select select-sm max-md:select-md max-md:min-h-10 w-full sm:w-40">
         <option value="read"{{if eq .TokenScope "read"}} selected{{end}}>Read</option>
         <option value="read-write"{{if eq .TokenScope "read-write"}} selected{{end}}>Read and write</option>
       </select>
     </fieldset>
     <fieldset class="fieldset">
       <label for="token-expiry" class="fieldset-legend">Expires</label>
-      <select id="token-expiry" name="expiry" class="select select-sm max-md:select-md w-full sm:w-36">
+      <select id="token-expiry" name="expiry" class="select select-sm max-md:select-md max-md:min-h-10 w-full sm:w-36">
         <option value="30"{{if eq .TokenExpiry "30"}} selected{{end}}>In 30 days</option>
         <option value="90"{{if eq .TokenExpiry "90"}} selected{{end}}>In 90 days</option>
         <option value="365"{{if eq .TokenExpiry "365"}} selected{{end}}>In 365 days</option>
@@ -114,7 +114,7 @@
       </select>
     </fieldset>
     <div class="py-1">
-      <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">Make token</button>
+      <button type="submit" class="btn btn-primary btn-sm max-md:btn-md w-full sm:w-auto">Make token</button>
     </div>
   </form>
   <div id="table-tokens" class="scroll-mt-20">{{template "table-tokens" .}}</div>
@@ -126,7 +126,7 @@
       <h2 class="font-semibold">Access key</h2>
       <p class="text-sm text-base-content/70">A new key is shown once, and every other session ends.</p>
     </div>
-    <button type="button" command="show-modal" commandfor="confirm-replace-key" class="btn btn-primary btn-sm ml-auto">Replace key</button>
+    <button type="button" command="show-modal" commandfor="confirm-replace-key" class="btn btn-primary btn-sm max-md:btn-md ml-auto">Replace key</button>
     <dialog id="confirm-replace-key" class="modal" aria-labelledby="confirm-replace-key-title">
       <div class="modal-box whitespace-normal text-left">
         <h3 id="confirm-replace-key-title" class="text-lg font-bold">Replace your key</h3>

@@ -374,7 +374,7 @@ func TestThePurchasesFilterIsTheAuditsBar(t *testing.T) {
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
 	for _, want := range []string{
 		`role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"`,
-		`<label class="input input-sm max-md:input-md w-full sm:w-80"><span class="label">Search</span>`,
+		`<label class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-80"><span class="label">Search</span>`,
 		"The two dates are days in UTC",
 	} {
 		if !strings.Contains(body, want) {
@@ -397,10 +397,10 @@ func TestThePurchasesFilterKeepsItsDatesTogether(t *testing.T) {
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
 	for _, want := range []string{
 		`<div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row" data-dates>`,
-		`<label class="input input-sm max-md:input-md w-full sm:w-52"><span class="label">From</span>`,
-		`<label class="input input-sm max-md:input-md w-full sm:w-52"><span class="label">To</span>`,
-		`<label class="input input-sm max-md:input-md w-full sm:w-44"><span class="label">Item</span>`,
-		`<label class="select select-sm max-md:select-md w-full sm:w-44"><span class="label">Made by</span>`,
+		`<label class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-52"><span class="label">From</span>`,
+		`<label class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-52"><span class="label">To</span>`,
+		`<label class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-44"><span class="label">Item</span>`,
+		`<label class="select select-sm max-md:select-md max-md:min-h-10 w-full sm:w-44"><span class="label">Made by</span>`,
 		`placeholder="Note, supplier, reference or item"`,
 		`title="Search note, supplier, reference or item" aria-label="Search note, supplier, reference or item"`,
 	} {

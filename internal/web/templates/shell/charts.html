@@ -3,7 +3,7 @@
      sight, for a screen reader. The buttons above a chart that has several series
      show and hide them, as its legend does, and are made by the script. On paper the canvas shrinks to fit. */}}
 {{define "chart-plot"}}<div data-toggles hidden class="mt-2 flex flex-wrap gap-2 print:hidden"></div>
-    <template data-toggle><button type="button" aria-pressed="true" class="btn btn-xs btn-ghost gap-1.5 aria-[pressed=false]:line-through aria-[pressed=false]:opacity-60"><span data-swatch class="inline-block size-2 rounded-full"></span><span data-label></span><span data-value class="tabular-nums"></span></button></template>
+    <template data-toggle><button type="button" aria-pressed="true" class="btn btn-xs btn-ghost max-md:min-h-10 gap-1.5 aria-[pressed=false]:line-through aria-[pressed=false]:opacity-60"><span data-swatch class="inline-block size-2 rounded-full"></span><span data-label></span><span data-value class="tabular-nums"></span></button></template>
     <div data-plot tabindex="0" role="group" aria-roledescription="chart" class="relative mt-2 {{.}} w-full cursor-crosshair touch-pan-y rounded-field focus-visible:outline-2 focus-visible:outline-primary print:[&>canvas]:h-auto! print:[&>canvas]:max-w-full"></div>
     <p data-hint class="sr-only">Use the left and right arrow keys to move between points; Home and End jump to the first and last; Escape closes the tooltip.</p>
     <p aria-live="polite" class="sr-only"><span data-when></span> <span data-what></span></p>{{end}}

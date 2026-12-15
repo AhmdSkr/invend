@@ -430,7 +430,7 @@ func TestTheItemsFilterIsTheAuditsBar(t *testing.T) {
 	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
 	for _, want := range []string{
 		`role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"`,
-		`<label class="input input-sm max-md:input-md w-full sm:w-72"><span class="label">Search</span>`,
+		`<label class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-72"><span class="label">Search</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page is missing %q", want)

@@ -625,7 +625,12 @@
     if (spec.hasLegend) {
       var toggles = box.querySelector("[data-toggles]");
       var model = box.querySelector("template[data-toggle]");
-      var buttons = keys.map(function (key, i) {
+      var buttons = [];
+      // In the legend's order: the canvas draws a lower order first, and so lists it first.
+      keys.map(function (key, i) { return i; }).sort(function (a, b) {
+        return (datasets[a].order - datasets[b].order) || (a - b);
+      }).forEach(function (i) {
+        var key = keys[i];
         var button = model.content.firstElementChild.cloneNode(true);
         button.querySelector("[data-label]").textContent = nameOf(key);
         if (latest[key]) button.querySelector("[data-value]").textContent = latest[key];
@@ -637,7 +642,7 @@
           syncToggles();
         });
         toggles.appendChild(button);
-        return button;
+        buttons[i] = button;
       });
       syncToggles = function () {
         if (reference >= 0) {
@@ -646,6 +651,8 @@
             chart.setDatasetVisibility(reference, isShown);
             chart.update();
           }
+          // The note about the dotted line goes with the line.
+          box.querySelector("[data-average-note]").hidden = !isShown;
         }
         buttons.forEach(function (button, i) {
           button.setAttribute("aria-pressed", chart.isDatasetVisible(i) ? "true" : "false");

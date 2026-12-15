@@ -108,7 +108,7 @@ func TestTheNewSaleFormRenders(t *testing.T) {
 	})
 	t.Run("the list has a button to it", func(t *testing.T) {
 		list := s.do(t, http.MethodGet, salesPath, nil, root).Body.String()
-		if !strings.Contains(list, `<a href="/sales/new" class="btn btn-primary btn-sm gap-1.5">`) {
+		if !strings.Contains(list, `<a href="/sales/new" class="btn btn-primary btn-sm max-md:btn-md gap-1.5">`) {
 			t.Error("the sales list has no New sale button")
 		}
 	})
@@ -625,7 +625,7 @@ func TestTheSaleFormIsOneColumnWithTheMostYouCanSell(t *testing.T) {
 	body := s.do(t, http.MethodPost, newSalePath, saleForm("0123456789abcdef0123456789abcdef", at(lamp, "15", "24.50")), root).Body.String()
 	for _, want := range []string{
 		`<h2 class="text-2xl font-bold">New sale</h2>`, `<h3 id="f-details" class="font-semibold">Details</h3>`, `max-md:sticky max-md:bottom-3`,
-		`<label class="input input-sm w-36 tabular-nums max-md:input-md max-md:w-full input-error">`,
+		`<label class="input input-sm w-36 tabular-nums max-md:input-md max-md:min-h-10 max-md:w-full input-error">`,
 		`Most you can sell: 12&nbsp;<span class="whitespace-normal wrap-anywhere text-base-content/60"><bdi dir="auto">pcs</bdi></span>`,
 		`Only 12 pcs in stock.`, `[&_[data-archived]]:cursor-not-allowed`, `<dd id="cart-count" class="tabular-nums">1 line</dd>`,
 	} {

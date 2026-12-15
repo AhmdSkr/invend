@@ -117,7 +117,7 @@ func TestTheWasteListRenders(t *testing.T) {
 		}
 		for _, want := range []string{
 			"Waste · Invend", `>#0001</a>`, `>#0002</a>`, `Cost (USD)`, `&nbsp;2.00`, `&nbsp;3.00`, `<bdi dir="auto">Cracked in transit</bdi>`,
-			"title=\"Cracked in transit\nsecond line\"", `Live`, `<a href="/waste/new" class="btn btn-primary btn-sm gap-1.5">`,
+			"title=\"Cracked in transit\nsecond line\"", `Live`, `<a href="/waste/new" class="btn btn-primary btn-sm max-md:btn-md gap-1.5">`,
 			`hx-get="/waste"`, `id="table-waste"`,
 		} {
 			if !strings.Contains(body, want) {

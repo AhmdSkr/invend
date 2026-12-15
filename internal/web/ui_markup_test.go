@@ -165,7 +165,7 @@ func TestUsersTableKeepsNameStatusAndActionsOnPhones(t *testing.T) {
 		`<th scope="col" class="hidden md:table-cell text-right">Key issued</th>`,
 		`<th scope="col" class="hidden md:table-cell text-right">Added</th>`,
 		`<div class="md:hidden mt-0.5 text-xs tabular-nums text-base-content/60">Added <time`,
-		`<div class="flex flex-wrap justify-end gap-1">`,
+		`<div class="hidden md:flex flex-wrap justify-end gap-1">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the users table lacks %q", want)
@@ -188,8 +188,8 @@ func TestControlsGrowOnPhones(t *testing.T) {
 		`class="btn btn-ghost btn-square btn-sm max-md:btn-lg lg:hidden"`,
 		`class="btn btn-ghost btn-sm max-md:btn-md">Sign out`,
 		`class="btn btn-primary btn-sm max-md:btn-md gap-1.5"`,
-		`class="input input-sm max-md:input-md w-full sm:w-72"`,
-		`class="select select-sm max-md:select-md w-full"`,
+		`class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-72"`,
+		`class="select select-sm max-md:select-md max-md:min-h-10 w-full"`,
 		`class="flex items-center gap-2 cursor-pointer text-sm max-md:min-h-11"`,
 		`class="btn btn-sm max-md:btn-md join-item" rel="next"`,
 		`font-semibold max-md:inline-block max-md:py-2">`,
@@ -203,14 +203,14 @@ func TestControlsGrowOnPhones(t *testing.T) {
 	}
 
 	audit := s.do(t, http.MethodGet, "/audit", nil, root).Body.String()
-	for _, want := range []string{`class="select select-sm max-md:select-md w-full sm:w-52"`, `class="input input-sm max-md:input-md w-full sm:w-36"`, `class="btn btn-primary btn-sm max-md:btn-md">Filter`} {
+	for _, want := range []string{`class="select select-sm max-md:select-md max-md:min-h-10 w-full sm:w-52"`, `class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-36"`, `class="btn btn-primary btn-sm max-md:btn-md">Filter`} {
 		if !strings.Contains(audit, want) {
 			t.Errorf("the audit page lacks %q", want)
 		}
 	}
 
 	report := s.getAs(t, "/reports/profit", root, "").Body.String()
-	for _, want := range []string{`class="input input-sm max-md:input-md w-full sm:w-56"`, `class="btn btn-primary btn-sm max-md:btn-md">Show`, `class="btn btn-sm max-md:btn-md">CSV`} {
+	for _, want := range []string{`class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-56"`, `class="btn btn-primary btn-sm max-md:btn-md">Show`, `class="btn btn-sm max-md:btn-md">CSV`} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report page lacks %q", want)
 		}
@@ -278,5 +278,20 @@ func TestALiveDocumentPageLeavesItsTitleToTheBarButAPastVersionKeepsIt(t *testin
 	}
 	if !strings.Contains(live, `<h1 class="text-xl font-bold truncate">Sale #`) {
 		t.Error("the bar does not name the sale")
+	}
+}
+
+// The document lists grow their page action and their voided toggle on phones.
+func TestDocumentListsGrowTheirActionAndToggleOnPhones(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	for path, action := range map[string]string{"/purchases": `<a href="/purchases/new" class="btn btn-primary btn-sm max-md:btn-md gap-1.5">`, "/sales": `<a href="/sales/new" class="btn btn-primary btn-sm max-md:btn-md gap-1.5">`} {
+		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
+		for _, want := range []string{action, `class="flex items-center gap-2 cursor-pointer text-sm max-md:min-h-11"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
 	}
 }

@@ -48,7 +48,7 @@
     </div>
     <div class="flex items-center gap-3 self-start">
       <span class="max-sm:hidden text-sm text-base-content/70">{{template "feed-clock" .At}}</span>
-      <button type="button" class="group btn btn-ghost btn-sm gap-1 max-sm:btn-square aria-expanded:bg-base-200" aria-expanded="false" aria-controls="feed-{{.Key}}" data-feed-toggle hidden>
+      <button type="button" class="group btn btn-ghost btn-sm max-md:btn-md gap-1 max-sm:btn-square aria-expanded:bg-base-200" aria-expanded="false" aria-controls="feed-{{.Key}}" data-feed-toggle hidden>
         <span class="max-sm:sr-only">Details</span><span class="sr-only">: {{.Plain}}</span>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4 transition-transform group-aria-expanded:rotate-90" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
       </button>

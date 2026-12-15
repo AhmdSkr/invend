@@ -26,13 +26,13 @@
   <form method="get" action="/items" role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"
         hx-get="/items" hx-target="#table-items" hx-swap="innerHTML" hx-push-url="true" hx-sync="this:replace"
         hx-trigger="input changed delay:300ms from:#items-q, change from:#items-category, change from:#items-archived, change from:#items-low-stock">
-    <label class="input input-sm max-md:input-md w-full sm:w-72"><span class="label">Search</span>
+    <label class="input input-sm max-md:input-md max-md:min-h-10 w-full sm:w-72"><span class="label">Search</span>
       <input type="search" id="items-q" name="q" value="{{.Filter.Q}}" maxlength="200" placeholder="Search SKU or name"
              aria-label="Search SKU or name" autocomplete="off" spellcheck="false" class="grow">
     </label>
     <div class="w-full sm:w-52" data-picker="filter">
       <div data-picker-plain>
-        <label class="select select-sm max-md:select-md w-full"><span class="label">Category</span>
+        <label class="select select-sm max-md:select-md max-md:min-h-10 w-full"><span class="label">Category</span>
           <select id="items-category" name="category" aria-label="Category">
             {{template "category-options" .}}
           </select>

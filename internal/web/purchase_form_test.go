@@ -261,7 +261,7 @@ func TestACartLineIsACardOnANarrowScreen(t *testing.T) {
 	// The boxes are a label round the input and the unit or the symbol, side
 	// by side on a card, each with its own label for a screen reader.
 	for _, want := range []string{
-		`<label class="input input-sm w-36 tabular-nums max-md:input-md max-md:w-full`,
+		`<label class="input input-sm w-36 tabular-nums max-md:input-md max-md:min-h-10 max-md:w-full`,
 		`inputmode="numeric" autocomplete="off" aria-label="Quantity: `,
 		`inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Unit cost: `,
 		`class="min-w-0 grow text-right font-mono"`, `<span class="label">$</span>`,

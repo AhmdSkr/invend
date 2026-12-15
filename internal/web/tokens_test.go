@@ -588,7 +588,7 @@ func TestTokenTablesKeepTheirSize(t *testing.T) {
 	if !strings.Contains(table, `<span class="block truncate" title="`) {
 		t.Error("the label does not truncate")
 	}
-	stand := `<span class="btn btn-xs invisible" aria-hidden="true">Revoke</span>`
+	stand := `<span class="btn btn-sm max-md:btn-md invisible" aria-hidden="true">Revoke</span>`
 	if got := strings.Count(table, stand); got != 2 {
 		t.Errorf("%d rows hold a stand-in for Revoke, want the 2 that cannot be revoked", got)
 	}
