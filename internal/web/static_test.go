@@ -454,3 +454,13 @@ func TestTheItemFormScriptsSendThePlainFields(t *testing.T) {
 		})
 	}
 }
+
+func TestDialogCommandsScriptClosesDropdownMenusAfterAButtonPress(t *testing.T) {
+	t.Parallel()
+	js := string(embeddedFile(t, "dialog-commands.js"))
+	for _, want := range []string{`details.dropdown[open]`, `removeAttribute("open")`, `setTimeout(`} {
+		if !strings.Contains(js, want) {
+			t.Errorf("dialog-commands.js lacks %q", want)
+		}
+	}
+}

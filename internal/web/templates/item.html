@@ -347,7 +347,7 @@
   </div>
 </div>{{end}}
 
-{{define "choice-link"}}<a href="{{.URL}}" class="btn btn-sm join-item{{if .Current}} btn-primary{{end}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+{{define "choice-link"}}<a href="{{.URL}}" class="btn btn-sm max-md:btn-md join-item{{if .Current}} btn-primary{{end}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
 
 {{/* figure-charts is the frame charts.js fills: it draws a canvas into
      each [data-plot], writes each latest figure from the tables' cells, and hides a chart or a series that has no figures. All classes are

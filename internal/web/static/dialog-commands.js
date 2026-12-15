@@ -14,3 +14,16 @@
     else if (command === "close" && dialog.open) dialog.close();
   });
 })();
+
+// Closes a details.dropdown menu once one of its buttons is pressed, after the
+// button's own command has run, and when the page is clicked outside it.
+(function () {
+  document.addEventListener("click", function (e) {
+    var inside = e.target.closest && e.target.closest("details.dropdown");
+    var pressed = inside && e.target.closest("button");
+    document.querySelectorAll("details.dropdown[open]").forEach(function (menu) {
+      if (menu === inside && !pressed) return;
+      setTimeout(function () { menu.removeAttribute("open"); }, 0);
+    });
+  });
+})();

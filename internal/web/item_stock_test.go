@@ -361,9 +361,9 @@ func ledgerSwitch(itemID int64, view string, shown bool) string {
 	}
 	href += "#ledger"
 	if shown {
-		return `<a href="` + href + `" class="btn btn-sm join-item btn-primary" aria-current="page">` + label + `</a>`
+		return `<a href="` + href + `" class="btn btn-sm max-md:btn-md join-item btn-primary" aria-current="page">` + label + `</a>`
 	}
-	return `<a href="` + href + `" class="btn btn-sm join-item">` + label + `</a>`
+	return `<a href="` + href + `" class="btn btn-sm max-md:btn-md join-item">` + label + `</a>`
 }
 
 func TestTheItemLedgerSwitchesBetweenRecordedAndCorrected(t *testing.T) {

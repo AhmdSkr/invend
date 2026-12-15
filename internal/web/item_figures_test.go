@@ -261,7 +261,7 @@ func TestTheItemPageKeepsItsFigureChoicesInTheAddress(t *testing.T) {
 	}
 	path := itemPath(item.ID)
 	link := func(query, label string, current bool) string {
-		a := `<a href="` + path + query + `#figures" class="btn btn-sm join-item`
+		a := `<a href="` + path + query + `#figures" class="btn btn-sm max-md:btn-md join-item`
 		if current {
 			return a + ` btn-primary" aria-current="page">` + label + "</a>"
 		}
@@ -281,7 +281,7 @@ func TestTheItemPageKeepsItsFigureChoicesInTheAddress(t *testing.T) {
 			link("?group=week&amp;ledger.page=2&amp;view=recorded", "90d", false),
 			link("?ledger.page=2&amp;range=1y&amp;view=recorded", "Each change", false),
 			// A view link starts the movements over.
-			`<a href="` + path + `?group=week&amp;range=1y#ledger" class="btn btn-sm join-item">Corrected</a>`,
+			`<a href="` + path + `?group=week&amp;range=1y#ledger" class="btn btn-sm max-md:btn-md join-item">Corrected</a>`,
 		}},
 		{"unreadable", "?range=2w&group=hour", []string{
 			link("?group=hour", "90d", true), link("?range=2w", "Each change", true),
@@ -302,7 +302,7 @@ func TestTheItemPageKeepsItsFigureChoicesInTheAddress(t *testing.T) {
 		figures := pagePart(t, body, "Figures over time")
 		for _, want := range []string{
 			link("?group=week&amp;view=recorded", "Recorded", false),
-			`<a href="` + path + `?group=week#figures" class="btn btn-sm join-item btn-primary" aria-current="page">Corrected</a>`,
+			`<a href="` + path + `?group=week#figures" class="btn btn-sm max-md:btn-md join-item btn-primary" aria-current="page">Corrected</a>`,
 		} {
 			if !strings.Contains(figures, want) {
 				t.Errorf("the figures are missing %q", want)

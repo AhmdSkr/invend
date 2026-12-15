@@ -216,7 +216,7 @@ func TestControlsGrowOnPhones(t *testing.T) {
 		}
 	}
 	index := s.getAs(t, "/reports", root, "").Body.String()
-	if !strings.Contains(index, `class="btn btn-sm max-md:btn-md max-sm:w-full">Download items (CSV)`) {
+	if !strings.Contains(index, `class="btn btn-sm max-md:btn-md max-sm:w-full sm:shrink-0">Download items (CSV)`) {
 		t.Error("the reports page's download buttons do not grow")
 	}
 }
@@ -260,7 +260,7 @@ func TestTheDownloadCardLaysOutBothRowsAsTextAndButton(t *testing.T) {
 	if got := strings.Count(body, `flex flex-wrap items-center justify-between gap-3">`); got != 2 {
 		t.Errorf("%d download rows with the shared layout, want 2", got)
 	}
-	if got := strings.Count(body, `max-md:btn-md max-sm:w-full">Download`); got != 2 {
+	if got := strings.Count(body, `max-md:btn-md max-sm:w-full sm:shrink-0">Download`); got != 2 {
 		t.Errorf("%d phone-wide download buttons, want 2", got)
 	}
 }
