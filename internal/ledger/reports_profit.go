@@ -89,9 +89,9 @@ type ProfitFigures struct {
 }
 
 // ProfitRow is the figures of one group. Key names the group: the first day
-// of a period as 2006-01-02 (2006-01 for a month), the ID of an item, or the
-// category as stored, empty for none. Label is what is shown. Start is where
-// a period starts in the time zone, and ItemID, SKU and Name are those of an
+// of a day, week or month period as 2006-01-02, the ID of an item, or the category
+// as stored, empty for none. Label is what is shown, a month as 2006-01. Start is
+// where a period starts in the time zone, and ItemID, SKU and Name are those of an
 // item row; each is empty for the other groupings.
 type ProfitRow struct {
 	Key    string
