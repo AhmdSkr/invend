@@ -23,9 +23,6 @@ const (
 // ErrBadBreakdown refuses a breakdown a report does not have.
 var ErrBadBreakdown = errors.New("the report cannot be broken down that way")
 
-// noCategory is what a report calls the items that have no category.
-const noCategory = "No category"
-
 // bounds are the period's start and end in Unix milliseconds.
 func (q ReportPeriod) bounds() (from, to int64) {
 	return q.From.UnixMilli(), q.To.UnixMilli()

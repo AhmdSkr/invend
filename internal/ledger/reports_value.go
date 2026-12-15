@@ -24,8 +24,8 @@ type StockValueQuery struct {
 // StockValueRow is what one item or category holds, value in minor units.
 // LastMovement is when the newest row of the corrected ledger was made, of
 // the item or of the newest of the category's items, nil when there is none.
-// A row by item has ItemID, SKU and Name, a row by category has Name only,
-// "No category" for the items that have none.
+// A row by item has ItemID, SKU and Name, a row by category has Name only (see
+// CategoryLabel for the items that have none).
 type StockValueRow struct {
 	ItemID       int64
 	SKU, Name    string
@@ -84,15 +84,11 @@ func (s *Purchases) StockValue(ctx context.Context, q StockValueQuery) (StockVal
 		byCategory := map[string]*held{}
 		var merged []*held
 		for _, h := range items {
-			name := h.category
-			if name == "" {
-				name = noCategory
-			}
-			g := byCategory[name]
+			g := byCategory[h.category]
 			if g == nil {
 				g = &held{}
-				g.Name = name
-				byCategory[name] = g
+				g.Name = CategoryLabel(h.category)
+				byCategory[h.category] = g
 				merged = append(merged, g)
 			}
 			g.Quantity += h.Quantity

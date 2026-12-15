@@ -623,3 +623,24 @@ func TestProfitCategoryFilterKeepsOnlyThatCategoryInEveryGroupingAndTheTotals(t 
 		t.Errorf("an unknown category gave %v and totals %+v, want none", profitLines(got.Rows), got.Totals)
 	}
 }
+
+func TestProfitByCategoryLabelsItemsWithNoneApartFromACategoryNamedNoCategory(t *testing.T) {
+	t.Parallel()
+	d, purchases := openShop(t)
+	exec(t, d, "UPDATE items SET category = 'No category', version = version + 1 WHERE id = 1")
+	soldAt(t, d, time.Now().UnixMilli(),
+		soldLine{itemID: 1, quantity: 1, cost: 100}, soldLine{itemID: 2, quantity: 1, cost: 100},
+		soldLine{itemID: 3, quantity: 1, cost: 100})
+
+	got := mustProfit(t, purchases, profitWindow(), ProfitByCategory)
+	labels := map[string]int{}
+	for _, r := range got.Rows {
+		labels[r.Label] += r.Sales
+	}
+	if len(got.Rows) != 2 || labels["No category"] != 1 || labels["“No category”"] != 1 {
+		t.Errorf("rows = %v, want two with distinct labels", profitLines(got.Rows))
+	}
+	if got.Totals.Sales != 1 || got.Totals.NetQuantity != 3 {
+		t.Errorf("totals = %+v, want the whole sale", got.Totals)
+	}
+}

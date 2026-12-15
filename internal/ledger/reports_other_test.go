@@ -629,3 +629,17 @@ func TestReportsAgreeWithEachOtherAndWithTheHomePageOnRandomChanges(t *testing.T
 		})
 	}
 }
+
+func TestStockValueByCategoryKeepsNoCategoryApartFromACategoryNamedThat(t *testing.T) {
+	t.Parallel()
+	d, p := openShop(t)
+	exec(t, d, "UPDATE items SET category = 'No category', version = version + 1 WHERE id = 1")
+	exec(t, d, "UPDATE items SET category = '', version = version + 1 WHERE id IN (2, 3)")
+	exec(t, d, "INSERT INTO item_stock (item_id, quantity, value) VALUES (1, 5, 500), (2, 4, 400), (3, 7, 70)")
+
+	got := mustStockValue(t, p, StockValueQuery{Location: time.UTC, Group: BreakdownCategory})
+	equalLines(t, "by category", valueTexts(got.Rows), []string{"No category 11 470 none", "“No category” 5 500 none"})
+	if got.Totals.Quantity != 16 || got.Totals.Value != 970 {
+		t.Errorf("totals %+v, want 16 and 970", got.Totals)
+	}
+}

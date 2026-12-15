@@ -49,6 +49,19 @@ func ParseProfitGroup(s string) (ProfitGroup, error) {
 // NoCategory is the label of the group of the items with no category.
 const NoCategory = "No category"
 
+// CategoryLabel is what a report shows for a category as stored: "No category"
+// for none, and the text in curly quotes for a real category that is itself
+// named "No category", so the two stay apart.
+func CategoryLabel(category string) string {
+	switch category {
+	case "":
+		return NoCategory
+	case NoCategory:
+		return "“" + NoCategory + "”"
+	}
+	return category
+}
+
 // ProfitQuery says which profit report to read.
 type ProfitQuery struct {
 	Period ReportPeriod
@@ -193,10 +206,7 @@ func (r *profitReader) acc(at int64, item profitItem) *profitAcc {
 		case ProfitByItem:
 			a.row = ProfitRow{Key: strconv.FormatInt(item.id, 10), Label: item.name, ItemID: item.id, SKU: item.sku, Name: item.name}
 		case ProfitByCategory:
-			a.row = ProfitRow{Key: item.category, Label: item.category}
-			if item.category == "" {
-				a.row.Label = NoCategory
-			}
+			a.row = ProfitRow{Key: item.category, Label: CategoryLabel(item.category)}
 		}
 		r.accs[k] = a
 	}
