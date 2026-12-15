@@ -247,11 +247,13 @@ func TestReportsCountArchivedItemsAndSortNamesIgnoringCase(t *testing.T) {
 
 	got := mustSalesAndPurchases(t, p, SalesAndPurchasesQuery{ReportPeriod: period, Group: BreakdownItem})
 	equalLines(t, "all", salesTexts(got.Rows), []string{"Apple 0 0 2 400", "banana 0 0 1 100", "cherry 0 0 3 900"})
-	got = mustSalesAndPurchases(t, p, SalesAndPurchasesQuery{ReportPeriod: period, Group: BreakdownItem, Category: " fruit "})
+	got = mustSalesAndPurchases(t, p, SalesAndPurchasesQuery{ReportPeriod: period, Group: BreakdownItem, Category: "fruit"})
 	equalLines(t, "fruit", salesTexts(got.Rows), []string{"Apple 0 0 2 400", "banana 0 0 1 100"})
 	if got.Totals.NetPurchases != 500 {
 		t.Errorf("fruit totals %d, want 500", got.Totals.NetPurchases)
 	}
+	got = mustSalesAndPurchases(t, p, SalesAndPurchasesQuery{ReportPeriod: period, Group: BreakdownItem, Category: " fruit "})
+	equalLines(t, "fruit with spaces", salesTexts(got.Rows), nil)
 
 	value := mustStockValue(t, p, StockValueQuery{Location: time.UTC, Group: BreakdownItem})
 	if len(value.Rows) != 3 || value.Rows[0].Name != "Apple" {

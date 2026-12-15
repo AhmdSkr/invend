@@ -608,13 +608,16 @@ func TestProfitCategoryFilterKeepsOnlyThatCategoryInEveryGroupingAndTheTotals(t 
 	if rows := filtered(ProfitByCategory, "Drinks").Rows; len(rows) != 1 || rows[0].Label != "Drinks" {
 		t.Errorf("by category with a filter = %v, want only Drinks", profitLines(rows))
 	}
-	// The match is exact: capitals count, a blank filter is none, and nothing
+	// The match is exact: capitals and spaces count, an empty filter is none, and nothing
 	// matches the items with no category.
 	if got := filtered(ProfitByItem, "drinks").Rows; len(got) != 1 || got[0].ItemID != 3 {
 		t.Errorf("drinks matched %v, want item 3 only", profitLines(got))
 	}
-	if got := filtered(ProfitByItem, "  ").Rows; len(got) != 3 {
-		t.Errorf("a blank category left %d rows, want all 3", len(got))
+	if got := filtered(ProfitByItem, "").Rows; len(got) != 3 {
+		t.Errorf("an empty category left %d rows, want all 3", len(got))
+	}
+	if got := filtered(ProfitByItem, "  ").Rows; len(got) != 0 {
+		t.Errorf("a category of spaces matched %v, want none as it is read exactly", profitLines(got))
 	}
 	if got := filtered(ProfitByItem, "Nothing"); len(got.Rows) != 0 || got.Totals.Sales != 0 || got.Totals.NetSales != 0 {
 		t.Errorf("an unknown category gave %v and totals %+v, want none", profitLines(got.Rows), got.Totals)

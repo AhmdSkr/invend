@@ -54,7 +54,7 @@ func addDays(t time.Time, n int, loc *time.Location) time.Time {
 }
 
 // ParseParams reads the parameters of a report from a query. now and loc say
-// what today is. Unknown parameters are ignored, and so are the period's for a
+// what today is. A group or category is read as given, spaces included. Unknown parameters are ignored, and so are the period's for a
 // report without one. Every fault is returned, not only the first.
 func ParseParams(def Def, q url.Values, now time.Time, loc *time.Location) (Params, []FieldError) {
 	if loc == nil {
@@ -95,7 +95,7 @@ func ParseParams(def Def, q url.Values, now time.Time, loc *time.Location) (Para
 	}
 
 	if len(def.Groups) > 0 {
-		g := strings.TrimSpace(q.Get("group"))
+		g := q.Get("group")
 		switch {
 		case g == "":
 			p.Group = def.DefaultGroup()
@@ -106,7 +106,7 @@ func ParseParams(def Def, q url.Values, now time.Time, loc *time.Location) (Para
 		}
 	}
 	if def.HasCategory {
-		p.Category = strings.TrimSpace(q.Get("category"))
+		p.Category = q.Get("category")
 	}
 	if def.HasSearch {
 		p.Search = strings.TrimSpace(q.Get("search"))

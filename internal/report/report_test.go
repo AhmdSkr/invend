@@ -104,7 +104,7 @@ func TestParseParamsReadsPeriodGroupAndFilters(t *testing.T) {
 		t.Fatal(errs)
 	}
 	if p.From != time.Date(2026, 1, 1, 0, 0, 0, 0, loc) || p.To != time.Date(2026, 1, 31, 0, 0, 0, 0, loc) ||
-		p.Group != "item" || p.Category != "Drinks" {
+		p.Group != "item" || p.Category != " Drinks " {
 		t.Errorf("params = %+v", p)
 	}
 	m, errs := parse(t, mustDef(t, StockMovement), "search=%20cola%20&category=x&group=item", now, loc)
@@ -682,7 +682,7 @@ func TestProfitTakesACategoryAndSaysSoInItsSettings(t *testing.T) {
 		t.Errorf("settings = %v", r.Settings)
 	}
 	params, errs := parse(t, mustDef(t, Profit), "category=+Drinks+", time.Now(), time.UTC)
-	if len(errs) > 0 || params.Category != "Drinks" {
+	if len(errs) > 0 || params.Category != " Drinks " {
 		t.Errorf("category parsed as %q with errors %v", params.Category, errs)
 	}
 }
@@ -707,5 +707,18 @@ func TestANegativeFigureStaysAPlainHyphenNumberInTheDocument(t *testing.T) {
 		if !strings.HasPrefix(tot[1], "-") || strings.Contains(tot[1], "−") {
 			t.Errorf("total %v is not a plain hyphen number", tot)
 		}
+	}
+}
+
+func TestParseParamsReadsGroupAndCategoryExactly(t *testing.T) {
+	t.Parallel()
+	loc := time.UTC
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, loc)
+	if _, errs := parse(t, mustDef(t, Profit), "group=+day", now, loc); len(errs) != 1 || errs[0].Param != "group" {
+		t.Errorf("a group with a space: errors = %v, want one for group", errs)
+	}
+	p, errs := parse(t, mustDef(t, Profit), "group=", now, loc)
+	if errs != nil || p.Group != mustDef(t, Profit).DefaultGroup() {
+		t.Errorf("an empty group = %q, %v; want the default", p.Group, errs)
 	}
 }

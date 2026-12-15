@@ -62,9 +62,10 @@ func (s *Purchases) readOnly(ctx context.Context, what string, read func(tx *sql
 	return nil
 }
 
-// categoryArg is the parameter for a category filter: NULL for none.
+// categoryArg is the parameter for a category filter, matched exactly as given:
+// NULL for none.
 func categoryArg(category string) any {
-	if c := strings.TrimSpace(category); c != "" {
+	if c := category; c != "" {
 		return c
 	}
 	return nil

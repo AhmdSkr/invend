@@ -53,7 +53,7 @@ const NoCategory = "No category"
 type ProfitQuery struct {
 	Period ReportPeriod
 	Group  ProfitGroup
-	// Category, when not blank, keeps only the items whose category is exactly
+	// Category, when not empty, keeps only the items whose category is exactly
 	// it, in every grouping and in the totals.
 	Category string
 }

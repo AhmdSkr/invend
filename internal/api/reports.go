@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/AhmdSkr/invend/internal/catalog"
@@ -118,12 +117,32 @@ func readFormat(q url.Values) (tabular.Format, bool, error) {
 	if len(values) != 1 {
 		return tabular.Format{}, false, errBadFormat
 	}
-	f, ok := tabular.Lookup(values[0])
-	if !ok || strings.TrimSpace(values[0]) == "" {
-		return tabular.Format{}, false, errBadFormat
+	for _, f := range tabular.Formats {
+		if values[0] == f.Ext {
+			return f, true, nil
+		}
 	}
-	return f, true, nil
+	return tabular.Format{}, false, errBadFormat
 }
+
+// givenOnce refuses a query that holds any of params more than once, as a 400
+// naming the first such parameter.
+func givenOnce(q url.Values, params ...string) error {
+	for _, name := range params {
+		if len(q[name]) > 1 {
+			return &problem.Problem{
+				Status: http.StatusBadRequest,
+				Detail: name + " must be given once.",
+				Fields: []problem.Field{{Pointer: "/" + name, Detail: "must be given once"}},
+			}
+		}
+	}
+	return nil
+}
+
+// reportParams are the query parameters a report or the lines export reads,
+// the file format and time zone included.
+var reportParams = []string{"from", "to", "group", "category", "search", "tz", "format"}
 
 // readReportParams reads the period and filters of def from q, in loc.
 func readReportParams(def report.Def, q url.Values, loc *time.Location) (report.Params, error) {
@@ -161,6 +180,9 @@ func (a *api) getReport(w http.ResponseWriter, r *http.Request) error {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return errBadQuery
+	}
+	if err := givenOnce(q, reportParams...); err != nil {
+		return err
 	}
 	format, isFile, err := readFormat(q)
 	if err != nil {
@@ -274,6 +296,9 @@ func (a *api) exportItems(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return errBadQuery
 	}
+	if err := givenOnce(q, "format"); err != nil {
+		return err
+	}
 	format, err := readExportFormat(q)
 	if err != nil {
 		return err
@@ -306,6 +331,9 @@ func (a *api) exportLines(w http.ResponseWriter, r *http.Request) error {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return errBadQuery
+	}
+	if err := givenOnce(q, reportParams...); err != nil {
+		return err
 	}
 	format, err := readExportFormat(q)
 	if err != nil {

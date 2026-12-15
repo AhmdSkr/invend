@@ -361,7 +361,7 @@ func TestGetReportDownloadsTheWholeReportAsCSVOrXLSX(t *testing.T) {
 		t.Errorf("body = %q, want every row although limit is 1", body)
 	}
 
-	rec = s.get(reportsPath+"stock-value?format=XLSX", s.secret)
+	rec = s.get(reportsPath+"stock-value?format=xlsx", s.secret)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("xlsx status = %d, want 200", rec.Code)
 	}
@@ -493,5 +493,64 @@ func TestReportRoutesTakeOnlyGet(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer "+s.secret)
 		s.api.ServeHTTP(rec, r)
 		readProblem(t, rec, http.StatusMethodNotAllowed)
+	}
+}
+
+func TestReportRoutesRefuseARepeatedParameterNamingIt(t *testing.T) {
+	t.Parallel()
+	s, _, _ := colaAndChips(t, "Cola")
+	for _, route := range []string{reportsPath + "stock-movement?", "/api/v1/export/lines?"} {
+		for _, param := range []string{"from", "to", "group", "category", "search", "tz", "format"} {
+			value := map[string]string{"from": "2026-01-01", "to": "2026-01-02", "group": "item", "tz": "UTC", "format": "csv"}[param]
+			if value == "" {
+				value = "x"
+			}
+			p := readProblem(t, s.get(route+param+"="+value+"&"+param+"="+value, s.secret), http.StatusBadRequest)
+			if len(p.Errors) != 1 || p.Errors[0].Pointer != "/"+param {
+				t.Errorf("%s%s repeated: errors = %+v, want one at /%s", route, param, p.Errors, param)
+			}
+		}
+	}
+	p := readProblem(t, s.get("/api/v1/export/items?format=csv&format=csv", s.secret), http.StatusBadRequest)
+	if len(p.Errors) != 1 || p.Errors[0].Pointer != "/format" {
+		t.Errorf("items export: errors = %+v, want one at /format", p.Errors)
+	}
+}
+
+func TestReportGroupAndCategoryAreReadExactly(t *testing.T) {
+	t.Parallel()
+	s, _, _ := colaAndChips(t, "Cola")
+
+	p := readProblem(t, s.get(reportsPath+"profit?group=%20day", s.secret), http.StatusBadRequest)
+	if len(p.Errors) != 1 || p.Errors[0].Pointer != "/group" {
+		t.Errorf("a group with a space: errors = %+v, want one at /group", p.Errors)
+	}
+	if rec := s.get(reportsPath+"profit?group=", s.secret); rec.Code != http.StatusOK {
+		t.Errorf("an empty group: status = %d, want the default", rec.Code)
+	}
+	if rec := s.get(reportsPath+"profit?group=item&category=Drinks", s.secret); rec.Code != http.StatusOK {
+		t.Fatalf("category: status = %d", rec.Code)
+	}
+	body := readJSON(t, s.get(reportsPath+"profit?group=item&category=%20Drinks%20", s.secret))
+	if rows := reportItems(t, body, "item"); len(rows) != 0 {
+		t.Errorf("a category with spaces matched %v, want nothing", rows)
+	}
+}
+
+func TestReportFormatIsExactlyCSVOrXLSX(t *testing.T) {
+	t.Parallel()
+	s, _, _ := colaAndChips(t, "Cola")
+	for _, route := range []string{reportsPath + "profit", "/api/v1/export/items", "/api/v1/export/lines"} {
+		for _, format := range []string{"XLSX", "Csv", ".csv", "%20csv", "csv%20", "", "pdf"} {
+			p := readProblem(t, s.get(route+"?format="+format, s.secret), http.StatusBadRequest)
+			if len(p.Errors) != 1 || p.Errors[0].Pointer != "/format" {
+				t.Errorf("%s format=%q: errors = %+v, want one at /format", route, format, p.Errors)
+			}
+		}
+		for _, format := range []string{"csv", "xlsx"} {
+			if rec := s.get(route+"?format="+format, s.secret); rec.Code != http.StatusOK {
+				t.Errorf("%s format=%s: status = %d, want 200", route, format, rec.Code)
+			}
+		}
 	}
 }
