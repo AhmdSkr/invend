@@ -27,7 +27,7 @@ func wantKeyGone(t *testing.T, rec *httptest.ResponseRecorder) {
 	if strings.Contains(body, "inu_") || strings.Contains(body, "QR code of the access key") {
 		t.Error("the page for a gone key shows a key")
 	}
-	if !strings.Contains(body, `class="problem-icon tone-warning`) || !strings.Contains(body, `<a href="/account" class="btn btn-sm btn-primary">Go to Account</a>`) {
+	if !strings.Contains(body, `class="problem-icon tone-warning`) || !strings.Contains(body, `<a href="/account" class="btn btn-primary">Go to Account</a>`) {
 		t.Error("the page for a gone key is not the error page leading to the account page")
 	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {

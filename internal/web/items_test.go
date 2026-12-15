@@ -363,7 +363,7 @@ func TestTheItemsBadgesEachDropOnlyTheirFilter(t *testing.T) {
 		`<a href="/items?archived=include&amp;category=Lamps" data-filter-control="items-q" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Search lamp">`,
 		`<a href="/items?archived=include&amp;q=lamp" data-filter-control="items-category-box" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Category Lamps">`,
 		`<a href="/items?category=Lamps&amp;q=lamp" data-filter-control="items-archived" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: Archived Included">`,
-		`<a href="/items" class="btn btn-ghost btn-xs">Clear all</a>`,
+		`<a href="/items" class="btn btn-ghost btn-sm max-md:btn-md">Clear all</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page is missing %q", want)
@@ -430,7 +430,7 @@ func TestTheItemsFilterIsTheAuditsBar(t *testing.T) {
 	body := s.do(t, http.MethodGet, "/items", nil, root).Body.String()
 	for _, want := range []string{
 		`role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"`,
-		`<label class="input input-sm w-full sm:w-72"><span class="label">Search</span>`,
+		`<label class="input input-sm max-md:input-md w-full sm:w-72"><span class="label">Search</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page is missing %q", want)

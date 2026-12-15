@@ -122,20 +122,6 @@ html:has([data-item-form]) {
   .table :is(th, td) { white-space: nowrap; }
 }
 
-/* Status cells. Instead of a badge inside the cell, the whole cell takes a
-   light wash of the status colour with text in a darker shade of the same hue
-   (the mix daisyUI's soft badges use). Usage: <td class="cell-tint cell-success">. */
-@layer components {
-  .cell-tint {
-    background-color: color-mix(in oklab, var(--cell-color) 16%, transparent);
-    color: color-mix(in oklab, var(--cell-color) 45%, var(--color-base-content));
-    font-weight: 500;
-  }
-  .cell-success { --cell-color: var(--color-success); }
-  .cell-warning { --cell-color: var(--color-warning); }
-  .cell-neutral { --cell-color: var(--color-neutral); }
-}
-
 /* The error page's icon (error.html): a disc washed in the status's theme
    colour, with a fainter halo, and the icon in a darker shade of the same hue
    so it reads on the wash. Usage: <div class="problem-icon tone-warning">. */

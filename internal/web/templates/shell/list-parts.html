@@ -9,13 +9,13 @@
   <table class="table">
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
-        <th class="whitespace-nowrap">{{.Kind}}</th>
-        <th class="whitespace-nowrap">Date</th>
-        <th>{{.PartyHeading}}</th>
-        <th>Reference</th>
-        <th class="text-right">Lines</th>
-        <th class="text-right">Total{{with .CurrencyCode}} ({{.}}){{end}}</th>
-        <th>Made by</th>
+        <th scope="col" class="whitespace-nowrap">{{.Kind}}</th>
+        <th scope="col" class="whitespace-nowrap">Date</th>
+        <th scope="col">{{.PartyHeading}}</th>
+        <th scope="col">Reference</th>
+        <th scope="col" class="text-right">Lines</th>
+        <th scope="col" class="text-right">Total{{with .CurrencyCode}} ({{.}}){{end}}</th>
+        <th scope="col">Made by</th>
       </tr>
     </thead>
     <tbody>

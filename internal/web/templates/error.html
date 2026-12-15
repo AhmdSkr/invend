@@ -26,6 +26,6 @@
       <h2 class="card-title">{{.Title}}</h2>
       <p class="max-w-sm text-sm text-base-content/70">{{.Explanation}}</p>
       <div class="card-actions mt-2 justify-center">
-        {{range .Actions}}<a href="{{.Href}}" class="btn btn-sm{{if .IsPrimary}} btn-primary{{end}}">{{.Label}}</a>{{end}}
+        {{range .Actions}}<a href="{{.Href}}" class="btn{{if .IsPrimary}} btn-primary{{end}}">{{.Label}}</a>{{end}}
       </div>
 {{end}}

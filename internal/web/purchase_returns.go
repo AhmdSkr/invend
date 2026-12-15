@@ -141,7 +141,7 @@ func (p returnReceipt) purchaseRef() docRef {
 func (p returnReceipt) DocHeader() docHeader {
 	h := docHeader{
 		Kind: "Return", Number: p.Number(), At: p.Return.CreatedAt, MadeBy: p.Return.MadeByName,
-		IsVoided: p.IsVoided(), VoidedAt: p.Return.VoidedAt, Version: p.Version,
+		IsVoided: p.IsVoided(), VoidedAt: p.Return.VoidedAt, Version: p.Version, TitleInBar: true,
 		Context: &docContext{
 			Verb: "Return of", Icon: "purchases", Ref: p.purchaseRef(), At: p.PurchaseAt,
 			IsVoided: !p.PurchaseVoidedAt.IsZero(), VoidedAt: p.PurchaseVoidedAt,

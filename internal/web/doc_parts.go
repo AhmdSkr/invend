@@ -21,7 +21,9 @@ type docRef struct {
 // its sale or purchase, makes that badge name and link the parent instead.
 // Version, when not zero, adds the Version badge of a past version. MadeBy is
 // left empty when nobody is known. Context and Actions are optional and sit
-// inside the heading when set.
+// inside the heading when set. TitleInBar says the page's bar already names
+// the document, so a live page leaves its own title out; a past version, whose
+// bar names only the kind of document, keeps it.
 type docHeader struct {
 	Kind       string
 	Number     string
@@ -31,6 +33,7 @@ type docHeader struct {
 	VoidedAt   time.Time
 	VoidedWith *docRef
 	Version    int64
+	TitleInBar bool
 	Context    *docContext
 	Actions    *docActions
 }

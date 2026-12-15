@@ -1,5 +1,5 @@
 {{define "page"}}{{template "layout" .}}{{end}}
-{{define "bar-icon"}}<span class="size-7 shrink-0">{{template "icon" "print"}}</span>{{end}}
+{{define "bar-icon"}}<span class="size-7 shrink-0">{{template "icon" "reports"}}</span>{{end}}
 {{define "scripts"}}<script src="{{asset "time-zone.js"}}" defer></script>{{end}}
 {{define "content"}}
 <div class="dot-grid" aria-hidden="true"><span></span></div>
@@ -23,19 +23,23 @@
     <p class="text-sm text-base-content/70">Spreadsheet files of your records, to open in Excel or any spreadsheet program.</p>
   </div>
   <div class="flex flex-col gap-4 p-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="grid grid-cols-1 items-center gap-3 md:grid-cols-[1fr_14rem]">
       <span>All items, with their stock and its value</span>
-      <a href="/reports/download/items.csv" class="btn btn-sm">Download items (CSV)</a>
+      <a href="/reports/download/items.csv" class="btn btn-sm max-md:btn-md w-full">Download items (CSV)</a>
     </div>
-    <form method="get" action="/reports/download/lines.csv" class="flex flex-wrap items-center gap-2">
-      <span class="w-full sm:w-auto sm:mr-auto">Every line of every document in a period</span>
-      <label class="input input-sm"><span class="label">From</span>
-        <input type="date" name="from" value="{{.From}}" aria-label="From">
-      </label>
-      <label class="input input-sm"><span class="label">To</span>
-        <input type="date" name="to" value="{{.To}}" aria-label="To">
-      </label>
-      <button type="submit" class="btn btn-sm">Download lines (CSV)</button>
+    <form method="get" action="/reports/download/lines.csv" class="grid grid-cols-1 items-center gap-3 md:grid-cols-[1fr_14rem]">
+      <div class="flex flex-col gap-2">
+        <span>Every line of every document in a period</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="input input-sm max-md:input-md"><span class="label">From</span>
+            <input type="date" name="from" value="{{.From}}" aria-label="From">
+          </label>
+          <label class="input input-sm max-md:input-md"><span class="label">To</span>
+            <input type="date" name="to" value="{{.To}}" aria-label="To">
+          </label>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-sm max-md:btn-md w-full">Download lines (CSV)</button>
     </form>
   </div>
 </section>

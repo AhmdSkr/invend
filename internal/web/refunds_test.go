@@ -173,11 +173,11 @@ func TestTheRefundPageIsLaidOutAsADocumentPage(t *testing.T) {
 	t.Run("a live refund says Live, links its sale with its date and offers Edit, History and Void", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, path, nil, root).Body.String()
 		for _, want := range []string{
-			`<h2 class="text-2xl font-bold">Refund&nbsp;#0001</h2><span class="badge badge-success badge-soft">Live</span>`,
+			`<div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="badge badge-success badge-soft">Live</span>`,
 			`<span class="text-base-content/60">Refund of</span><a href="/sales/1" class="link font-medium">Sale&nbsp;#0001</a>`,
 			`>Edit</a>`, `>History</a>`, `command="show-modal" commandfor="confirm-void" class="btn btn-error btn-soft btn-sm ml-auto">Void</button>`,
 			`whitespace-pre-wrap`, "damaged\nin transit",
-			`<th class="text-right">Price (`, `<th class="text-right">Quantity</th>`, `<th class="text-right">Amount (`,
+			`<th scope="col" class="text-right">Price (`, `<th scope="col" class="text-right">Quantity</th>`, `<th scope="col" class="text-right">Amount (`,
 			`<ul class="flex flex-col gap-3 md:hidden">`, `<dt>Total (`, `<dialog id="confirm-void"`,
 			`<li><a href="/sales">Sales</a></li>`, `<li>Refund #0001</li>`,
 		} {

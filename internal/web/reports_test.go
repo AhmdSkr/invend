@@ -552,7 +552,7 @@ func TestThePrintPageFitsPaperAndScreenWithItsOwnScrollingTable(t *testing.T) {
 	_, root := s.setUp(t)
 	s.manyItems(t, 3, "Toys")
 	body := s.getAs(t, "/reports/stock-value/print?group=item", root, "").Body.String()
-	for _, want := range []string{`class="report-scroll overflow-x-auto"`, `class="report-table table table-xs w-full"`, `<th class="whitespace-normal break-words`, `media="print"`} {
+	for _, want := range []string{`class="report-scroll overflow-x-auto"`, `class="report-table table table-xs w-full"`, `<th scope="col" class="whitespace-normal break-words`, `media="print"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the print page lacks %q", want)
 		}
@@ -642,7 +642,7 @@ func TestANegativeFigureShowsInRedWithATrueMinusOnThePageAndThePrintViewButPlain
 	if row := strings.Join(rowFor(t, move, "Loss maker"), "|"); row != "Loss maker|LOSS|0|+10|−2|0|8" {
 		t.Errorf("stock movement row = %q", row)
 	}
-	if !strings.Contains(move, `href="`+itemPath(loss.ID)+`" class="link link-primary">Loss maker`) {
+	if !strings.Contains(move, `href="`+itemPath(loss.ID)+`" class="link link-primary max-md:inline-block max-md:py-2">Loss maker`) {
 		t.Error("the item name in stock movement does not lead to the item")
 	}
 

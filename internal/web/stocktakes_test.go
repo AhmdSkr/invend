@@ -126,7 +126,7 @@ func TestTheStocktakeListRenders(t *testing.T) {
 		for _, want := range []string{
 			"Stocktakes · Invend", `>#0001</a>`, `>#0002</a>`, `<bdi dir="auto">Shelf count</bdi>`,
 			"title=\"Shelf count\nsecond line\"", `Live`, `<a href="/stocktakes/new" class="btn btn-primary btn-sm gap-1.5">`,
-			`hx-get="/stocktakes"`, `id="table-stocktakes"`, `<th class="whitespace-nowrap">Stocktake</th>`,
+			`hx-get="/stocktakes"`, `id="table-stocktakes"`, `<th scope="col" class="whitespace-nowrap">Stocktake</th>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the list is missing %q", want)

@@ -187,7 +187,7 @@
   <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Total figures">
     <table class="table table-sm">
       <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
-        <tr><th>Total</th><th class="text-right">Units</th><th class="text-right">Money{{with $.CurrencyCode}} ({{.}}){{end}}</th></tr>
+        <tr><th scope="col">Total</th><th scope="col" class="text-right">Units</th><th scope="col" class="text-right">Money{{with $.CurrencyCode}} ({{.}}){{end}}</th></tr>
       </thead>
       <tbody>
         {{range $.Figures.Totals}}
@@ -225,10 +225,10 @@
     <table data-figures="stock" class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
       <thead class="text-xs uppercase tracking-wide">
         <tr>
-          <th>Date</th>
-          <th class="text-right">Quantity</th>
-          <th class="text-right">Value{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-          {{if $.Figures.IsGrouped}}<th class="text-right">Changes</th>{{end}}
+          <th scope="col">Date</th>
+          <th scope="col" class="text-right">Quantity</th>
+          <th scope="col" class="text-right">Value{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          {{if $.Figures.IsGrouped}}<th scope="col" class="text-right">Changes</th>{{end}}
         </tr>
       </thead>
       <tbody>
@@ -250,10 +250,10 @@
     <table data-figures="prices" class="table table-sm table-pin-rows max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_:is(th,td)]:whitespace-normal">
       <thead class="text-xs uppercase tracking-wide">
         <tr>
-          <th>Date</th>
-          <th class="text-right">Sale price{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-          <th class="text-right">Purchase cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
-          <th class="text-right">Average cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          <th scope="col">Date</th>
+          <th scope="col" class="text-right">Sale price{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          <th scope="col" class="text-right">Purchase cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
+          <th scope="col" class="text-right">Average cost{{with $.CurrencyCode}} ({{.}}){{end}}</th>
         </tr>
       </thead>
       <tbody>
@@ -302,11 +302,11 @@
   <table class="table">
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
-        <th class="whitespace-nowrap">Document</th>
-        <th class="whitespace-nowrap">Date</th>
-        <th class="text-right">Quantity</th>
-        <th class="text-right">Balance</th>
-        <th class="text-right">Per unit{{with .CurrencyCode}} ({{.}}){{end}}</th>
+        <th scope="col" class="whitespace-nowrap">Document</th>
+        <th scope="col" class="whitespace-nowrap">Date</th>
+        <th scope="col" class="text-right">Quantity</th>
+        <th scope="col" class="text-right">Balance</th>
+        <th scope="col" class="text-right">Per unit{{with .CurrencyCode}} ({{.}}){{end}}</th>
       </tr>
     </thead>
     <tbody>
@@ -365,12 +365,6 @@
   </div>
   <div data-chart="price" class="min-w-0 md:col-span-2">
     <h4 class="font-semibold">Price and cost per unit{{with .CurrencyCode}} ({{.}}){{end}}</h4>
-    <p class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-      <span>Latest:</span>
-      <span data-series="sale" data-name="Sale price">Sale price <span data-latest="sale" class="tabular-nums"></span></span>
-      <span data-series="purchase" data-name="Purchase cost">Purchase cost <span data-latest="purchase" class="tabular-nums"></span></span>
-      <span data-series="average" data-name="Average cost">Average cost <span data-latest="average" class="tabular-nums"></span></span>
-    </p>
     {{template "chart-plot" "h-56"}}
   </div>
 </div>{{end}}

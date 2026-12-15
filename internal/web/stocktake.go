@@ -98,7 +98,7 @@ func (p stocktakeReceipt) Header() docHeader {
 	}
 	return docHeader{
 		Kind: "Stocktake", Number: p.Number(), At: p.Stocktake.CreatedAt, MadeBy: p.Stocktake.MadeByName,
-		IsVoided: isVoided, VoidedAt: p.Stocktake.VoidedAt, Version: p.Version, Actions: actions,
+		IsVoided: isVoided, VoidedAt: p.Stocktake.VoidedAt, Version: p.Version, TitleInBar: true, Actions: actions,
 	}
 }
 

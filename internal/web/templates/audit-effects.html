@@ -26,10 +26,10 @@
        a new filter starts on the first page. */}}
   <form method="get" action="{{.Path}}" role="search" aria-label="Filter the effects"
         class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40">
-    <label class="select select-sm w-full sm:w-52"><span class="label">Resource</span>
+    <label class="select select-sm max-md:select-md w-full sm:w-52"><span class="label">Resource</span>
       <select id="effects-resource" name="resource" aria-label="Resource">{{range .Resources}}<option value="{{.Value}}"{{if eq .Value $.Filter.Resource}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     </label>
-    <label class="input input-sm w-full sm:w-36"><span class="label">ID</span>
+    <label class="input input-sm max-md:input-md w-full sm:w-36"><span class="label">ID</span>
       <input type="text" name="resource_id" value="{{.Filter.ResourceIDValue}}" inputmode="numeric" pattern="[0-9]*" placeholder="Any" aria-label="Resource ID" autocomplete="off">
     </label>
     <button type="submit" class="btn btn-primary btn-sm">Filter</button>
@@ -46,10 +46,10 @@
   <table class="table">
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
-        <th>Effect</th>
-        <th>Resource</th>
-        <th class="whitespace-nowrap">ID</th>
-        <th>Version</th>
+        <th scope="col">Effect</th>
+        <th scope="col">Resource</th>
+        <th scope="col" class="whitespace-nowrap">ID</th>
+        <th scope="col">Version</th>
       </tr>
     </thead>
     <tbody>

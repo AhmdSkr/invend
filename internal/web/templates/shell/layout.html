@@ -34,7 +34,7 @@
     <div class="drawer-content flex flex-col min-h-screen">
       <div class="navbar sticky top-0 z-10 bg-base-100/80 backdrop-blur border-b border-base-300 mb-6 px-4 print:hidden">
         <div class="navbar-start gap-2 min-w-0 flex-1">
-          <label for="nav-drawer" class="btn btn-ghost btn-sm btn-square lg:hidden" aria-label="Open menu">
+          <label for="nav-drawer" class="btn btn-ghost btn-square btn-sm max-md:btn-lg lg:hidden" aria-label="Open menu">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-5" aria-hidden="true"><path d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
           </label>
           <div class="flex items-center gap-2 min-w-0">
@@ -47,9 +47,9 @@
           </div>
         </div>
         <div class="navbar-end gap-3 w-auto shrink-0">
-          <span class="text-sm">{{.Username}}</span>
+          <span class="text-sm max-sm:hidden">{{.Username}}</span>
           <form method="post" action="/sign-out">
-            <button type="submit" class="btn btn-ghost btn-sm">Sign out</button>
+            <button type="submit" class="btn btn-ghost btn-sm max-md:btn-md">Sign out</button>
           </form>
         </div>
       </div>
@@ -73,6 +73,7 @@
           </span>
         </a>
         <ul class="menu w-full grow gap-1 whitespace-nowrap">
+          <li class="menu-title text-base-content/70 lg:hidden">{{.Username}}</li>
           <li><a href="/" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "home"}} menu-active{{end}}" data-tip="Home">
             <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "home"}}</span>
             <span class="is-drawer-close:hidden">Home</span>
@@ -95,11 +96,11 @@
             <span class="is-drawer-close:hidden">Waste</span>
           </a></li>
           <li><a href="/stocktakes" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "stocktakes"}} menu-active{{end}}" data-tip="Stocktakes">
-            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "audit"}}</span>
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "stocktake"}}</span>
             <span class="is-drawer-close:hidden">Stocktakes</span>
           </a></li>
           <li><a href="/reports" class="is-drawer-close:tooltip is-drawer-close:tooltip-right{{if eq .Section "reports"}} menu-active{{end}}" data-tip="Reports">
-            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "print"}}</span>
+            <span class="block my-1 size-5 min-w-5 min-h-5 shrink-0 grow-0 [&_svg]:stroke-[1.5]">{{template "icon" "reports"}}</span>
             <span class="is-drawer-close:hidden">Reports</span>
           </a></li>
           <li class="menu-title text-base-content/70 is-drawer-close:hidden mt-2">Settings</li>

@@ -35,10 +35,10 @@
   <table class="table">
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
-        <th>Device</th>
-        <th class="hidden sm:table-cell text-right whitespace-nowrap">Started</th>
-        <th class="hidden sm:table-cell text-right whitespace-nowrap">Last used</th>
-        <th class="w-px"><span class="sr-only">Actions</span></th>
+        <th scope="col">Device</th>
+        <th scope="col" class="hidden sm:table-cell text-right whitespace-nowrap">Started</th>
+        <th scope="col" class="hidden sm:table-cell text-right whitespace-nowrap">Last used</th>
+        <th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
@@ -95,18 +95,18 @@
     <fieldset class="fieldset min-w-0 sm:flex-1">
       <label for="token-label" class="fieldset-legend">Label</label>
       <input type="text" id="token-label" name="label" value="{{.TokenLabel}}" placeholder="What the token is for"
-             autocomplete="off" spellcheck="false" maxlength="64" required class="input input-sm w-full">
+             autocomplete="off" spellcheck="false" maxlength="64" required class="input input-sm max-md:input-md w-full">
     </fieldset>
     <fieldset class="fieldset">
       <label for="token-scope" class="fieldset-legend">Scope</label>
-      <select id="token-scope" name="scope" class="select select-sm w-full sm:w-40">
+      <select id="token-scope" name="scope" class="select select-sm max-md:select-md w-full sm:w-40">
         <option value="read"{{if eq .TokenScope "read"}} selected{{end}}>Read</option>
         <option value="read-write"{{if eq .TokenScope "read-write"}} selected{{end}}>Read and write</option>
       </select>
     </fieldset>
     <fieldset class="fieldset">
       <label for="token-expiry" class="fieldset-legend">Expires</label>
-      <select id="token-expiry" name="expiry" class="select select-sm w-full sm:w-36">
+      <select id="token-expiry" name="expiry" class="select select-sm max-md:select-md w-full sm:w-36">
         <option value="30"{{if eq .TokenExpiry "30"}} selected{{end}}>In 30 days</option>
         <option value="90"{{if eq .TokenExpiry "90"}} selected{{end}}>In 90 days</option>
         <option value="365"{{if eq .TokenExpiry "365"}} selected{{end}}>In 365 days</option>

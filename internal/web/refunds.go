@@ -134,7 +134,7 @@ func (p refundReceipt) TotalShown() *shownPrice { return p.Money(p.Total) }
 func (p refundReceipt) Header() docHeader {
 	h := docHeader{
 		Kind: "Refund", Number: p.Number(), At: p.Refund.CreatedAt, MadeBy: p.Refund.MadeByName,
-		IsVoided: p.IsVoided(), VoidedAt: p.Refund.VoidedAt, Version: p.Version,
+		IsVoided: p.IsVoided(), VoidedAt: p.Refund.VoidedAt, Version: p.Version, TitleInBar: true,
 		Context: &docContext{
 			Verb: "Refund of", Icon: "sales", At: p.SaleAt, IsVoided: !p.SaleVoidedAt.IsZero(), VoidedAt: p.SaleVoidedAt,
 			Ref: p.saleRef(),

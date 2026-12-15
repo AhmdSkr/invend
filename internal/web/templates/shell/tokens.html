@@ -21,15 +21,15 @@
   <table class="table table-fixed">
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
-        <th>Label</th>
+        <th scope="col">Label</th>
         {{/* Status comes right after the label, as on the users table, so a
              phone shows it beside the label without scrolling sideways. */}}
-        <th class="w-24">Status</th>
-        <th class="hidden sm:table-cell w-32">Scope</th>
-        <th class="hidden xl:table-cell w-40 px-2 text-right">Created</th>
-        <th class="hidden xl:table-cell w-40 px-2 text-right">Expires</th>
-        <th class="hidden xl:table-cell w-40 px-2 text-right">Last used</th>
-        <th class="w-24"><span class="sr-only">Actions</span></th>
+        <th scope="col" class="w-24">Status</th>
+        <th scope="col" class="hidden sm:table-cell w-32">Scope</th>
+        <th scope="col" class="hidden xl:table-cell w-40 px-2 text-right">Created</th>
+        <th scope="col" class="hidden xl:table-cell w-40 px-2 text-right">Expires</th>
+        <th scope="col" class="hidden xl:table-cell w-40 px-2 text-right">Last used</th>
+        <th scope="col" class="w-24"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
@@ -49,7 +49,7 @@
             <div>Last used {{template "token-time" .LastUsed}}</div>
           </div>
         </td>
-        <td class="cell-tint {{.StatusTone}}">{{.StatusName}}</td>
+        <td><span class="badge badge-soft {{.StatusTone}}">{{.StatusName}}</span></td>
         <td class="hidden sm:table-cell{{if not .Live}} text-base-content/70{{end}}">{{.ScopeName}}</td>
         <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .Created}}">{{when .Created}}</time></td>
         <td class="hidden xl:table-cell px-2 truncate text-right tabular-nums text-base-content/70">{{template "token-time" .Expires}}</td>

@@ -28,11 +28,11 @@
     <div class="report-scroll overflow-x-auto">
     <table class="report-table table table-xs w-full">
       <thead class="text-xs uppercase tracking-wide">
-        <tr>{{range .Columns}}<th class="whitespace-normal break-words{{if .IsRight}} text-right{{end}}">{{.Label}}</th>{{end}}</tr>
+        <tr>{{range .Columns}}<th scope="col" class="whitespace-normal break-words{{if .IsRight}} text-right{{end}}">{{.Label}}</th>{{end}}</tr>
       </thead>
       <tbody>
         {{range .Rows}}
-        <tr>{{range $i, $c := .Cells}}<td class="break-words{{if $c.IsRight}} text-right tabular-nums{{end}}{{if $c.IsNegative}} text-error{{end}}">{{$c.Text}}</td>{{end}}</tr>
+        <tr>{{range $i, $c := .Cells}}{{if eq $i 0}}<th scope="row" class="break-words font-normal {{if $c.IsRight}}text-right tabular-nums{{else}}text-left{{end}}{{if $c.IsNegative}} text-error{{end}}">{{$c.Text}}</th>{{else}}<td class="break-words{{if $c.IsRight}} text-right tabular-nums{{end}}{{if $c.IsNegative}} text-error{{end}}">{{$c.Text}}</td>{{end}}{{end}}</tr>
         {{else}}
         <tr><td colspan="{{len .Columns}}" class="text-center py-8">{{.Empty}}</td></tr>
         {{end}}

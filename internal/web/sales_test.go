@@ -126,7 +126,7 @@ func TestTheSalesListShowsSalesNewestFirstAndPages(t *testing.T) {
 	if len(ids) != 20 || ids[0] != "22" || ids[19] != "3" {
 		t.Errorf("first page lists %v, want 22 down to 3", ids)
 	}
-	for _, want := range []string{"Showing 1–20 of 22", `name="q"`, ">Sale&nbsp;#0022</a>", "Acme", "<th>Client</th>", "<bdi>$</bdi>&nbsp;3.00", `tabular-nums">1</td>`, "Total (USD)"} {
+	for _, want := range []string{"Showing 1–20 of 22", `name="q"`, ">Sale&nbsp;#0022</a>", "Acme", `<th scope="col">Client</th>`, "<bdi>$</bdi>&nbsp;3.00", `tabular-nums">1</td>`, "Total (USD)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("first page is missing %q", want)
 		}
@@ -234,7 +234,7 @@ func TestTheSalesListSearchesAndFilters(t *testing.T) {
 	}
 	t.Run("the badges link back to the sales list", func(t *testing.T) {
 		body := s.do(t, http.MethodGet, "/sales?q=acme", nil, root).Body.String()
-		if !strings.Contains(body, `<a href="/sales" class="btn btn-ghost btn-xs">Clear all</a>`) || !strings.Contains(body, `<a href="/sales" data-filter-control="sales-q" class="badge`) {
+		if !strings.Contains(body, `<a href="/sales" class="btn btn-ghost btn-sm max-md:btn-md">Clear all</a>`) || !strings.Contains(body, `<a href="/sales" data-filter-control="sales-q" class="badge`) {
 			t.Error("the badges do not link back to the sales list")
 		}
 	})
@@ -273,7 +273,7 @@ func TestTheSaleReceiptShowsTheSale(t *testing.T) {
 		`<button type="button" id="receipt-print" hidden class="btn btn-primary btn-sm gap-1.5">`,
 		`<dt class="opacity-60">Client</dt>`, "Acme", "INV-100", "Collected today", ">clerk</bdi>", `<time datetime="`,
 		"LMP-1", "Desk lamp", "BLB", "Bulb",
-		`<th role="columnheader" class="text-right">Price (USD)</th>`, `<th role="columnheader" class="text-right">Amount (USD)</th>`,
+		`<th scope="col" role="columnheader" class="text-right">Price (USD)</th>`, `<th scope="col" role="columnheader" class="text-right">Amount (USD)</th>`,
 		"<bdi>$</bdi>&nbsp;10.00", "<bdi>$</bdi>&nbsp;30.00", "<bdi>$</bdi>&nbsp;0.50", "<bdi>$</bdi>&nbsp;2.50", "<bdi>$</bdi>&nbsp;32.50",
 		`<th role="rowheader" colspan="4" class="text-right">Total (USD)</th>`, `href="/sales"`,
 	} {
@@ -443,7 +443,7 @@ func TestTheSaleReceiptIsBuiltOfTheDocumentPieces(t *testing.T) {
 	t.Run("a live sale with nothing refunded", func(t *testing.T) {
 		body := get(noted.ID)
 		for _, want := range []string{
-			`<span class="badge badge-success badge-soft">Live</span>`, `<th class="text-right">Quantity</th>`,
+			`<span class="badge badge-success badge-soft">Live</span>`, `<th scope="col" class="text-right">Quantity</th>`,
 			`whitespace-pre-wrap md:text-left"><bdi dir="auto">Side door.` + "\n" + `Before noon.</bdi>`,
 			`class="btn btn-error btn-soft btn-sm ml-auto">Void</button>`,
 		} {
@@ -451,7 +451,7 @@ func TestTheSaleReceiptIsBuiltOfTheDocumentPieces(t *testing.T) {
 				t.Errorf("the receipt is missing %q", want)
 			}
 		}
-		if strings.Contains(body, `<th class="text-right">Sold</th>`) {
+		if strings.Contains(body, `<th scope="col" class="text-right">Sold</th>`) {
 			t.Error("the receipt has refund columns with nothing refunded")
 		}
 	})
@@ -460,7 +460,7 @@ func TestTheSaleReceiptIsBuiltOfTheDocumentPieces(t *testing.T) {
 	t.Run("a refund adds its columns and a row naming its lines", func(t *testing.T) {
 		body := get(sale.ID)
 		for _, want := range []string{
-			`<th class="text-right">Sold</th>`, `<th class="text-right">Refunded</th>`, `<th class="text-right">Net</th>`,
+			`<th scope="col" class="text-right">Sold</th>`, `<th scope="col" class="text-right">Refunded</th>`, `<th scope="col" class="text-right">Net</th>`,
 			`<bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">1&nbsp;`, `badge-success badge-soft badge-sm whitespace-nowrap">Live</span>`,
 			`href="/sales/1/refunds/` + strconv.FormatInt(first.ID, 10) + `" class="link">Refund&nbsp;#`,
 		} {

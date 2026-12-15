@@ -55,7 +55,7 @@ func TestTheWastePageShowsTheWasteWithItsCost(t *testing.T) {
 		want string
 	}{
 		{"title", fmt.Sprintf("<title>Waste %s · Invend</title>", wasteNumber(made.ID))},
-		{"heading", fmt.Sprintf("Waste&nbsp;%s", wasteNumber(made.ID))},
+		{"heading in the bar", fmt.Sprintf(`<h1 class="text-xl font-bold truncate">Waste %s</h1>`, wasteNumber(made.ID))},
 		{"breadcrumbs", fmt.Sprintf(`<li><a href="/waste">Waste</a></li><li>Waste %s</li>`, wasteNumber(made.ID))},
 		{"live", `<span class="badge badge-success badge-soft">Live</span>`},
 		{"who made it", "Made by clerk"},

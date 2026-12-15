@@ -361,7 +361,7 @@ func TestDocLinesUseTheWordsOfTheirDocument(t *testing.T) {
 			name:  "sold, refunded and net",
 			lines: docLines{HasBack: true, Currency: "$", Rows: docSaleRows()},
 			want: []string{
-				`<th class="text-right">Price ($)</th><th class="text-right">Sold</th><th class="text-right">Refunded</th><th class="text-right">Net</th><th class="text-right">Amount ($)</th>`,
+				`<th scope="col" class="text-right">Price ($)</th><th scope="col" class="text-right">Sold</th><th scope="col" class="text-right">Refunded</th><th scope="col" class="text-right">Net</th><th scope="col" class="text-right">Amount ($)</th>`,
 				`<div class="hidden md:block overflow-x-auto">`, `<ul class="flex flex-col gap-3 md:hidden">`,
 				`<span class="badge badge-neutral badge-soft badge-sm whitespace-nowrap">Fully refunded</span>`,
 				`<span class="opacity-40">&mdash;</span>`,
@@ -375,7 +375,7 @@ func TestDocLinesUseTheWordsOfTheirDocument(t *testing.T) {
 				{Name: "Cable", SKU: "C", Unit: "pcs", Price: docPrice("3.20"), Quantity: 4, Back: 4, Amount: docPrice("12.80"), IsAllBack: true},
 			}},
 			want: []string{
-				`<th class="text-right">Unit cost ($)</th><th class="text-right">Bought</th><th class="text-right">Returned</th><th class="text-right">Net</th>`,
+				`<th scope="col" class="text-right">Unit cost ($)</th><th scope="col" class="text-right">Bought</th><th scope="col" class="text-right">Returned</th><th scope="col" class="text-right">Net</th>`,
 				`Fully returned`,
 			},
 			not: []string{"Sold", "Refunded", "Price ("},
@@ -384,7 +384,7 @@ func TestDocLinesUseTheWordsOfTheirDocument(t *testing.T) {
 			name:  "plain sale",
 			lines: docLines{Currency: "$", Rows: docSaleRows()[:2]},
 			want: []string{
-				`<th class="text-right">Price ($)</th><th class="text-right">Quantity</th><th class="text-right">Amount ($)</th>`,
+				`<th scope="col" class="text-right">Price ($)</th><th scope="col" class="text-right">Quantity</th><th scope="col" class="text-right">Amount ($)</th>`,
 				`<div class="mt-3 text-sm"><div class="text-xs text-base-content/60">Quantity</div>`,
 			},
 			not: []string{"Refunded", "Net", "opacity-60"},
@@ -392,7 +392,7 @@ func TestDocLinesUseTheWordsOfTheirDocument(t *testing.T) {
 		{
 			name:  "plain with unit cost",
 			lines: docLines{Purchase: true, Currency: "$", Rows: docSaleRows()[:2]},
-			want:  []string{`<th class="text-right">Unit cost ($)</th><th class="text-right">Quantity</th>`},
+			want:  []string{`<th scope="col" class="text-right">Unit cost ($)</th><th scope="col" class="text-right">Quantity</th>`},
 			not:   []string{"Price ("},
 		},
 		{
@@ -530,7 +530,7 @@ func TestDocRelatedOffersTheButtonOnlyWhenItCan(t *testing.T) {
 				`<td class="text-right tabular-nums whitespace-nowrap"><bdi>$</bdi>&nbsp;90.00</td>`,
 				`<bdi dir="auto">Desk lamp</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">4&nbsp;<span`,
 				`<bdi dir="auto">USB cable</bdi> <span class="whitespace-nowrap tabular-nums [&_span]:whitespace-nowrap [&_span]:wrap-normal">3&nbsp;<span`,
-				`<th class="hidden sm:table-cell">Items</th>`,
+				`<th scope="col" class="hidden sm:table-cell">Items</th>`,
 			},
 			not: []string{"7 units", "Voided with"},
 		},

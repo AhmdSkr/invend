@@ -33,8 +33,8 @@
     <p class="text-sm text-base-content/70">People who can sign in to Invend. Each has their own access key.</p>
     <form method="post" action="/users" class="flex flex-wrap items-center gap-2">
       <input type="text" name="username" value="{{.AddName}}" placeholder="Name of the new user" aria-label="Name of the new user"
-             autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required class="input input-sm w-full sm:w-56">
-      <button type="submit" class="btn btn-primary btn-sm gap-1.5">
+             autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required class="input input-sm max-md:input-md w-full sm:w-56">
+      <button type="submit" class="btn btn-primary btn-sm max-md:btn-md gap-1.5">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z"/></svg>
         Add User
       </button>
@@ -56,14 +56,14 @@
   <table class="table">
     <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
       <tr>
-        <th>ID</th>
-        <th>Name</th>
+        <th scope="col" class="hidden md:table-cell">ID</th>
+        <th scope="col">Name</th>
         {{/* A fixed width, wide enough for "Deactivated", so a page of
              only active users lays out its columns as any other does. */}}
-        <th class="w-36">Status</th>
-        <th class="text-right">Key issued</th>
-        <th class="text-right">Added</th>
-        <th class="w-px"><span class="sr-only">Actions</span></th>
+        <th scope="col" class="w-36">Status</th>
+        <th scope="col" class="hidden md:table-cell text-right">Key issued</th>
+        <th scope="col" class="hidden md:table-cell text-right">Added</th>
+        <th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
@@ -71,37 +71,38 @@
       {{/* A deactivated user's ID and name take the dates' lighter tone,
            which still reads clearly; its buttons keep their full colour. */}}
       <tr class="row-hover">
-        <td class="font-mono font-semibold{{if not .Active}} text-base-content/70{{end}}">#{{.ID}}</td>
+        <td class="hidden md:table-cell font-mono font-semibold{{if not .Active}} text-base-content/70{{end}}">#{{.ID}}</td>
         <td{{if not .Active}} class="text-base-content/70"{{end}}>
           <div class="flex items-center gap-2">
             <span class="max-w-64 truncate" title="{{.Name}}">{{.Name}}</span>
             {{if .IsRoot}}<span class="badge badge-ghost badge-sm font-medium uppercase tracking-wider">Root</span>{{end}}
           </div>
+          <div class="md:hidden mt-0.5 text-xs tabular-nums text-base-content/60">Added <time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></div>
         </td>
         {{if .Active}}
-        <td class="cell-tint cell-success">Active</td>
+        <td><span class="badge badge-soft badge-success">Active</span></td>
         {{else}}
         {{/* The date waits in a tooltip, shown on hover or keyboard focus, so
              the column stays as narrow as "Deactivated". */}}
-        <td class="cell-tint cell-neutral"><span class="tooltip"><span tabindex="0">Deactivated</span><span class="tooltip-content">Since <time datetime="{{rfc3339 .DeactivatedAt}}">{{when .DeactivatedAt}}</time></span></span></td>
+        <td><span class="tooltip"><span tabindex="0" class="badge badge-soft badge-neutral">Deactivated</span><span class="tooltip-content">Since <time datetime="{{rfc3339 .DeactivatedAt}}">{{when .DeactivatedAt}}</time></span></span></td>
         {{end}}
-        <td class="text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .KeyIssuedAt}}">{{when .KeyIssuedAt}}</time></td>
-        <td class="text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></td>
+        <td class="hidden md:table-cell text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .KeyIssuedAt}}">{{when .KeyIssuedAt}}</time></td>
+        <td class="hidden md:table-cell text-right tabular-nums text-base-content/70"><time datetime="{{rfc3339 .CreatedAt}}">{{when .CreatedAt}}</time></td>
         <td class="text-right">
           {{if .IsRoot}}
           {{/* Root is never renamed, deactivated or given a key here: its key
                is replaced from its own Account page. */}}
-          <div class="flex items-center justify-end gap-1">
+          <div class="flex flex-wrap items-center justify-end gap-1">
             <a href="/account" class="link link-hover text-xs text-base-content/60 mr-2">Key on your Account page</a>
-            <a href="/users/{{.ID}}/tokens" class="btn btn-xs btn-ghost">Tokens</a>
+            <a href="/users/{{.ID}}/tokens" class="btn btn-sm max-md:btn-md btn-ghost">Tokens</a>
           </div>
           {{else}}
-          <div class="flex justify-end gap-1">
-            <a href="/users/{{.ID}}/tokens" class="btn btn-xs btn-ghost">Tokens</a>
+          <div class="flex flex-wrap justify-end gap-1">
+            <a href="/users/{{.ID}}/tokens" class="btn btn-sm max-md:btn-md btn-ghost">Tokens</a>
             {{/* A dialog inherits the cell's nowrap and right alignment, so its
                  box resets both. Opening rename focuses the name field, which
                  autofocus names rather than leaving it to the browser's pick. */}}
-            <button type="button" command="show-modal" commandfor="rename-{{.ID}}" class="btn btn-xs btn-ghost">Rename</button>
+            <button type="button" command="show-modal" commandfor="rename-{{.ID}}" class="btn btn-sm max-md:btn-md btn-ghost">Rename</button>
             <dialog id="rename-{{.ID}}" class="modal" aria-labelledby="rename-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="rename-{{.ID}}-title" class="text-lg font-bold">Rename user</h3>
@@ -118,7 +119,7 @@
               <form method="dialog" class="modal-backdrop"><button>Close</button></form>
             </dialog>
             {{if .Active}}
-            <button type="button" command="show-modal" commandfor="confirm-new-key-{{.ID}}" class="btn btn-xs btn-ghost">New key</button>
+            <button type="button" command="show-modal" commandfor="confirm-new-key-{{.ID}}" class="btn btn-sm max-md:btn-md btn-ghost">New key</button>
             <dialog id="confirm-new-key-{{.ID}}" class="modal" aria-labelledby="confirm-new-key-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="confirm-new-key-{{.ID}}-title" class="text-lg font-bold">Issue a new key</h3>
@@ -132,7 +133,7 @@
             </dialog>
             {{/* Light red fill, deep red label: the error colour mixed toward
                  black so the text clears contrast on the pink. */}}
-            <button type="button" command="show-modal" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-xs border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Deactivate</button>
+            <button type="button" command="show-modal" commandfor="confirm-deactivate-{{.ID}}" class="btn btn-sm max-md:btn-md border-transparent bg-error/15 font-semibold text-[color-mix(in_oklab,var(--color-error)_60%,black)] shadow-none hover:bg-error/30">Deactivate</button>
             <dialog id="confirm-deactivate-{{.ID}}" class="modal" aria-labelledby="confirm-deactivate-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="confirm-deactivate-{{.ID}}-title" class="text-lg font-bold">Deactivate user</h3>
@@ -145,7 +146,7 @@
               <form method="dialog" class="modal-backdrop"><button>Close</button></form>
             </dialog>
             {{else}}
-            <button type="button" command="show-modal" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-xs btn-ghost">Reactivate</button>
+            <button type="button" command="show-modal" commandfor="confirm-reactivate-{{.ID}}" class="btn btn-sm max-md:btn-md btn-ghost">Reactivate</button>
             <dialog id="confirm-reactivate-{{.ID}}" class="modal" aria-labelledby="confirm-reactivate-{{.ID}}-title">
               <div class="modal-box whitespace-normal text-left">
                 <h3 id="confirm-reactivate-{{.ID}}-title" class="text-lg font-bold">Reactivate user</h3>

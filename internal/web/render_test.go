@@ -58,7 +58,7 @@ var samplePages = []struct {
 	}},
 	{name: "key gone", page: errorPage{viewer: viewer{Username: hostile, IsRoot: true}, Status: http.StatusGone, Message: keyGone}, want: []string{
 		"Key no longer available", "already shown or has expired", `class="problem-icon tone-warning`,
-		`<a href="/account" class="btn btn-sm btn-primary">Go to Account</a>`, `<a href="/users" class="btn btn-sm">Go to Users</a>`,
+		`<a href="/account" class="btn btn-primary">Go to Account</a>`, `<a href="/users" class="btn">Go to Users</a>`,
 	}},
 	{name: "home", page: homePage{viewer: viewer{Username: hostile}}, want: []string{`action="/sign-out"`, `href="/account"`, "menu-active", "Home · Invend"}},
 	{name: "home with something to show", page: homePage{
@@ -67,7 +67,7 @@ var samplePages = []struct {
 		LowStock:      []catalog.LowStockItem{{ID: 3, Name: hostile, Stock: 4, Threshold: 5}},
 		LowStockTotal: 1,
 		Latest:        []homeDocumentRow{{Label: "Sale", Number: "#0001", Href: "/sales/1", At: signedIn}},
-	}, want: []string{`href="/items/3"`, "&#34;&gt;&lt;script&gt;", "4 left &middot; threshold 5", `href="/sales/1"`, `datetime="2026-03-01T09:30:00Z"`}},
+	}, want: []string{`href="/items/3"`, "&#34;&gt;&lt;script&gt;", `<span class="badge badge-warning badge-soft text-base-content badge-sm">4 left</span> &middot; threshold 5`, `href="/sales/1"`, `datetime="2026-03-01T09:30:00Z"`}},
 	{name: "account", page: accountPage{viewer: viewer{Username: hostile}, Sessions: []sessionRow{
 		{ID: 1, Device: hostile, Started: signedIn, LastUsed: signedIn, Current: true},
 		{ID: 42, Device: "Firefox on Linux", Started: signedIn, LastUsed: signedIn.Add(time.Hour)},
@@ -87,8 +87,8 @@ var samplePages = []struct {
 		}},
 	}, want: []string{
 		`action="/account/tokens"`, `name="label"`, `name="scope"`, `name="expiry"`, `<option value="never">Never</option>`,
-		`id="table-tokens"`, `action="/account/tokens/5/revoke"`, `<td class="cell-tint cell-success">Live</td>`,
-		`<td class="cell-tint cell-warning">Expired</td>`, `<td class="cell-tint cell-neutral">Revoked</td>`, "Read and write",
+		`id="table-tokens"`, `action="/account/tokens/5/revoke"`, `<td><span class="badge badge-soft badge-success">Live</span></td>`,
+		`<td><span class="badge badge-soft badge-warning text-base-content">Expired</span></td>`, `<td><span class="badge badge-soft badge-neutral">Revoked</span></td>`, "Read and write",
 		`datetime="2026-03-31T09:30:00Z"`, "Showing 1–3 of 3", `<div class="toast toast-bottom toast-end page-toasts">`,
 	}},
 	{name: "account with history", page: accountPage{
@@ -107,7 +107,7 @@ var samplePages = []struct {
 	}},
 	{name: "token gone", page: errorPage{viewer: viewer{Username: "clerk"}, Status: http.StatusGone, custom: &goneToken}, want: []string{
 		"Token no longer available", "revoke it and make a new one", `class="problem-icon tone-warning`,
-		`<a href="/account" class="btn btn-sm btn-primary">Go to Account</a>`,
+		`<a href="/account" class="btn btn-primary">Go to Account</a>`,
 	}},
 	{name: "user tokens", page: userTokensPage{
 		viewer: viewer{Username: "root", IsRoot: true},
@@ -130,7 +130,7 @@ var samplePages = []struct {
 	}, want: []string{
 		`href="/users"`, `id="table-users"`, `action="/users"`, `action="/users/2/rename"`, `action="/users/2/key"`,
 		`action="/users/2/deactivate"`, `action="/users/3/reactivate"`, ">Root<",
-		`<td class="cell-tint cell-neutral"><span class="tooltip"><span tabindex="0">Deactivated</span>` +
+		`<td><span class="tooltip"><span tabindex="0" class="badge badge-soft badge-neutral">Deactivated</span>` +
 			`<span class="tooltip-content">Since <time datetime="2026-03-01T09:30:00Z">1 Mar 2026, 09:30 UTC</time></span></span></td>`, "Showing 1–3 of 3", "Add User",
 		`<div class="toast toast-bottom toast-end page-toasts">`, "Second message.",
 	}},
@@ -172,8 +172,8 @@ var samplePages = []struct {
 		`href="/items"`, "menu-active", "Items · Invend", `id="table-items"`, `href="/items/new"`, `name="q"`, `maxlength="200"`,
 		`<option value="Lamps" selected>Lamps</option>`, `<option value="Bulbs">Bulbs</option>`, `name="archived" value="include" checked`,
 		`<img src="/items/4/image" alt=""`, `href="/items/4"`, "<bdi>&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89",
-		`<td class="max-w-xs truncate text-base-content/70" title="Old lamp">Old lamp</td>`, `data-tip="Archived"`, "Selling price (USD)", `<td class="max-w-40 truncate text-base-content/70">—</td>`,
-		`<noscript><button type="submit" class="btn btn-sm">Search</button></noscript>`, `hx-get="/items"`, `hx-target="#table-items"`, `hx-push-url="true"`,
+		`<td class="max-w-xs truncate text-base-content/70" title="Old lamp">Old lamp</td>`, `data-tip="Archived"`, "Selling price (USD)", `<td class="hidden sm:table-cell max-w-40 truncate text-base-content/70">—</td>`,
+		`<noscript><button type="submit" class="btn btn-sm max-md:btn-md">Search</button></noscript>`, `hx-get="/items"`, `hx-target="#table-items"`, `hx-push-url="true"`,
 		`<div id="items-toasts">`, toastStack, "Showing 1–2 of 2",
 		`hx-trigger="input changed delay:300ms from:#items-q, change from:#items-category, change from:#items-archived, change from:#items-low-stock"`,
 		`<div class="w-full sm:w-52" data-picker="filter">`, `<select id="items-category" name="category" aria-label="Category"`,
@@ -181,7 +181,7 @@ var samplePages = []struct {
 	}},
 	{name: "items, none yet, no currency", page: itemsPage{
 		viewer: viewer{Username: "root", IsRoot: true}, NeedsCurrency: true, Pager: pager{Table: "items", Page: 1, Last: 1},
-	}, want: []string{"No items match this filter.", `<th class="text-right">Selling price</th>`, `href="/currency"`, "No currency is set"}},
+	}, want: []string{"No items yet.", `href="/items/new" class="btn btn-sm max-md:btn-md">New item</a>`, `<th scope="col" class="text-right">Selling price</th>`, `href="/currency"`, "No currency is set"}},
 	{name: "purchases", page: purchasesPage{
 		viewer: viewer{Username: hostile},
 		prices: prices{setting: &catalog.CurrencySetting{Currency: currency.Currency{Code: "USD", Exponent: 2}, Symbol: hostile}},
@@ -254,7 +254,7 @@ var samplePages = []struct {
 		`href="/sales"`, "menu-active", "Sales · Invend", `id="table-sales"`, `name="q"`, `name="item"`,
 		`name="from" value="2026-03-01"`, `name="to"`, `<option value="2" selected>`, `name="voided" value="include" checked`,
 		`href="/sales/7"`, ">Sale&nbsp;#0007</a>", "<bdi dir=\"auto\">&#34;&gt;&lt;script&gt;", "&nbsp;1,234,567.89", `datetime="2026-03-01T09:30:00Z"`,
-		`line-through`, `>Voided</span>`, "Total (USD)", "<th>Client</th>", `hx-get="/sales"`, `hx-target="#table-sales"`, `hx-push-url="true"`,
+		`line-through`, `>Voided</span>`, "Total (USD)", `<th scope="col">Client</th>`, `hx-get="/sales"`, `hx-target="#table-sales"`, `hx-push-url="true"`,
 		`<div id="sales-toasts">`, toastStack, "Showing 1–2 of 2",
 	}},
 	{name: "sales, none yet", page: salesPage{
@@ -1088,7 +1088,7 @@ var samplePages = []struct {
 		"Page not found", `action="/sign-out"`, "&lt;script&gt;", "Page not found · Invend",
 	}},
 	{name: "error, signed out", page: errorPage{Status: http.StatusForbidden, Message: "Forbidden"}, want: []string{
-		"Not allowed", "<title>Not allowed · Invend</title>", `<a href="/sign-in" class="btn btn-sm btn-primary">Sign in</a>`,
+		"Not allowed", "<title>Not allowed · Invend</title>", `<a href="/sign-in" class="btn btn-primary">Sign in</a>`,
 	}},
 }
 
@@ -1351,7 +1351,7 @@ var iconPaths = map[string]string{
 }
 
 // errorAction finds the buttons of the error page.
-var errorAction = regexp.MustCompile(`<a href="([^"]+)" class="btn btn-sm( btn-primary)?">([^<]+)</a>`)
+var errorAction = regexp.MustCompile(`<a href="([^"]+)" class="btn( btn-primary)?">([^<]+)</a>`)
 
 // Every status the error page shows gets its own heading, icon and tint, and
 // the buttons that lead on from it: home when signed in, the account page

@@ -214,7 +214,7 @@ func TestUsersStatusColumnHasAFixedWidth(t *testing.T) {
 		{{ID: 3, Name: "carol", CreatedAt: signedIn, KeyIssuedAt: signedIn, DeactivatedAt: signedIn}},
 	} {
 		body := renderPage(t, usersPage{viewer: viewer{Username: rootName, IsRoot: true}, Users: users}).Body.String()
-		if !strings.Contains(body, `<th class="w-36">Status</th>`) {
+		if !strings.Contains(body, `<th scope="col" class="w-36">Status</th>`) {
 			t.Errorf("the status column of a page with %s has no fixed width", users[0].Name)
 		}
 	}
@@ -326,7 +326,7 @@ func TestUserChangesAreConfirmedInADialog(t *testing.T) {
 	}
 	// Every user, root too, has a link to their tokens.
 	for _, id := range []int64{1, 7, 8, 9} {
-		if !strings.Contains(body, `<a href="`+userTokensPath(id)+`" class="btn btn-xs btn-ghost">Tokens</a>`) {
+		if !strings.Contains(body, `<a href="`+userTokensPath(id)+`" class="btn btn-sm max-md:btn-md btn-ghost">Tokens</a>`) {
 			t.Errorf("user %d has no Tokens link", id)
 		}
 	}

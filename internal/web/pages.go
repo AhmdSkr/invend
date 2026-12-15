@@ -338,16 +338,16 @@ func (r tokenRow) StatusName() string {
 	return "Revoked"
 }
 
-// StatusTone is the cell-tint colour of the status: a working token in the
+// StatusTone is the badge colour of the status: a working token in the
 // success colour, an expired one in warning, a revoked one in neutral.
 func (r tokenRow) StatusTone() string {
 	switch r.Status {
 	case auth.TokenLive:
-		return "cell-success"
+		return "badge-success"
 	case auth.TokenExpired:
-		return "cell-warning"
+		return "badge-warning text-base-content"
 	}
-	return "cell-neutral"
+	return "badge-neutral"
 }
 
 func scopeName(s auth.Scope) string {

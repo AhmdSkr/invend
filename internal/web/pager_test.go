@@ -294,8 +294,8 @@ func TestRenderTablesChoosesFragmentOrPage(t *testing.T) {
 
 var (
 	pagerNav      = regexp.MustCompile(`(?s)<nav [^>]*aria-label="Pagination".*?</nav>`)
-	disabledBtn   = regexp.MustCompile(`<button type="button"(?: id="[^"]*")? class="btn btn-sm join-item" disabled>`)
-	numberedLink  = regexp.MustCompile(`<a href="[^"]*"(?: id="[^"]*")? class="btn btn-sm join-item[^"]*"(?: aria-current="page")?>(\d+)</a>`)
+	disabledBtn   = regexp.MustCompile(`<button type="button"(?: id="[^"]*")? class="btn btn-sm max-md:btn-md join-item" disabled>`)
+	numberedLink  = regexp.MustCompile(`<a href="[^"]*"(?: id="[^"]*")? class="btn btn-sm max-md:btn-md join-item[^"]*"(?: aria-current="page")?>(\d+)</a>`)
 	currentNumber = regexp.MustCompile(`aria-current="page">(\d+)</a>`)
 )
 
@@ -346,10 +346,10 @@ func TestPagerOnManyPages(t *testing.T) {
 		`hx-target="#table-fruit"`,
 		`hx-swap="innerHTML show:top"`,
 		`hx-push-url="true"`,
-		`href="` + html.EscapeString("/list?fruit.page=4&q=x&veg.page=2") + `" id="table-fruit-prev" class="btn btn-sm join-item" rel="prev"`,
-		`href="` + html.EscapeString("/list?fruit.page=6&q=x&veg.page=2") + `" id="table-fruit-next" class="btn btn-sm join-item" rel="next"`,
-		`href="` + html.EscapeString("/list?q=x&veg.page=2") + `" id="table-fruit-page-1" class="btn btn-sm join-item">1</a>`,
-		`id="table-fruit-page-5" class="btn btn-sm join-item btn-primary" aria-current="page">5</a>`,
+		`href="` + html.EscapeString("/list?fruit.page=4&q=x&veg.page=2") + `" id="table-fruit-prev" class="btn btn-sm max-md:btn-md join-item" rel="prev"`,
+		`href="` + html.EscapeString("/list?fruit.page=6&q=x&veg.page=2") + `" id="table-fruit-next" class="btn btn-sm max-md:btn-md join-item" rel="next"`,
+		`href="` + html.EscapeString("/list?q=x&veg.page=2") + `" id="table-fruit-page-1" class="btn btn-sm max-md:btn-md join-item">1</a>`,
+		`id="table-fruit-page-5" class="btn btn-sm max-md:btn-md join-item btn-primary" aria-current="page">5</a>`,
 		"Showing 81–100 of 200",
 	} {
 		if !strings.Contains(nav, want) {

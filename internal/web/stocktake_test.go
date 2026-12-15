@@ -54,7 +54,7 @@ func TestTheStocktakePageShowsTheCountsAndNoCost(t *testing.T) {
 		want string
 	}{
 		{"title", fmt.Sprintf("<title>Stocktake %s · Invend</title>", stocktakeNumber(made.ID))},
-		{"heading", fmt.Sprintf("Stocktake&nbsp;%s", stocktakeNumber(made.ID))},
+		{"heading in the bar", fmt.Sprintf(`<h1 class="text-xl font-bold truncate">Stocktake %s</h1>`, stocktakeNumber(made.ID))},
 		{"breadcrumbs", fmt.Sprintf(`<li><a href="/stocktakes">Stocktakes</a></li><li>Stocktake %s</li>`, stocktakeNumber(made.ID))},
 		{"live", `<span class="badge badge-success badge-soft">Live</span>`},
 		{"who made it", "Made by clerk"},

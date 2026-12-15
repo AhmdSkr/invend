@@ -310,7 +310,7 @@ func (p purchaseReceipt) DocHeader() docHeader {
 	}
 	return docHeader{
 		Kind: "Purchase", Number: purchaseNumber(pur.ID), At: pur.CreatedAt, MadeBy: pur.MadeByName,
-		IsVoided: p.IsVoided(), VoidedAt: p.Purchase.VoidedAt, Version: p.Version, Actions: &actions,
+		IsVoided: p.IsVoided(), VoidedAt: p.Purchase.VoidedAt, Version: p.Version, TitleInBar: true, Actions: &actions,
 	}
 }
 

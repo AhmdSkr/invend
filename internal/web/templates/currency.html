@@ -34,7 +34,7 @@
     <fieldset class="fieldset"{{if .IsLocked}} disabled{{end}}>
       <label for="currency-code" class="fieldset-legend">Code</label>
       <div class="flex flex-wrap items-center gap-2">
-        <select id="currency-code" name="code" required class="select select-sm w-full sm:w-56">
+        <select id="currency-code" name="code" required class="select select-sm max-md:select-md w-full sm:w-56">
           {{if not .Code}}<option value="">Choose a code</option>{{end}}
           {{range .Codes}}<option value="{{.}}"{{if eq . $.Code}} selected{{end}}>{{.}}</option>
           {{end}}
@@ -56,7 +56,7 @@
       <label for="currency-symbol" class="fieldset-legend">Symbol</label>
       <div class="flex flex-wrap items-center gap-2">
         <input type="text" id="currency-symbol" name="symbol" value="{{.Symbol}}" required
-               autocomplete="off" spellcheck="false" class="input input-sm w-full sm:w-56">
+               autocomplete="off" spellcheck="false" class="input input-sm max-md:input-md w-full sm:w-56">
         <button type="submit" class="btn btn-primary btn-sm">Change symbol</button>
       </div>
       <p class="text-xs text-base-content/60">Shown before every price: 1 to 8 characters.</p>

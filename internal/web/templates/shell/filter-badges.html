@@ -7,6 +7,6 @@
   <div class="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-base-300 text-sm">
     <span class="text-base-content/70">Showing:</span>
     {{range .}}<a href="{{.Href}}" data-filter-control="{{.Control}}" class="badge badge-soft badge-neutral h-auto py-1 gap-1.5 hover:bg-base-300" aria-label="Remove filter: {{.Label}}{{with .Value}} {{.}}{{end}}"><span class="text-base-content/70">{{.Label}}</span>{{if .Value}}<bdi dir="auto" class="font-medium{{if .Mono}} font-mono{{end}} inline-block truncate max-w-40" title="{{.Value}}">{{.Value}}</bdi>{{end}}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-3.5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg></a>{{end}}
-    <a href="{{$.ClearHref}}" class="btn btn-ghost btn-xs">Clear all</a>
+    <a href="{{$.ClearHref}}" class="btn btn-ghost btn-sm max-md:btn-md">Clear all</a>
   </div>
 {{end}}{{end}}

@@ -88,7 +88,7 @@ func TestTheHomePageShowsTheShopsFigures(t *testing.T) {
 		if got := joinRows(tableRows(part)); got != want {
 			t.Errorf("figures are\n%s\nwant\n%s", got, want)
 		}
-		if !strings.Contains(part, `Stock value now: <span class="font-semibold tabular-nums">$&nbsp;20.00</span>`) {
+		if !strings.Contains(part, `<div class="stat-title">Stock value now</div><div class="stat-value text-2xl tabular-nums">$&nbsp;20.00</div>`) {
 			t.Error("the stock value is not 20.00")
 		}
 	})
@@ -102,7 +102,7 @@ func TestTheHomePageShowsTheShopsFigures(t *testing.T) {
 		if len(rows) != 30 || strings.Join(rows[0], "|") != today+"|$ 48.00|$ 18.00" {
 			t.Errorf("%d days, the first %q", len(rows), rows[0])
 		}
-		for _, want := range []string{`data-net="48.00" data-gross="18.00"`, `<div data-charts data-decimals="2" hidden `, `<details data-figure-tables open>`} {
+		for _, want := range []string{`data-net="48.00" data-gross="18.00"`, `<tr data-average data-net="1.60"`, "Average a day", `<div data-charts data-decimals="2" hidden `, `<details data-figure-tables open>`} {
 			if !strings.Contains(part, want) {
 				t.Errorf("the days are missing %q", want)
 			}
@@ -180,7 +180,7 @@ func TestTheHomePageOfAnEmptyShop(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Low stock (0)", "No items are low on stock.", "No documents yet.",
-		`Stock value now: <span class="font-semibold tabular-nums">$&nbsp;0.00</span>`,
+		`<div class="stat-title">Stock value now</div><div class="stat-value text-2xl tabular-nums">$&nbsp;0.00</div>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page is missing %q", want)

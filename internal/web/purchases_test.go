@@ -361,7 +361,7 @@ func TestAnUnfilteredPurchasesListHasNoBadgesRow(t *testing.T) {
 		t.Errorf("an unfiltered list has a badges row: %s", body)
 	}
 	body = s.do(t, http.MethodGet, "/purchases?q=acme", nil, root).Body.String()
-	if !strings.Contains(body, "Showing:") || !strings.Contains(body, `<a href="/purchases" class="btn btn-ghost btn-xs">Clear all</a>`) {
+	if !strings.Contains(body, "Showing:") || !strings.Contains(body, `<a href="/purchases" class="btn btn-ghost btn-sm max-md:btn-md">Clear all</a>`) {
 		t.Errorf("a filtered list has no badges row: %s", body)
 	}
 }
@@ -374,7 +374,7 @@ func TestThePurchasesFilterIsTheAuditsBar(t *testing.T) {
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
 	for _, want := range []string{
 		`role="search" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40"`,
-		`<label class="input input-sm w-full sm:w-80"><span class="label">Search</span>`,
+		`<label class="input input-sm max-md:input-md w-full sm:w-80"><span class="label">Search</span>`,
 		"The two dates are days in UTC",
 	} {
 		if !strings.Contains(body, want) {
@@ -397,10 +397,10 @@ func TestThePurchasesFilterKeepsItsDatesTogether(t *testing.T) {
 	body := s.do(t, http.MethodGet, "/purchases", nil, root).Body.String()
 	for _, want := range []string{
 		`<div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row" data-dates>`,
-		`<label class="input input-sm w-full sm:w-52"><span class="label">From</span>`,
-		`<label class="input input-sm w-full sm:w-52"><span class="label">To</span>`,
-		`<label class="input input-sm w-full sm:w-44"><span class="label">Item</span>`,
-		`<label class="select select-sm w-full sm:w-44"><span class="label">Made by</span>`,
+		`<label class="input input-sm max-md:input-md w-full sm:w-52"><span class="label">From</span>`,
+		`<label class="input input-sm max-md:input-md w-full sm:w-52"><span class="label">To</span>`,
+		`<label class="input input-sm max-md:input-md w-full sm:w-44"><span class="label">Item</span>`,
+		`<label class="select select-sm max-md:select-md w-full sm:w-44"><span class="label">Made by</span>`,
 		`placeholder="Note, supplier, reference or item"`,
 		`title="Search note, supplier, reference or item" aria-label="Search note, supplier, reference or item"`,
 	} {
@@ -445,7 +445,7 @@ func TestThePurchasesBadgesEachDropOnlyTheirFilter(t *testing.T) {
 		"Showing:",
 		badge("q", "q", "Search", "acme"), badge("item", "item", "Item", "LMP-1"), badge("made_by", "made-by", "Made by", "clerk"),
 		badge("from", "from", "From", "2026-03-01"), badge("to", "to", "To", "2026-03-09"), badge("voided", "voided", "Voided", "included"),
-		`<a href="/purchases" class="btn btn-ghost btn-xs">Clear all</a>`,
+		`<a href="/purchases" class="btn btn-ghost btn-sm max-md:btn-md">Clear all</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page is missing %q", want)
@@ -572,10 +572,10 @@ func TestTheReceiptKeepsItsTableRolesAndPrintHooks(t *testing.T) {
 	for _, want := range []string{
 		`<table class="receipt-lines table" role="table">`, `<thead class="bg-base-200/60 text-xs uppercase tracking-wide" role="rowgroup">`,
 		`<tbody role="rowgroup">`, `<tfoot role="rowgroup">`, `<tr role="row">`, `<tr role="row" class="receipt-total font-semibold">`,
-		`<th role="columnheader">SKU</th>`, `<td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere">`, `<td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere">`,
+		`<th scope="col" role="columnheader">SKU</th>`, `<td role="cell" class="line-sku font-mono min-w-0 whitespace-normal wrap-anywhere">`, `<td role="cell" class="line-name min-w-0 whitespace-normal wrap-anywhere">`,
 		`<td role="cell" class="line-qty text-right tabular-nums min-w-0 whitespace-normal wrap-anywhere">`, `<td role="cell" class="line-unit text-right tabular-nums">`,
 		`<td role="cell" class="line-cost text-right tabular-nums">`, `<th role="rowheader" colspan="4" class="text-right">Total (USD)</th>`,
-		`<th role="columnheader" class="text-right">Unit cost (USD)</th>`,
+		`<th scope="col" role="columnheader" class="text-right">Unit cost (USD)</th>`,
 		`class="receipt card`, `class="card-body gap-4"`, `class="receipt-meta `, `class="receipt-note flex`, `<bdi dir="auto">LMP</bdi>`, `<bdi dir="auto">Desk lamp</bdi>`,
 	} {
 		if !strings.Contains(body, want) {

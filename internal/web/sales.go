@@ -250,7 +250,7 @@ func (p saleReceipt) Header() docHeader {
 	}
 	return docHeader{
 		Kind: "Sale", Number: saleNumber(p.Sale.ID), At: p.Sale.CreatedAt, MadeBy: p.Sale.MadeByName,
-		IsVoided: isVoided, VoidedAt: p.Sale.VoidedAt, Version: p.Version, Actions: actions,
+		IsVoided: isVoided, VoidedAt: p.Sale.VoidedAt, Version: p.Version, TitleInBar: true, Actions: actions,
 	}
 }
 

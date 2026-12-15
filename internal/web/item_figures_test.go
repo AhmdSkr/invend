@@ -239,7 +239,7 @@ func TestTheItemPageGivesItsChartsTheTablesFigures(t *testing.T) {
 		}
 		for _, want := range []string{
 			`data-chart="quantity"`, `data-chart="value"`, `data-chart="price"`, "Stock quantity", "Stock value (USD)",
-			`data-series="sale"`, `data-series="purchase"`, `data-series="average"`, "<summary hidden ", "Show figures</summary>",
+			`data-toggles`, `data-hint`, "<summary hidden ", "Show figures</summary>",
 		} {
 			if !strings.Contains(part, want) {
 				t.Errorf("the figures are missing %q", want)

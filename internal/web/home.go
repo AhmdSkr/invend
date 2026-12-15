@@ -27,7 +27,12 @@ type homePage struct {
 	Days     []homeDayRow
 	Zone     string
 	Decimals int
-	Latest   []homeDocumentRow
+	// NetAverage is the days' net sales on average, as the table says it, and
+	// NetAverageData the same as a plain number for the chart's reference line,
+	// empty while no currency is set or there are no days.
+	NetAverage     *shownPrice
+	NetAverageData string
+	Latest         []homeDocumentRow
 }
 
 func (homePage) templateName() string { return "home" }
@@ -134,6 +139,15 @@ func (p *homePage) fill(h ledger.Home) {
 		})
 	}
 
+	if len(h.Days) > 0 {
+		var total int64
+		for _, day := range h.Days {
+			total += day.NetSales
+		}
+		mean := meanRounded(total, int64(len(h.Days)))
+		p.NetAverage, p.NetAverageData = p.Money(mean), p.plainMoney(&mean)
+	}
+
 	for _, d := range h.Latest {
 		doc := document{documentKind: homeKinds[d.Kind], ID: d.ID, ParentID: d.ParentID}
 		p.Latest = append(p.Latest, homeDocumentRow{
@@ -146,4 +160,13 @@ func (p *homePage) fill(h ledger.Home) {
 			IsVoided: d.IsVoided,
 		})
 	}
+}
+
+// meanRounded is total over count, to the nearest whole, halves away from zero.
+func meanRounded(total, count int64) int64 {
+	half := count / 2
+	if total < 0 {
+		half = -half
+	}
+	return (total + half) / count
 }

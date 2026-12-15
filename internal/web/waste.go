@@ -96,7 +96,7 @@ func (p wasteReceipt) Header() docHeader {
 	}
 	return docHeader{
 		Kind: "Waste", Number: p.Number(), At: p.Waste.CreatedAt, MadeBy: p.Waste.MadeByName,
-		IsVoided: isVoided, VoidedAt: p.Waste.VoidedAt, Version: p.Version, Actions: actions,
+		IsVoided: isVoided, VoidedAt: p.Waste.VoidedAt, Version: p.Version, TitleInBar: true, Actions: actions,
 	}
 }
 

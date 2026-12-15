@@ -254,7 +254,7 @@ func TestRevokingYourOwnToken(t *testing.T) {
 		t.Errorf("status = %v, want revoked", got)
 	}
 	body := s.do(t, http.MethodGet, "/account", nil, root).Body.String()
-	if !strings.Contains(body, `<td class="cell-tint cell-neutral">Revoked</td>`) || strings.Contains(body, `action="`+ownTokenPath(tok.ID)+`"`) {
+	if !strings.Contains(body, `<td><span class="badge badge-soft badge-neutral">Revoked</span></td>`) || strings.Contains(body, `action="`+ownTokenPath(tok.ID)+`"`) {
 		t.Error("the revoked token is not listed as revoked, or can still be revoked")
 	}
 
@@ -547,11 +547,11 @@ func TestTokenTablesShowStatusAfterTheLabel(t *testing.T) {
 			if strings.Join(got, ",") != strings.Join(want, ",") {
 				t.Errorf("columns = %q, want %q", got, want)
 			}
-			if !strings.Contains(table, `<th class="hidden sm:table-cell`) || !strings.Contains(table, `<div class="sm:hidden">Read and write</div>`) {
+			if !strings.Contains(table, `<th scope="col" class="hidden sm:table-cell`) || !strings.Contains(table, `<div class="sm:hidden">Read and write</div>`) {
 				t.Error("a phone does not stack the scope under the label")
 			}
 			_, row, _ := strings.Cut(table, "<tbody>")
-			label, status := strings.Index(row, ">sync</span>"), strings.Index(row, ">Live</td>")
+			label, status := strings.Index(row, ">sync</span>"), strings.Index(row, ">Live</span></td>")
 			if label < 0 || status < 0 || status < label || strings.Index(row, `<td class="hidden sm:table-cell">Read and write</td>`) < status {
 				t.Error("a row does not put the status right after the label")
 			}
