@@ -1,0 +1,41 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "bar-icon"}}<span class="size-7 shrink-0">{{template "icon" "print"}}</span>{{end}}
+{{define "content"}}
+<div class="dot-grid" aria-hidden="true"><span></span></div>
+<section aria-labelledby="reports-list" class="mb-6">
+  <h2 id="reports-list" class="sr-only">Reports</h2>
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    {{range .Defs}}
+    <a href="/reports/{{.Name}}" class="card bg-base-100 border border-base-300 shadow-sm transition-shadow hover:shadow-md">
+      <div class="card-body gap-1 p-4">
+        <h3 class="card-title text-base">{{.Title}}</h3>
+        <p class="text-sm text-base-content/70">{{.Blurb}}</p>
+      </div>
+    </a>
+    {{end}}
+  </div>
+</section>
+
+<section aria-labelledby="reports-download" class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="p-4 border-b border-base-300">
+    <h2 id="reports-download" class="text-lg font-semibold">Download</h2>
+    <p class="text-sm text-base-content/70">Spreadsheet files of your records, to open in Excel or any spreadsheet program.</p>
+  </div>
+  <div class="flex flex-col gap-4 p-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <span>All items, with their stock and its value</span>
+      <a href="/reports/download/items.csv" class="btn btn-sm">Download items (CSV)</a>
+    </div>
+    <form method="get" action="/reports/download/lines.csv" class="flex flex-wrap items-center gap-2">
+      <span class="w-full sm:w-auto sm:mr-auto">Every line of every document in a period</span>
+      <label class="input input-sm"><span class="label">From</span>
+        <input type="date" name="from" value="{{.From}}" aria-label="From">
+      </label>
+      <label class="input input-sm"><span class="label">To</span>
+        <input type="date" name="to" value="{{.To}}" aria-label="To">
+      </label>
+      <button type="submit" class="btn btn-sm">Download lines (CSV)</button>
+    </form>
+  </div>
+</section>
+{{end}}

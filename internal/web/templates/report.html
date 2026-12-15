@@ -1,0 +1,91 @@
+{{define "page"}}{{template "layout" .}}{{end}}
+{{define "bar-icon"}}<span class="size-7 shrink-0">{{template "icon" "print"}}</span>{{end}}
+{{define "content"}}
+<div class="dot-grid" aria-hidden="true"><span></span></div>
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+    <div>
+      <h2 class="text-lg font-semibold">{{.Def.Title}}</h2>
+      <p class="text-sm text-base-content/70">{{.Def.Blurb}}</p>
+    </div>
+    <a href="/reports" class="link link-primary text-sm">All reports</a>
+  </div>
+  {{/* A plain GET form: Show applies it, with or without script. */}}
+  <form method="get" action="/reports/{{.Def.Name}}" class="flex flex-wrap items-center gap-2 px-4 py-3 border-y border-base-300 bg-base-200/40">
+    {{if .Def.HasPeriod}}
+    <label class="input input-sm"><span class="label">From</span>
+      <input type="date" id="report-from" name="from" value="{{.From}}" aria-label="From">
+    </label>
+    <label class="input input-sm"><span class="label">To</span>
+      <input type="date" id="report-to" name="to" value="{{.To}}" aria-label="To">
+    </label>
+    {{end}}
+    {{if .Groups}}
+    <label class="select select-sm w-full sm:w-auto"><span class="label">Group by</span>
+      <select id="report-group" name="group" aria-label="Group by">
+        {{range .Groups}}<option value="{{.Value}}"{{if .IsSelected}} selected{{end}}>{{.Label}}</option>
+        {{end}}
+      </select>
+    </label>
+    {{end}}
+    {{if .Def.HasCategory}}
+    <label class="input input-sm w-full sm:w-56"><span class="label">Category</span>
+      <input type="text" id="report-category" name="category" value="{{.Category}}" maxlength="200" placeholder="Category, matched exactly" title="The category is matched exactly, capitals included" aria-label="Category, matched exactly" autocomplete="off" class="grow">
+    </label>
+    {{end}}
+    {{if .Def.HasSearch}}
+    <label class="input input-sm w-full sm:w-64"><span class="label">Search</span>
+      <input type="search" id="report-search" name="search" value="{{.Search}}" maxlength="200" placeholder="SKU or name" aria-label="Search SKU or name" autocomplete="off" spellcheck="false" class="grow">
+    </label>
+    {{end}}
+    <button type="submit" class="btn btn-primary btn-sm">Show</button>
+  </form>
+  {{if .Presets}}
+  <nav class="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-base-300 text-sm" aria-label="Periods">
+    {{range .Presets}}<a href="{{.Href}}" class="link{{if .IsCurrent}} font-semibold{{else}} link-hover{{end}}"{{if .IsCurrent}} aria-current="true"{{end}}>{{.Label}}</a>
+    {{end}}
+  </nav>
+  {{end}}
+  <div id="table-report" class="scroll-mt-20">{{template "table-report" .}}</div>
+</div>
+{{end}}
+
+{{/* The settings, table and pager, also answered alone to htmx turning
+     pages. Parameters that cannot be read show as a message and no table. The
+     totals sit in the foot, so every page of the table shows them. */}}
+{{define "table-report"}}
+{{if .HasTable}}
+  <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+    <p class="text-base-content/70">{{range $i, $s := .Settings}}{{if $i}} &middot; {{end}}{{index $s 0}}: <span class="font-medium text-base-content">{{index $s 1}}</span>{{end}} &middot; Days are counted in {{.Zone}}</p>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{{.CSVHref}}" class="btn btn-sm">CSV</a>
+      <a href="{{.XLSXHref}}" class="btn btn-sm">Excel</a>
+      <a href="{{.PrintHref}}" class="btn btn-sm">Print</a>
+    </div>
+  </div>
+  {{if and .Empty .Rows}}<p class="px-4 pb-3 text-sm text-base-content/70">{{.Empty}}</p>{{end}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead class="bg-base-200/60 text-xs uppercase tracking-wide">
+      <tr>{{range .Columns}}<th{{if .IsRight}} class="text-right"{{end}}>{{.Label}}</th>{{end}}</tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr class="row-hover">{{$href := .Href}}{{range $i, $c := .Cells}}<td class="{{if $c.IsRight}}text-right tabular-nums{{end}}">{{if and (eq $i 0) $href}}<a href="{{$href}}" class="link link-primary">{{$c.Text}}</a>{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
+      {{else}}
+      <tr><td colspan="{{len .Columns}}" class="text-center text-base-content/60 py-12">{{.Empty}}</td></tr>
+      {{end}}
+    </tbody>
+    <tfoot class="font-semibold">
+      <tr>{{range $i, $c := .Totals}}<td{{if $c.IsRight}} class="text-right tabular-nums"{{end}}>{{if eq $i 0}}Total, all rows{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
+    </tfoot>
+  </table>
+  </div>
+  {{if .HasSalesNote}}<p class="px-4 py-2 text-xs text-base-content/70">Sales counts each sale once, so it can be less than the sum of the rows.</p>{{end}}
+{{template "pager" .Pager}}
+{{else}}
+  <div role="alert" class="alert alert-error alert-soft m-4">
+    <ul>{{range .Errors}}<li>{{.Param}}: {{.Detail}}.</li>{{end}}</ul>
+  </div>
+{{end}}
+{{end}}

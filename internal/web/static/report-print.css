@@ -1,0 +1,54 @@
+/* A report on paper, in black on white. The print page links this for
+   printing only: the buttons are hidden, the table fills the width of the
+   sheet with its words wrapping, its heading repeats on every sheet and a row
+   is never split between two. */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+.no-print {
+  display: none !important;
+}
+
+html,
+body {
+  background: #fff !important;
+  color: #000 !important;
+}
+
+.report-sheet {
+  max-width: none !important;
+  padding: 0 !important;
+}
+
+.report-sheet .report-scroll {
+  overflow: visible !important;
+}
+
+.report-sheet table {
+  width: 100% !important;
+  table-layout: auto;
+  font-size: 8pt;
+}
+
+.report-sheet thead {
+  display: table-header-group;
+}
+
+.report-sheet tfoot {
+  display: table-row-group;
+}
+
+.report-sheet tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.report-sheet th,
+.report-sheet td {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  padding: 2pt 3pt !important;
+  border-bottom: 1px solid #999;
+}

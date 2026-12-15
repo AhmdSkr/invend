@@ -1,0 +1,54 @@
+{{/* The report laid out for paper: no navbar, sidebar or footer, only the
+     report. report-print.css is linked for printing only; the Print button is
+     hidden until report-print.js shows it, as without script the browser's
+     own print command does the same. */}}
+{{define "page"}}<!doctype html>
+<html lang="en" data-theme="invend">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Invend</title>
+  <link rel="icon" href="{{asset "favicon.ico"}}" sizes="16x16 32x32 48x48">
+  <link rel="stylesheet" href="{{asset "app.css"}}">
+  <link rel="stylesheet" media="print" href="{{asset "report-print.css"}}">
+  <script src="{{asset "report-print.js"}}" defer></script>
+</head>
+<body class="bg-base-100 text-base-content">
+  <main class="report-sheet mx-auto max-w-5xl p-4">
+    <div class="no-print mb-4 flex flex-wrap items-center gap-2">
+      <a href="{{.BackHref}}" class="btn btn-sm">Back to the report</a>
+      <button type="button" id="report-print" class="btn btn-primary btn-sm" hidden>Print</button>
+    </div>
+    <h1 class="text-2xl font-bold">{{.Def.Title}}</h1>
+    <p class="text-sm">{{.Def.Blurb}}</p>
+    {{if .HasTable}}
+    <p class="my-3 text-sm">{{range $i, $s := .Settings}}{{if $i}} &middot; {{end}}{{index $s 0}}: <strong>{{index $s 1}}</strong>{{end}} &middot; Days are counted in {{.Zone}}</p>
+    {{if .Cut}}<p role="status" class="mb-3 text-sm font-semibold">Only the first {{.Cut}} of {{.RowCount}} rows are printed. Narrow the period or the filters to print the rest.</p>{{end}}
+    {{if and .Empty .Rows}}<p class="mb-3 text-sm">{{.Empty}}</p>{{end}}
+    <div class="report-scroll overflow-x-auto">
+    <table class="report-table table table-xs w-full">
+      <thead class="text-xs uppercase tracking-wide">
+        <tr>{{range .Columns}}<th class="whitespace-normal break-words{{if .IsRight}} text-right{{end}}">{{.Label}}</th>{{end}}</tr>
+      </thead>
+      <tbody>
+        {{range .Rows}}
+        <tr>{{range $i, $c := .Cells}}<td class="break-words{{if $c.IsRight}} text-right tabular-nums{{end}}">{{$c.Text}}</td>{{end}}</tr>
+        {{else}}
+        <tr><td colspan="{{len .Columns}}" class="text-center py-8">{{.Empty}}</td></tr>
+        {{end}}
+      </tbody>
+      <tfoot class="font-semibold">
+        <tr>{{range $i, $c := .Totals}}<td{{if $c.IsRight}} class="text-right tabular-nums"{{end}}>{{if eq $i 0}}Total, all rows{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
+      </tfoot>
+    </table>
+    </div>
+    {{if .HasSalesNote}}<p class="mt-2 text-xs">Sales counts each sale once, so it can be less than the sum of the rows.</p>{{end}}
+    {{else}}
+    <div role="alert" class="alert alert-error alert-soft my-4">
+      <ul>{{range .Errors}}<li>{{.Param}}: {{.Detail}}.</li>{{end}}</ul>
+    </div>
+    {{end}}
+  </main>
+</body>
+</html>
+{{end}}

@@ -182,6 +182,12 @@ func (s *site) renderError(w http.ResponseWriter, r *http.Request, status int, m
 	s.renderErrorPage(w, r, errorPage{viewer: viewerOf(r.Context()), Status: status, Message: message})
 }
 
+// renderErrorBack is renderError whose button leads to href, named label, in
+// place of home.
+func (s *site) renderErrorBack(w http.ResponseWriter, r *http.Request, status int, message, label, href string) {
+	s.renderErrorPage(w, r, errorPage{viewer: viewerOf(r.Context()), Status: status, Message: message, back: &action{Label: label, Href: href, IsPrimary: true}})
+}
+
 // renderErrorPage shows p with its status, as renderError does.
 func (s *site) renderErrorPage(w http.ResponseWriter, r *http.Request, p errorPage) {
 	if isHTMX(r) && r.Method == http.MethodGet {

@@ -3886,6 +3886,281 @@
           }
         }
       }
+    },
+    "/reports/{name}": {
+      "get": {
+        "operationId": "getReport",
+        "summary": "A report",
+        "description": "One of the reports `profit`, `sales-and-purchases`, `stock-movement`, `stock-value` and `losses`, from the corrected ledger. `from` and `to` are the first and last day of the period, both included, in `tz`; with neither the period is the last 30 days ending today, and `stock-value` has no period. `group`, `category` and `search` apply to the reports that have them and are ignored by the others. An unknown report gets 404. A parameter that can't be read gets 400, its `errors` naming each by a pointer such as `/from`. Without `format` the rows come in pages, ordered as the report orders them, with the settings and totals on every page; with `format` the whole report comes as a file, ignoring `limit` and `cursor`, or 422 when it holds more rows than a file does.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "profit",
+                "sales-and-purchases",
+                "stock-movement",
+                "stock-value",
+                "losses"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The first day, `YYYY-MM-DD`.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "The last day, `YYYY-MM-DD`. The period is at most 5 years.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "description": "An IANA time zone name, whose days the period is. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "default": "UTC"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "How the rows are grouped: `day`, `week`, `month`, `item` or `category` for `profit`, `day` or `item` for `sales-and-purchases` and `losses`, `item` or `category` for `stock-value`. The first listed is the default. `stock-movement` has none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Only the items of this category. Not for `profit`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Only the items whose name or SKU match, at most 200 characters. Only for `stock-movement`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "`csv` or `xlsx` to download the whole report as a file. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the report, or the file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/export/items": {
+      "get": {
+        "operationId": "exportItems",
+        "summary": "Every item as a file",
+        "description": "Every item, archived ones too, by ID, with its stock and the cost of it, as CSV unless `format` says `xlsx`. 422 when there are more items than a file holds.",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "`csv` or `xlsx`. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "default": "csv"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/export/lines": {
+      "get": {
+        "operationId": "exportLines",
+        "summary": "Every document line of a period as a file",
+        "description": "Every line of the purchases, returns, sales, refunds, wastes and stocktakes dated in the period, voided ones marked, as CSV unless `format` says `xlsx`. The period is read as a report's is: the last 30 days when `from` and `to` are left out, at most 5 years. 422 when there are more lines than a file holds.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The first day, `YYYY-MM-DD`.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "The last day, `YYYY-MM-DD`.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "description": "An IANA time zone name, whose days the period is. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "default": "UTC"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "`csv` or `xlsx`. Anything else gets 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "default": "csv"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7607,6 +7882,71 @@
             "type": "string",
             "description": "A decimal string in the stored currency, negative for a loss."
           }
+        }
+      },
+      "Report": {
+        "type": "object",
+        "required": [
+          "settings",
+          "totals",
+          "items"
+        ],
+        "properties": {
+          "settings": {
+            "type": "object",
+            "description": "What the report was run with.",
+            "required": [
+              "report"
+            ],
+            "properties": {
+              "report": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "description": "Absent for `stock-value`."
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "description": "Absent for `stock-value`."
+              },
+              "group": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "search": {
+                "type": "string"
+              }
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ReportRow"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportRow"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The path and query of the next page, absent on the last."
+          }
+        }
+      },
+      "ReportRow": {
+        "type": "object",
+        "description": "A row, or the totals, keyed by the report's columns, which differ by report and grouping. Money is a decimal string in the stored currency's decimals, a count or quantity a number, a percent a decimal string with one decimal, a day `YYYY-MM-DD`, a moment RFC 3339 in UTC, and anything absent, such as a total a column does not have, null.",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "integer",
+            "null"
+          ]
         }
       },
       "Dashboard": {

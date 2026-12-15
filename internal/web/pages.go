@@ -164,6 +164,8 @@ type errorPage struct {
 	// problems, for a status that means more than one thing, such as a gone
 	// key and a gone token.
 	custom *problem
+	// back, when set, is where the one button leads instead of home.
+	back *action
 }
 
 func (errorPage) templateName() string { return "error" }
@@ -249,6 +251,9 @@ type action struct {
 func (p errorPage) Actions() []action {
 	if p.Username == "" {
 		return []action{{Label: "Sign in", Href: "/sign-in", IsPrimary: true}}
+	}
+	if p.back != nil && p.Status != http.StatusGone {
+		return []action{*p.back}
 	}
 	if p.Status != http.StatusGone {
 		return []action{{Label: "Back to home", Href: "/", IsPrimary: true}}

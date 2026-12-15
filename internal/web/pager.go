@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // tablePageSize is how many rows a paged table shows at a time.
@@ -133,8 +134,25 @@ func pageURL(r *http.Request, table string, n int) string {
 	} else {
 		q.Set(pageParam(table), strconv.Itoa(n))
 	}
+	dropEmpty(q)
 	u := url.URL{Path: r.URL.Path, RawQuery: q.Encode()}
 	return u.String()
+}
+
+// dropEmpty removes the parameters that carry nothing, such as a filter field
+// sent empty, so a link built from a query does not repeat them.
+func dropEmpty(q url.Values) {
+	for k, vs := range q {
+		empty := true
+		for _, v := range vs {
+			if strings.TrimSpace(v) != "" {
+				empty = false
+			}
+		}
+		if empty {
+			delete(q, k)
+		}
+	}
 }
 
 // isHTMX reports whether r was sent by htmx rather than by the browser itself.

@@ -17,6 +17,7 @@ import (
 	"github.com/AhmdSkr/invend/internal/costing"
 	"github.com/AhmdSkr/invend/internal/currency"
 	"github.com/AhmdSkr/invend/internal/ledger"
+	"github.com/AhmdSkr/invend/internal/report"
 )
 
 // hostile is markup a user could put in a field. Every page renders it, so the
@@ -31,6 +32,18 @@ var samplePages = []struct {
 	page page
 	want []string
 }{
+	{name: "reports", page: reportsPage{
+		viewer: viewer{Username: "clerk"}, Defs: report.Defs(), From: "2026-02-01", To: "2026-03-01",
+	}, want: []string{`href="/reports/profit"`, `action="/reports/download/lines.csv"`, `value="2026-02-01"`, "Reports · Invend"}},
+	{name: "report", page: sampleReport(nil), want: []string{
+		"&#34;&gt;&lt;script&gt;", `<tfoot`, `href="/items/3"`, `href="/reports/profit.csv"`, `href="/reports/profit/print"`, "Profit · Invend",
+	}},
+	{name: "report with a bad date", page: sampleReport([]report.FieldError{{Param: "from", Detail: hostile}}), want: []string{
+		`role="alert"`, "from: &#34;&gt;&lt;script&gt;",
+	}},
+	{name: "report print", page: reportPrintPage{sampleReport(nil)}, want: []string{
+		`id="report-print"`, `<tfoot`, "&#34;&gt;&lt;script&gt;", "Profit · Invend",
+	}},
 	{name: "sign-in", page: signInPage{}, want: []string{`action="/sign-in"`, `name="username"`, `name="key"`, "<title>Sign in · Invend</title>"}},
 	{name: "sign-in after a failure", page: signInPage{Username: hostile, Error: hostile}, want: []string{`role="alert"`, "&lt;script&gt;"}},
 	{name: "setup", page: setupPage{Error: hostile, Currency: "EUR"}, want: []string{
@@ -1088,6 +1101,25 @@ func renderPage(t *testing.T, p page) *httptest.ResponseRecorder {
 	return rec
 }
 
+// sampleReport is a report page with one row, or with errors in place of its
+// table.
+func sampleReport(errs []report.FieldError) reportPage {
+	def, _ := report.Lookup("profit")
+	p := reportPage{
+		viewer: viewer{Username: "clerk"}, Def: def, From: hostile, To: "2026-03-01", Errors: errs,
+		CSVHref: "/reports/profit.csv", XLSXHref: "/reports/profit.xlsx", PrintHref: "/reports/profit/print", BackHref: "/reports/profit",
+		Groups: []groupChoice{{Value: "day", Label: "Day", IsSelected: true}},
+	}
+	if errs == nil {
+		p.Settings = [][2]string{{"Report", "Profit"}}
+		p.Columns = []reportColumn{{Label: "Item"}, {Label: "Sales", IsRight: true}}
+		p.Rows = []reportRow{{Cells: []reportCell{{Text: hostile}, {Text: "1", IsRight: true}}, Href: "/items/3"}}
+		p.Totals = []reportCell{{Text: "–"}, {Text: "1", IsRight: true}}
+		p.Pager = pager{Table: "report", Page: 1, Last: 1, Total: 1, From: 1, To: 1}
+	}
+	return p
+}
+
 func TestEveryTemplateHasASample(t *testing.T) {
 	t.Parallel()
 	sampled := map[string]bool{}
@@ -1140,6 +1172,9 @@ var pageScripts = map[string][]string{
 	"refund-form":          {"htmx.min.js"},
 	"purchase-return":      {"htmx.min.js", "local-time.js", "receipt-print.js", "dialog-commands.js"},
 	"purchase-return-form": {"htmx.min.js"},
+	"reports":              {"htmx.min.js"},
+	"report":               {"htmx.min.js"},
+	"report-print":         {"report-print.js"},
 	"item-history":         {"htmx.min.js", "local-time.js", "feed.js"},
 	"item-version":         {"htmx.min.js", "local-time.js", "feed.js"},
 	"document-history":     {"htmx.min.js", "local-time.js", "feed.js"},
@@ -1497,6 +1532,7 @@ var dotGridSamples = map[string]bool{
 	"items": true, "items, none yet, no currency": true, "audit": true, "audit filtered to nothing": true,
 	"purchases": true, "purchases, none yet": true, "sales": true, "sales, none yet": true, "waste": true, "waste, none yet": true,
 	"stocktakes": true, "stocktakes, none yet": true,
+	"reports": true, "report": true, "report with a bad date": true,
 }
 
 // A page opts into the dot grid by holding it, and the stylesheet then hides
