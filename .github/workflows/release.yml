@@ -1,0 +1,160 @@
+name: Release
+
+# A pushed tag v* publishes a release: the same checks as CI, then the image
+# and the binaries. Nothing here runs on a branch.
+on:
+  push:
+    tags: ["v*"]
+
+# Each job asks for what it needs on top of this.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    # Well above a normal run, so only a hang reaches it.
+    timeout-minutes: 30
+    steps:
+      # Actions are pinned to commits because a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The check compares with the previous commit to see if tooling changed.
+          fetch-depth: 2
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Cache the CSS toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .css-tools
+          key: css-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/tools/css/fetch.go') }}
+
+      - name: Check
+        run: sh scripts/check.sh
+
+      - name: Stylesheet up to date
+        run: go run ./internal/tools/css check
+
+      - name: Shellcheck
+        run: sh scripts/lint.sh
+
+      - name: Race detector
+        run: go test -race -count=1 -gcflags=modernc.org/...=-race=false $(go list ./... | grep -v /internal/tools/)
+
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+      - name: Image boots, answers on a published port and can write to its volume
+        run: go run ./internal/tools/imagecheck
+
+  image:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Builds the arm64 image on the amd64 runner.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The tag goes through the environment, not into the script text. The
+      # version tag drops the leading v. A tag with a hyphen, such as
+      # v1.0.0-rc.1, is a pre-release and does not move latest.
+      - name: Name the image tags
+        id: tags
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          tags="ghcr.io/ahmdskr/invend:${TAG#v}"
+          case "$TAG" in
+          *-*) ;;
+          *) tags="$tags,ghcr.io/ahmdskr/invend:latest" ;;
+          esac
+          echo "list=$tags" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ github.ref_name }}
+          tags: ${{ steps.tags.outputs.list }}
+          push: true
+
+  release:
+    needs: [check, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # Static binaries: cgo is off, as in the image. Each archive holds the
+      # binary and the licence.
+      - name: Build the binaries
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
+            os=${target%/*}
+            arch=${target#*/}
+            name="invend_${TAG}_${os}_${arch}"
+            bin=invend
+            [ "$os" = windows ] && bin=invend.exe
+            mkdir -p "dist/$name"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags="-s -w -X main.buildVersion=$TAG" -o "dist/$name/$bin" ./cmd/invend
+            cp LICENSE "dist/$name/"
+            if [ "$os" = windows ]; then
+              (cd dist && zip -qr "$name.zip" "$name")
+            else
+              tar -C dist -czf "dist/$name.tar.gz" "$name"
+            fi
+            rm -r "dist/$name"
+          done
+          (cd dist && sha256sum ./* > SHA256SUMS)
+
+      # The release notes are this version's section of CHANGELOG.md. A tag
+      # without one stops here, before anything is published.
+      - name: Take the notes from the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v v="${TAG#v}" '
+            /^## \[/ { found = index($0, "## [" v "]") == 1; next }
+            found
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for ${TAG#v}" >&2
+            exit 1
+          fi
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=""
+          case "$TAG" in
+          *-*) flags="--prerelease" ;;
+          esac
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file notes.md $flags
