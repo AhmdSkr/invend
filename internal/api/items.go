@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -48,7 +49,7 @@ type newItemRequest struct {
 	Category          string   `json:"category"`
 	Tags              []string `json:"tags"`
 	SellingPrice      *string  `json:"selling_price"`
-	LowStockThreshold *int64   `json:"low_stock_threshold"`
+	LowStockThreshold *whole   `json:"low_stock_threshold"`
 }
 
 // patchItemRequest is the body that changes an item: each field is kept
@@ -77,11 +78,38 @@ func (ch *change[T]) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	var v T
-	if err := json.Unmarshal(b, &v); err != nil {
+	var err error
+	if n, ok := any(&v).(*int64); ok {
+		err = (*whole)(n).UnmarshalJSON(b)
+	} else {
+		err = json.Unmarshal(b, &v)
+	}
+	if err != nil {
 		return fmt.Errorf("decode field: %w", err)
 	}
 	ch.c = catalog.Set(v)
 	return nil
+}
+
+// whole is a whole number a body gave. An integer too large for int64 is not
+// a wrong type: it decodes to the nearest int64, which the store refuses as
+// out of range like any other value past its limits.
+type whole int64
+
+func (w *whole) UnmarshalJSON(b []byte) error {
+	var n int64
+	err := json.Unmarshal(b, &n)
+	if te, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && te.Value != "" {
+		digits := strings.TrimPrefix(string(b), "-")
+		if digits != "" && strings.Trim(digits, "0123456789") == "" {
+			n, err = math.MaxInt64, nil
+			if b[0] == '-' {
+				n = math.MinInt64
+			}
+		}
+	}
+	*w = whole(n)
+	return err
 }
 
 type currencyBody struct {
@@ -169,7 +197,7 @@ func (a *api) createItem(w http.ResponseWriter, r *http.Request) error {
 		Category:          in.Category,
 		Tags:              in.Tags,
 		SellingPrice:      in.SellingPrice,
-		LowStockThreshold: in.LowStockThreshold,
+		LowStockThreshold: (*int64)(in.LowStockThreshold),
 	})
 	if err != nil {
 		return itemProblem(err)

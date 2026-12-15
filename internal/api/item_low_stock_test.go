@@ -84,7 +84,7 @@ func TestItemWritesRefuseABadLowStockThreshold(t *testing.T) {
 	secret, _ := f.token(f.root(), auth.ScopeReadWrite)
 	it := f.item(catalog.NewItem{SKU: "A-1", Name: "Apple"})
 
-	for _, value := range []string{"-1", "1000000001"} {
+	for _, value := range []string{"-1", "1000000001", "99999999999999999999", "-99999999999999999999", "9223372036854775808", "10000000000"} {
 		t.Run("out of range "+value, func(t *testing.T) {
 			create := `{"sku":"B-2","name":"Banana","unit":"pcs","low_stock_threshold":` + value + `}`
 			patch := `{"low_stock_threshold":` + value + `}`
