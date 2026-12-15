@@ -1,8 +1,76 @@
 # Invend
 
-A small inventory server. So far it has the root account and nothing else: first-run setup, sign-in with a key, and sessions the account can see and end. There is no inventory yet.
+Invend is a small-shop inventory and sales app. It runs as one server with one SQLite file, and you use it in a browser.
 
-## Run
+- Items, with photos, a low-stock threshold and a version history
+- Purchases, sales, refunds, purchase returns, waste and stocktakes, each of which can be edited, voided and restored, with its history kept
+- A home page with low stock and recent figures, and charts for each item
+- Reports of profit, sales and purchases, stock movement, stock value and losses, downloadable as CSV or XLSX, plus a print view
+- Several users, each with their own key, managed by the root account
+- An audit log, and a REST API with API tokens
+
+## Quick start
+
+Invend is published as a Docker image, `ghcr.io/ahmdskr/invend`:
+
+```sh
+docker run -d --name invend --restart unless-stopped -p 127.0.0.1:8080:8080 -v invend-data:/data ghcr.io/ahmdskr/invend
+docker logs invend
+```
+
+It listens on `127.0.0.1:8080` only. Open <http://127.0.0.1:8080>. To reach it from other machines, put a reverse proxy or tunnel in front of it, and set `INVEND_TRUSTED_PROXIES` as described under [Configure](#configure).
+
+To update, pull the new image and start the container again on the same volume:
+
+```sh
+docker pull ghcr.io/ahmdskr/invend
+docker stop invend && docker rm invend
+docker run -d --name invend --restart unless-stopped -p 127.0.0.1:8080:8080 -v invend-data:/data ghcr.io/ahmdskr/invend
+```
+
+Back up first (see below). The server migrates the database when it starts.
+
+## First run
+
+1. With no root account yet, the log shows a setup code. Run `docker logs invend` to see it.
+2. Open `/setup` in a browser and enter the code to create the root account.
+3. The page shows root's key once. Copy it somewhere safe: you sign in with it.
+
+If you lose root's key, run `docker exec invend /invend reset-key`. It prints a new key and ends root's sessions.
+
+## Your data
+
+All data is one SQLite file, `/data/invend.db` in the container, on the `invend-data` volume (`data` in the compose file). Keep the volume when you update or remove the container.
+
+## Back up and restore
+
+Back up while the server runs. The command refuses to overwrite a file and checks the copy before it finishes:
+
+```sh
+docker exec invend /invend backup /data/invend-2026-11-11.db
+docker cp invend:/data/invend-2026-11-11.db .
+```
+
+A backup left on the server's disk is lost with that disk. Copy every backup off the machine.
+
+Restore needs the server stopped. The steps for Compose and systemd are under [Restore](#restore) below; they use the compose file in this repository.
+
+## REST API
+
+The API is under `/api/v1` and answers in JSON. A signed-in user makes a token on the account page, as read-only or read-write, and sends it as `Authorization: Bearer <token>`. The API's own description is public:
+
+```sh
+curl http://127.0.0.1:8080/api/v1/openapi.json
+curl -H "Authorization: Bearer <token>" http://127.0.0.1:8080/api/v1/items
+```
+
+## Licence
+
+AGPL-3.0-only. See [LICENSE](LICENSE).
+
+## Developing
+
+### Run
 
 ```sh
 go run ./cmd/invend
@@ -19,9 +87,10 @@ Commands:
 | `invend version` | Prints the build's version |
 | `invend backup <file>` / `invend restore <file>` | See [Storage](#storage) |
 | `invend reset-key` | Gives root a new key, ends every root session and prints only the key. Safe while the server runs |
+| `invend check-ledger` | Prints everything stored differently from what the documents give, then a summary. Exits 1 if there was anything. Only reads, so it can run beside a server |
 | `invend healthcheck` | Asks `/health` on the configured host and port, through loopback if the host is an unspecified address such as `0.0.0.0`. Exits 0 if healthy and 1 if not |
 
-## Configure
+### Configure
 
 Everything is optional and set through the environment. A bad value stops startup with an error naming the variable.
 
@@ -33,7 +102,7 @@ Everything is optional and set through the environment. A bad value stops startu
 | `INVEND_DB_PATH` | `invend.db` | SQLite database file. The container image sets `/data/invend.db` |
 | `INVEND_TRUSTED_PROXIES` | none | Comma-separated proxy addresses or CIDR ranges whose `X-Forwarded-For` names the client, for sign-in throttling. A tunnel on the same host means `127.0.0.1` |
 
-## Build
+### Build
 
 Needs Go 1.27.3, which the `go` command downloads on first use.
 
@@ -42,7 +111,7 @@ go build -o dist/invend ./cmd/invend
 go test ./...
 ```
 
-## Checks
+### Checks
 
 Logic lives in Go under `internal/tools`, which never ships in the binary. `scripts/` holds plain command sequences, run with `sh`. Tooling tests run only when `internal/tools` changed. The `Makefile` is a thin entry point to both.
 
@@ -66,7 +135,7 @@ CI runs on every push to `main`: `check.sh`, the stylesheet check, shellcheck, t
 
 Windows can't deliver SIGTERM, so there the smoke test kills the server and skips the clean stop. `race.sh` runs that part locally, on Linux.
 
-## Run with Compose
+### Run with Compose
 
 ```sh
 VERSION=$(git rev-parse --short HEAD) docker compose -f deploy/compose.yaml up -d --build
@@ -76,7 +145,7 @@ docker compose -f deploy/compose.yaml stop
 
 It listens on `127.0.0.1:8080` only and keeps its data in a named volume on `/data`.
 
-## Run with systemd
+### Run with systemd
 
 On the server, as root, with a Linux binary in `dist/invend`: `make build` on the server makes it, and `make check` leaves one per architecture in `dist/linux-<arch>/`.
 
@@ -91,7 +160,7 @@ journalctl -u invend
 
 systemd creates `/var/lib/invend`, owned by `invend`, on first start. The log shows the first-run setup code. The unit drops every capability and limits system calls to those an ordinary service makes; `systemd-analyze security invend` lists what it allows.
 
-## Storage
+### Storage
 
 The database is one SQLite file:
 
@@ -101,7 +170,7 @@ The database is one SQLite file:
 | Container | `/data/invend.db`, on the `data` volume |
 | systemd (`deploy/invend.service`) | `/var/lib/invend/invend.db` |
 
-### Back up
+#### Back up
 
 `invend backup <file>` copies the database while the server runs. It refuses to overwrite a file and checks the copy before finishing.
 
@@ -144,7 +213,7 @@ WantedBy=timers.target
 
 Enable it with `systemctl enable --now invend-backup.timer`. Nothing deletes old backups.
 
-### Restore
+#### Restore
 
 Restore refuses while anything has the database open, so stop the server first. A backup from an older version migrates when the server next starts. The database being replaced is kept beside it as `<db>.before-restore-<UTC time>`.
 
@@ -166,7 +235,3 @@ docker compose -f deploy/compose.yaml start invend
 ```
 
 `--archive` gives the copy to the image's user, uid 65532. Without it the copy belongs to root, and a backup is readable only by its owner, so restore can't open it.
-
-## Licence
-
-AGPL-3.0-only. See [LICENSE](LICENSE).
