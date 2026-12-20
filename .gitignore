@@ -31,6 +31,10 @@ coverage.*
 # CSS toolchain, fetched locally
 /.css-tools/
 
+# Local worktrees and tool settings
+/wt/
+/.claude/
+
 # Editors
 .vscode/
 .idea/
