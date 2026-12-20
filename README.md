@@ -11,10 +11,10 @@ Invend is a small-shop inventory and sales app. It runs as one server with one S
 
 ## Quick start
 
-Invend is published as a Docker image, `ghcr.io/ahmdskr/invend`:
+Invend is published on Docker Hub as `ahmdskr/invend`, for linux/amd64:
 
 ```sh
-docker run -d --name invend --restart unless-stopped -p 127.0.0.1:8080:8080 -v invend-data:/data ghcr.io/ahmdskr/invend
+docker run -d --name invend --restart unless-stopped -p 127.0.0.1:8080:8080 -v invend-data:/data ahmdskr/invend
 docker logs invend
 ```
 
@@ -23,9 +23,9 @@ It listens on `127.0.0.1:8080` only. Open <http://127.0.0.1:8080>. To reach it f
 To update, pull the new image and start the container again on the same volume:
 
 ```sh
-docker pull ghcr.io/ahmdskr/invend
+docker pull ahmdskr/invend
 docker stop invend && docker rm invend
-docker run -d --name invend --restart unless-stopped -p 127.0.0.1:8080:8080 -v invend-data:/data ghcr.io/ahmdskr/invend
+docker run -d --name invend --restart unless-stopped -p 127.0.0.1:8080:8080 -v invend-data:/data ahmdskr/invend
 ```
 
 Back up first (see below). The server migrates the database when it starts.
