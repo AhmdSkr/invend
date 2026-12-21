@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a change or an addition
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you need to do
+      description: The task you cannot do now, or do badly.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+      description: How you imagine it working. Other ways you thought of are welcome.
+  - type: textarea
+    id: shop
+    attributes:
+      label: Your shop
+      description: Anything about how you use Invend that helps explain the request.
