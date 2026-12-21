@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +44,11 @@ func runCart(t *testing.T, jobs []cartJob) []json.RawMessage {
 	return runScript(t, "cart.js", jobs)
 }
 
+// jsonMu serialises the JSON calls of runScript. The tests that call it run in
+// parallel, and the first use of a type by two of them at once races inside the
+// standard library's reflection cache under the race detector.
+var jsonMu sync.Mutex
+
 // runScript runs the jobs on the static script name under node and returns each
 // job's JSON answer. The test is skipped where node is not installed.
 func runScript(t *testing.T, name string, jobs []cartJob) []json.RawMessage {
@@ -59,7 +65,9 @@ func runScript(t *testing.T, name string, jobs []cartJob) []json.RawMessage {
 	if err != nil {
 		t.Fatal(err)
 	}
+	jsonMu.Lock()
 	input, err := json.Marshal(jobs)
+	jsonMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +84,10 @@ func runScript(t *testing.T, name string, jobs []cartJob) []json.RawMessage {
 		t.Fatalf("node failed: %v", err)
 	}
 	var answers []json.RawMessage
-	if err := json.Unmarshal(out, &answers); err != nil || len(answers) != len(jobs) {
+	jsonMu.Lock()
+	err = json.Unmarshal(out, &answers)
+	jsonMu.Unlock()
+	if err != nil || len(answers) != len(jobs) {
 		t.Fatalf("node gave %d answers (%v), want %d: %s", len(answers), err, len(jobs), out)
 	}
 	return answers
