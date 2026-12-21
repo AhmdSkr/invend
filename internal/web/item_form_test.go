@@ -172,6 +172,22 @@ func TestTheNewItemFormStartsWithPcs(t *testing.T) {
 	}
 }
 
+func TestTheSKUBoxOffersARandomSKUAndAScan(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	_, root := s.setUp(t)
+	item := s.addItem(t, catalog.NewItem{SKU: "LMP", Name: "Desk lamp", Unit: "box"})
+
+	for name, path := range map[string]string{"new": newItemPath, "edit": itemPath(item.ID) + "/edit"} {
+		form := s.do(t, http.MethodGet, path, nil, root).Body.String()
+		for _, want := range []string{"data-sku-generate", "data-sku-scan", `id="scan-dialog"`} {
+			if !strings.Contains(form, want) {
+				t.Errorf("the %s item form is missing %q", name, want)
+			}
+		}
+	}
+}
+
 func TestANewItemWithoutAUnitIsRefused(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
