@@ -57,7 +57,7 @@ It builds the image from the clone, listens on `127.0.0.1:8080` only, and keeps 
 
 ## systemd
 
-On the server, as root, with a Linux binary in `dist/invend`. `make build` on the server makes it.
+On the server, as root, with a Linux binary in `dist/invend`. `make build` on the server makes it, and `make check` leaves one per architecture in `dist/linux-<arch>/`.
 
 ```sh
 useradd --system --home /var/lib/invend --shell /usr/sbin/nologin invend
@@ -68,7 +68,7 @@ systemctl enable --now invend
 journalctl -u invend
 ```
 
-systemd creates `/var/lib/invend`, owned by `invend`, on first start. The log shows the first-run setup code.
+systemd creates `/var/lib/invend`, owned by `invend`, on first start. The log shows the first-run setup code. The unit drops every capability and limits system calls to those an ordinary service makes; `systemd-analyze security invend` lists what it allows.
 
 ## Put a reverse proxy in front
 
@@ -94,7 +94,37 @@ docker compose -f deploy/compose.yaml cp invend:/data/invend-2026-11-11.db .
 
 A backup left on the server's disk is lost with that disk. Copy every backup off the machine. Nothing deletes old backups.
 
-For a daily backup under systemd, the repository's README gives a ready `invend-backup.service` and `invend-backup.timer` pair.
+A daily backup under systemd, in `/etc/systemd/system/invend-backup.service`:
+
+```ini
+[Unit]
+Description=Back up the Invend database
+
+[Service]
+Type=oneshot
+User=invend
+Group=invend
+UMask=0077
+StateDirectory=invend/backups
+Environment=INVEND_DB_PATH=/var/lib/invend/invend.db
+ExecStart=/bin/sh -c 'exec /usr/local/bin/invend backup /var/lib/invend/backups/invend-$$(date -u +%%Y-%%m-%%dT%%H%%M%%SZ).db'
+```
+
+and `/etc/systemd/system/invend-backup.timer`:
+
+```ini
+[Unit]
+Description=Back up the Invend database daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable it with `systemctl enable --now invend-backup.timer`. Nothing deletes old backups.
 
 ## Restore
 
