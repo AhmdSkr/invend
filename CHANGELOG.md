@@ -11,7 +11,7 @@ The first release.
 - **Items.** Items with tags, a photo, a listed price and a low-stock threshold. Items are archived, never deleted. The list can be searched and filtered, including by low stock. Photos chosen on a phone are shrunk in the browser before upload.
 - **Purchases and sales.** Record purchases with a cart that searches by name or scans with the camera, and record sales. Stock, stock value and average cost follow every document. Receipts print at the width of thermal paper.
 - **Refunds, purchase returns, waste and stocktakes.** Each is a costed document of its own.
-- **Edit, void and restore.** Every document can be edited, voided and restored, and later sales are re-costed. Each document and item keeps a history of its versions.
+- **Edit, void and restore.** Documents can be edited and voided, and later sales are re-costed. Purchases, sales, waste and stocktakes can be restored; a refund or purchase return comes back only with the sale or purchase it was voided with. Each document and item keeps a history of its versions.
 - **Home page.** Items that are low on stock, figures for today and the last 7 and 30 days, a chart, and the latest documents.
 - **Item charts.** Stock quantity, stock value, and price and cost over time.
 - **Reports.** Profit, sales and purchases, stock movement, stock value, and losses, each with a period and a category filter, a print view, and download as CSV or XLSX. Items and document lines can be exported in full.
