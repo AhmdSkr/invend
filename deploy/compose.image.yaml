@@ -1,0 +1,52 @@
+# Runs the published Invend image. This is the base; add-on files extend it:
+#
+#   compose.watchtower.yaml    updates Invend when a new release appears
+#   compose.cloudflared.yaml   on-demand public tunnel, no account needed
+#   compose.ngrok.yaml         on-demand public tunnel, needs an ngrok account
+#
+# Start the base alone, in this folder:
+#
+#   docker compose -f compose.image.yaml up -d
+#
+# Add what you want with more -f flags, for example:
+#
+#   docker compose -f compose.image.yaml -f compose.watchtower.yaml up -d
+#
+# To skip typing the -f flags, copy .env.sample to .env and set COMPOSE_FILE there.
+# (compose.yaml is the separate file for building from source.)
+#
+# Replacing a container started with "docker run": remove it first with
+# "docker rm -f invend". The data stays in the invend-data volume.
+#
+# The server migrates the database when it starts, so back up regularly:
+#
+#   docker exec invend /invend backup /data/invend-YYYY-MM-DD.db
+#   docker cp invend:/data/invend-YYYY-MM-DD.db .
+name: invend
+
+services:
+  invend:
+    image: ahmdskr/invend:latest
+    container_name: invend
+    # Loopback only: the app serves plain HTTP.
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  data:
+    name: invend-data

@@ -1,0 +1,21 @@
+# Add-on for compose.image.yaml: checks Docker Hub every 30 minutes and
+# recreates only the invend container when a new image appears.
+#
+#   docker compose -f compose.image.yaml -f compose.watchtower.yaml up -d
+#
+# It makes no backup, and the server migrates the database on start, so back up
+# first (see compose.image.yaml). The Docker socket gives this container full
+# control of Docker. It targets the container named "invend", so use it with
+# compose.image.yaml, not compose.yaml.
+services:
+  watchtower:
+    image: nickfedor/watchtower:1.25.1
+    command: --interval 1800 --cleanup invend
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

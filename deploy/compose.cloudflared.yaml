@@ -1,0 +1,30 @@
+# Add-on: public tunnel through Cloudflare, no account needed, on demand.
+# Works with compose.image.yaml or compose.yaml.
+#
+# The "tunnel" profile keeps a plain "up -d" from creating it. Create and start
+# it with:
+#
+#   docker compose -f compose.image.yaml -f compose.cloudflared.yaml --profile tunnel up -d tunnel
+#
+# After that it also appears in Docker Desktop, where Start and Stop open and
+# close it. With no restart policy it stays stopped after Docker restarts. The
+# address (https://....trycloudflare.com) is printed in its logs and changes
+# every time it starts. For a fixed address, replace the command with
+# "tunnel --no-autoupdate run --token <TOKEN>" from a Cloudflare account's
+# named tunnel.
+services:
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: invend-tunnel
+    command: tunnel --no-autoupdate --url http://invend:8080
+    depends_on: [invend]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    profiles: [tunnel]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

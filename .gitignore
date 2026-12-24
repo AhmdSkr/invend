@@ -21,7 +21,7 @@ coverage.*
 # Secrets and local configuration
 .env
 .env.*
-!.env.example
+!.env.sample
 *.pem
 *.key
 

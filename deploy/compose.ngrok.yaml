@@ -1,0 +1,28 @@
+# Add-on: public tunnel through ngrok, on demand. Works with compose.image.yaml
+# or compose.yaml.
+#
+# Needs a free ngrok account: copy .env.sample to .env (same folder) and put
+# your authtoken in it. Never commit .env. Create and start it with:
+#
+#   docker compose -f compose.image.yaml -f compose.ngrok.yaml --profile ngrok up -d ngrok
+#
+# After that it also appears in Docker Desktop, where Start and Stop open and
+# close it. The address is printed in its logs. For the account's free domain,
+# add "--url=<your-domain>" after "http" in the command.
+services:
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: invend-ngrok
+    command: http invend:8080
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on: [invend]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    profiles: [ngrok]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
