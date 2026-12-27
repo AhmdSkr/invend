@@ -1,10 +1,29 @@
 name: CI
 
-# main only: development branches are never pushed. They are checked locally by
-# internal/tools/checkcommits.
+# Pushes to main and pull requests into it, such as the dependency bumps that
+# Dependabot opens. Development branches are never pushed: they are checked
+# locally by internal/tools/checkcommits. A change to documents alone does not
+# run it, and a newer push to the same branch or pull request cancels the run
+# still going for the older one.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "LICENSE"
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "LICENSE"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
