@@ -31,6 +31,7 @@ const healthCheckTimeout = 2 * time.Second
 var (
 	siteStatic = must(loadStatic(must(fs.Sub(embeddedStatic, "static"))))
 	sitePages  = must(newRenderer(embeddedTemplates, siteStatic))
+	_          = warmReflect()
 )
 
 func must[T any](v T, err error) T {
