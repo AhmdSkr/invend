@@ -2,7 +2,7 @@ module github.com/AhmdSkr/invend
 
 go 1.27
 
-toolchain go1.27.3
+toolchain go1.27.5
 
 require (
 	modernc.org/sqlite v1.61.1
