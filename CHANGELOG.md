@@ -2,7 +2,15 @@
 
 All notable changes to Invend are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - 2026-12-21
+## [Unreleased]
+
+Shipped in 0.1.0 but left out of its notes:
+
+### Added
+
+- **SKU tools.** The item form can make a random SKU or scan a barcode with the camera.
+
+## [0.1.0] - 2026-12-27
 
 The first release.
 

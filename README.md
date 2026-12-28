@@ -6,6 +6,12 @@
   <strong>Know what is on the shelf, what it cost, and what it earned.</strong>
 </p>
 
+<p align="center">
+  <a href="https://github.com/AhmdSkr/invend/actions/workflows/ci.yml"><img src="https://github.com/AhmdSkr/invend/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/AhmdSkr/invend/releases/latest"><img src="https://img.shields.io/github/v/release/AhmdSkr/invend" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/AhmdSkr/invend" alt="License"></a>
+</p>
+
 Invend is inventory and sales software for a small shop. Record what you buy and what you sell, and it keeps count of your stock, its value and your profit. It runs on your own machine as one server with one data file, and you use it in a browser, on a desktop or a phone.
 
 <p align="center">
