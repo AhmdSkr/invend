@@ -28,15 +28,19 @@ echo "== go test -race"
 # those libraries goes unreported.
 # -timeout 60m leaves room beyond Go\'s default 10 minutes: under the detector a
 # busy or slow machine runs the tests several times slower than a quiet one.
+# -buildvcs=false because in CI the checkout belongs to another user than the
+# container's, so git refuses to read it and the build fails; tests need no stamp.
+# The packages are listed first so that a failed listing stops the run.
 # shellcheck disable=SC2016 # expanded inside the container
 docker run --rm --init --pull missing \
 	--env TINI_KILL_PROCESS_GROUP=1 \
 	--env CGO_ENABLED=1 \
+	--env GOFLAGS=-buildvcs=false \
 	--volume .:/src:ro \
 	--volume invend-go-mod:/go/pkg/mod \
 	--volume invend-go-build:/root/.cache/go-build \
 	--tmpfs /testtmp:exec --env TMPDIR=/testtmp --env GOTMPDIR=/tmp \
 	--workdir /src \
-	golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a sh -c 'go test -json -race -count=1 -timeout 60m -gcflags=modernc.org/...=-race=false $(go list ./... | grep -v /internal/tools/)'
+	golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a sh -c 'packages=$(go list ./... | grep -v /internal/tools/) || exit 1; go test -json -race -count=1 -timeout 60m -gcflags=modernc.org/...=-race=false $packages'
 
 echo "== race check passed"
