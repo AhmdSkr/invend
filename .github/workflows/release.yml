@@ -33,7 +33,7 @@ jobs:
           key: css-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/tools/css/fetch.go') }}
 
       - name: Check
-        run: sh scripts/check.sh
+        run: sh scripts/check.sh core
 
       - name: Stylesheet up to date
         run: go run ./internal/tools/css check

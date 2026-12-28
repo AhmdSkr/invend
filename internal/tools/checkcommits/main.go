@@ -136,7 +136,8 @@ func listCommits(ctx context.Context, root, revisions string) ([]commit, error) 
 }
 
 // checkCommit runs the check the commit itself carries, because that is what
-// passing meant when it was made.
+// passing meant when it was made. Only its core step: the others are too slow to
+// repeat for every commit. A check.sh from before the steps ignores the argument.
 func checkCommit(ctx context.Context, worktree, sha string, out io.Writer) error {
 	if err := runner.Run(ctx, out, worktree, "git", "checkout", "--quiet", "--force", "--detach", sha); err != nil {
 		return err
@@ -147,7 +148,7 @@ func checkCommit(ctx context.Context, worktree, sha string, out io.Writer) error
 	}
 
 	if _, err := os.Stat(filepath.Join(worktree, "scripts", "check.sh")); err == nil {
-		return runner.Run(ctx, out, worktree, "sh", "scripts/check.sh")
+		return runner.Run(ctx, out, worktree, "sh", "scripts/check.sh", "core")
 	}
 	fmt.Fprintln(out, "no scripts/check.sh here, running build, vet and test")
 	for _, args := range [][]string{{"build", "./..."}, {"vet", "./..."}, {"test", "-count=1", "./..."}} {

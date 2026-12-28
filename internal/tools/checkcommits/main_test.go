@@ -59,7 +59,7 @@ func commitFiles(t *testing.T, repo, subject string, files map[string]string) st
 }
 
 // recordingCheck is a check.sh that notes each run in the file $RECORD names.
-const recordingCheck = "echo \"$(git rev-parse HEAD)\" >> \"$RECORD\"\n"
+const recordingCheck = "[ \"$1\" = core ] || exit 1\necho \"$(git rev-parse HEAD)\" >> \"$RECORD\"\n"
 
 // recordRuns points recordingCheck at a new file, returning a function that
 // reads the commits checked so far.

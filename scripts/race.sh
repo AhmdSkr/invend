@@ -37,6 +37,6 @@ docker run --rm --init --pull missing \
 	--volume invend-go-build:/root/.cache/go-build \
 	--tmpfs /testtmp:exec --env TMPDIR=/testtmp --env GOTMPDIR=/tmp \
 	--workdir /src \
-	golang:1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e sh -c 'go test -json -race -count=1 -timeout 60m -gcflags=modernc.org/...=-race=false $(go list ./... | grep -v /internal/tools/)'
+	golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a sh -c 'go test -json -race -count=1 -timeout 60m -gcflags=modernc.org/...=-race=false $(go list ./... | grep -v /internal/tools/)'
 
 echo "== race check passed"

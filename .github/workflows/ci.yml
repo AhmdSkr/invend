@@ -29,10 +29,18 @@ permissions:
   contents: read
 
 jobs:
+  # One job per step of scripts/check.sh, so they run side by side and CI runs
+  # what a development machine runs.
   check:
+    name: ${{ matrix.step }}
     runs-on: ubuntu-24.04
-    # Well above a normal run, so only a hang reaches it.
-    timeout-minutes: 30
+    # Well above a normal run, so only a hang reaches it. The race step's is
+    # above the limit race.sh gives go test, so that limit reports first.
+    timeout-minutes: ${{ matrix.step == 'race' && 75 || 30 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [core, stylesheet, shellcheck, vuln, image, race]
     steps:
       # Actions are pinned to commits because a tag can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,22 +62,4 @@ jobs:
 
       # Through sh, so the check doesn't depend on the file's executable bit.
       - name: Check
-        run: sh scripts/check.sh
-
-      # The committed stylesheet must be what its source compiles to today.
-      - name: Stylesheet up to date
-        run: go run ./internal/tools/css check
-
-      - name: Shellcheck
-        run: sh scripts/lint.sh
-
-      # SQLite and what is under it are built without the detector, as
-      # scripts/race.sh does and explains.
-      - name: Race detector
-        run: go test -race -count=1 -gcflags=modernc.org/...=-race=false $(go list ./... | grep -v /internal/tools/)
-
-      - name: Known vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
-
-      - name: Image boots, answers on a published port and can write to its volume
-        run: go run ./internal/tools/imagecheck
+        run: sh scripts/check.sh ${{ matrix.step }}

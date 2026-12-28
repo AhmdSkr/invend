@@ -22,7 +22,7 @@ Commands:
 
 ## Build
 
-Needs Go 1.27.3, which the `go` command downloads on first use.
+Needs Go 1.27.5, which the `go` command downloads on first use.
 
 ```sh
 go build -o dist/invend ./cmd/invend
@@ -35,7 +35,7 @@ Logic lives in Go under `internal/tools`, which never ships in the binary. `scri
 
 | Command | `make` | What it does |
 |---|---|---|
-| `sh scripts/check.sh` | `make check` | gofmt, vet, tests, `go mod tidy`, then Linux builds for amd64, arm64, armv7 and armv6. The tests include a smoke test that builds the real binary, boots it and asks `/health` |
+| `sh scripts/check.sh [step]` | `make check` | Every check CI runs, or one step: `core` (gofmt, vet, tests, `go mod tidy`, then Linux builds for amd64, arm64, armv7 and armv6; the tests include a smoke test that builds the real binary, boots it and asks `/health`), `stylesheet`, `shellcheck`, `vuln`, `image` or `race`. The whole run needs Docker |
 | `go run ./internal/tools/checkcommits [base]` | `make check-commits [BASE=commit]` | Runs each commit's own check on every commit from `base` to `HEAD`, stopping at the first failure. Without `base`, every commit not yet on `main`. Commits with no `scripts/check.sh` get build, vet and test |
 | `sh scripts/race.sh` | `make race` | Runs the tests under the race detector in Docker, so no local C compiler is needed |
 | `go run ./internal/tools/imagecheck` | `make image-check` | Builds the image and, with the compose file's read-only root and `/tmp`, proves it boots, reports healthy, answers `/health` on a published port, can write to a new volume on `/data`, keeps its database there across a restart, stops with exit code 0 rather than being killed, backs up while running, refuses to restore while running, and restores a backup copied out to the host and back in as the [restore steps](running-invend.md#restore) do. Then removes everything it created |
@@ -45,7 +45,7 @@ Logic lives in Go under `internal/tools`, which never ships in the binary. `scri
 | `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/ ./cmd/invend` | `make build` | Builds a static binary for this machine into `dist/` |
 | `docker build --build-arg VERSION=$(git rev-parse --short HEAD) --tag invend .` | `make image` | Builds the image as `invend`, versioned with the current commit |
 
-CI runs on every push to `main`: `check.sh`, the stylesheet check, shellcheck, the race detector, `govulncheck` and the image check. Neither `check.sh` nor `checkcommits` runs the five after `check.sh`, so a commit can pass both and fail on `main`. To run them first: `make css-check`, `make lint`, `make race`, `go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...` and `make image-check`.
+CI runs on pushes to `main` and pull requests into it, one job per step of `check.sh`, unless only documents changed. `checkcommits` runs only `core` on each commit, so run `sh scripts/check.sh` on the tip before it reaches `main`.
 
 `checkcommits` and `imagecheck` log to `dist/check-commits.log` and `dist/image-check.log`. `make check` and `make race` log to `dist/check.log` and `dist/race.log`; the scripts run directly only print.
 

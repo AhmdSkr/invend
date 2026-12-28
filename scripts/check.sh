@@ -1,15 +1,26 @@
 #!/bin/sh
-# Runs everything a commit must pass to count as working: formatting, vet, tests
-# (one of which boots the real binary), a tidy module and the Linux cross-builds.
+# Runs everything a commit must pass to count as working, here and in CI.
+#
+# Usage: sh scripts/check.sh [step]
+#
+# Without a step it runs them all. The steps are core (formatting, vet, tests,
+# one of which boots the real binary, a tidy module and the Linux cross-builds),
+# stylesheet, shellcheck, vuln, image and race. shellcheck, image and race need
+# Docker. checkcommits runs only core, and CI runs each step as its own job.
 # Commands in sequence only: anything needing cleanup or retries belongs in Go.
 set -eu
 
 CDPATH='' cd -- "$(dirname -- "$0")/.."
 
+# A function body in parentheses runs in a subshell, so core's exports for the
+# cross-builds don't reach the steps after it.
+core() (
 echo "== gofmt"
 # The directories come from go list, not a walk of ".", so files Go ignores,
 # such as anything under a hidden directory, can't fail the check.
-unformatted=$(go list -f '{{.Dir}}' ./... | tr '\n' '\0' | xargs -0 gofmt -l)
+# The toolchain's own gofmt: the one on PATH may be from an older release.
+	gofmt=$(go env GOROOT)/bin/gofmt
+	unformatted=$(go list -f '{{.Dir}}' ./... | tr '\n' '\0' | xargs -0 "$gofmt" -l)
 test -z "$unformatted" || {
 	printf 'Not formatted:\n%s\n' "$unformatted"
 	exit 1
@@ -45,5 +56,51 @@ GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/linux-amd64/invend ./cm
 GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/linux-arm64/invend ./cmd/invend
 GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o dist/linux-armv7/invend ./cmd/invend
 GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o dist/linux-armv6/invend ./cmd/invend
+)
 
-echo "== all checks passed"
+stylesheet() {
+	echo "== stylesheet"
+	go run ./internal/tools/css check
+}
+
+shellcheck_scripts() {
+	sh scripts/lint.sh
+}
+
+vuln() {
+	echo "== govulncheck"
+	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+}
+
+image() {
+	echo "== image check"
+	go run ./internal/tools/imagecheck
+}
+
+race() {
+	sh scripts/race.sh
+}
+
+case ${1:-all} in
+core) core ;;
+stylesheet) stylesheet ;;
+shellcheck) shellcheck_scripts ;;
+vuln) vuln ;;
+image) image ;;
+race) race ;;
+all)
+	core
+	stylesheet
+	shellcheck_scripts
+	vuln
+	image
+	# Last because it takes the longest.
+	race
+	;;
+*)
+	echo "unknown step: $1" >&2
+	exit 2
+	;;
+esac
+
+echo "== checks passed: ${1:-all}"
